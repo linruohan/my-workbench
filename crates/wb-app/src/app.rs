@@ -1878,10 +1878,17 @@ impl Render for WorkbenchApp {
                     })),
             )
             // Hadron 的悬浮层（应用菜单/关于/更新日志/进程管理/REPL/项目切换/toast）
-            // 叠在整窗最上层，聊天区的快捷键才能真正唤起它们。
-            .child(self.chamber.update(cx, |chamber, cx| {
-                chamber.render_overlays(window, cx).into_any_element()
-            }))
+            // 必须由「当前前台会话」的 chamber 渲染：这些浮层的开关状态（设置向导、
+            // toast、应用菜单等）都存在会话 chamber 里，用壳 chamber 渲染会出现
+            // "点击后状态变了但浮层不出现"——表现为按钮点了没反应。
+            .child({
+                let overlay_chamber = self
+                    .active_session_chamber()
+                    .unwrap_or_else(|| self.chamber.clone());
+                overlay_chamber.update(cx, |chamber, cx| {
+                    chamber.render_overlays(window, cx).into_any_element()
+                })
+            })
             // 设置浮层：参考 hadron，居中卡片 + 遮罩 + 右上角关闭按钮，不占满主区。
             .when(nav == AppNav::Settings, |root| {
                 // 当前工作台页仍由完整设置面板渲染；外观/技能则合并进 hadron 内置页。
