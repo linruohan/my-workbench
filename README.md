@@ -2,7 +2,7 @@
 
 本地优先的桌面个人工作台（**Rust + GPUI + gpui-kit**）。任务、定时任务、知识库、Agent、提醒与通知共用一套本机数据，不设云端账号，业务数据只落本机。
 
-当前版本 `0.1.15`。
+当前版本 `0.1.18`。
 
 | 文档 | 说明 |
 | --- | --- |
@@ -21,30 +21,40 @@ crates/wb-store    内存仓储 + workbench.json / prefs.json / theme.json 持�
 crates/wb-host     原生能力（kb、shell、HTTP、PTT、OCR ONNX、字体）
 crates/wb-agent    Agent 回合、工具分派、Provider
 crates/wb-asr      SenseVoice 独立助手进程（避开与 OCR 的 CRT 冲突）
+crates/wb-hadron   聊天区与右侧栏（从 Hadron 移植的 GPUI 界面）
 ```
 
-UI 依赖本地 [`../gpui-kit`](../gpui-kit)（path：`../gpui-kit/crates/kit`）。
+Hadron 后端（事件场、权限门禁、按哈希编辑与 MCP、守护进程）不随仓库拷贝，直接以 git
+依赖取自 [`linruohan/hadron`](https://github.com/linruohan/hadron)，版本锁在根
+[`Cargo.toml`](Cargo.toml) 的 `rev` 上。UI 底座 `gpui-kit` 同样来自 git 依赖。
+
+每个被纳管仓库的运行数据在 `<repo>/.hadron/`；并行会话各自使用
+`.hadron/sessions/<id>/`，互不干扰。
 
 ## 功能概览
 
 - **任务**：今日 / 收件箱 / 已完成 / 计划 / 项目；列表·看板·统计；快速捕获；今/明/清排期；提醒与通知中心
 - **定时任务**：每小时/每天/工作日/每周/每月预设、启停、立即执行、到期投递通知
 - **知识库**：本机目录建库、文件树、Markdown 编辑与预览
-- **Agent**：工作区、会话管理、助手消息 Markdown、内置与 OpenAI 兼容 Provider、斜杠工具（`/task_list` 等）
+- **AI 聊天**：多会话并行、工作区隔离、助手消息 Markdown、内置与 OpenAI 兼容 Provider、斜杠工具（`/task_list` 等）
 - **设置**：主题、HTTP 代理、语音 PTT / SenseVoice 状态、Provider、数据目录
-- **命令面板**：`Ctrl+P` / `Ctrl+K`（任务、项目、会话、笔记、页面）
+- **命令面板**：`Ctrl+P` / `Ctrl+K`（任务、项目、笔记、页面）
 
-数据目录：`%APPDATA%\my-workbench\`（`workbench.json`、`prefs.json` 等），与旧 Tauri 版本兼容。
+数据目录：`%APPDATA%\my-workbench\`（`workbench.json`、`prefs.json` 等），与旧 Tauri 版本兼容；
+仓库级运行数据在 `<repo>/.hadron/`。
 
 ## 开发
 
-环境要求：Rust stable、Visual Studio Build Tools（C++ 桌面开发）、本地检出 [`gpui-kit`](../gpui-kit) 于 `D:\codehub\gpui-kit`（或相对本仓库 `../gpui-kit`）。
+环境要求：Rust（仓库通过 [`rust-toolchain.toml`](rust-toolchain.toml) 指定 nightly，
+rustup 会自动切换）、Visual Studio Build Tools（C++ 桌面开发）、可访问 GitHub
+（首次构建需拉取 `hadron` 与 `gpui-kit` 的 git 依赖）。
 
 ```bash
-cargo build -p wb-asr        # 语音转写助手（与 wb-app 同目录即可被发现）
-cargo run -p wb-app          # 启动桌面应用
-cargo test --workspace       # 单元测试
-cargo fmt --check && cargo clippy --workspace -- -D warnings && cargo test --workspace
+cargo build -p wb-asr            # 语音转写助手（与 wb-app 同目录即可被发现）
+cargo run -p wb-app              # 启动桌面应用
+cargo build -p wb-app --release  # 发布构建（同时产出 wb-gluon / hadron-forge-mcp）
+cargo fmt --check && cargo clippy --workspace -- -D warnings
+cargo test --workspace --exclude wb-hadron   # wb-hadron 的测试依赖上游运行环境
 ```
 
 发版门禁见 [`.cursor/rules/commit-gate.mdc`](.cursor/rules/commit-gate.mdc)。
