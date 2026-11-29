@@ -3,8 +3,7 @@ use crate::date::{add_local_days, format_local_day, local_hour_minute, now_ms};
 use crate::id::create_id;
 use crate::timed::{compute_next_run_at, make_preset_schedule, timed_schedule_label};
 use crate::types::{
-    INBOX_PROJECT_ID, Project, SchedulePatch, Task, TimedSchedule,
-    TimedSchedulePreset,
+    INBOX_PROJECT_ID, Project, SchedulePatch, Task, TimedSchedule, TimedSchedulePreset,
 };
 use std::collections::HashMap;
 
