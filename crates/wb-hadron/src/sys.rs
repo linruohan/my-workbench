@@ -26,7 +26,7 @@ fn is_heavy_ignored_dir(rel_path: &str) -> bool {
 }
 
 /// Ignored entries, with wholly-ignored heavy directories collapsed to a single entry.
-/// Non-heavy gitignored directories (e.g. `.wb/docs/plans/`, `.wb/nucleus/`, `assets/screenshots/`)
+/// Non-heavy gitignored directories (e.g. `.hadron/docs/plans/`, `.hadron/nucleus/`, `assets/screenshots/`)
 /// are automatically expanded without 9P stat storms by running a single `git ls-files` pass
 /// filtered by `!is_heavy_ignored_dir(line)` (synthesizing intermediate directory entries with trailing `/`).
 pub fn list_workspace_files(
@@ -141,16 +141,16 @@ pub fn list_workspace_files(
             cmd.arg(root);
         }
         cmd.args([
-            ":(exclude).wb/trees",
-            ":(exclude).wb/reaped",
-            ":(exclude).wb/sessions",
-            ":(exclude).wb/update",
-            ":(exclude).wb/live",
-            ":(exclude).wb/prompt-cost",
-            ":(exclude).wb/quota",
-            ":(exclude).wb/steer",
-            ":(exclude).wb/archive",
-            ":(exclude).wb/ledgers",
+            ":(exclude).hadron/trees",
+            ":(exclude).hadron/reaped",
+            ":(exclude).hadron/sessions",
+            ":(exclude).hadron/update",
+            ":(exclude).hadron/live",
+            ":(exclude).hadron/prompt-cost",
+            ":(exclude).hadron/quota",
+            ":(exclude).hadron/steer",
+            ":(exclude).hadron/archive",
+            ":(exclude).hadron/ledgers",
         ]);
         if let Ok(output) = cmd.output() {
             if output.status.success() {
@@ -732,11 +732,11 @@ pub fn file_url_target(url: &str) -> Option<(std::path::PathBuf, Option<u32>)> {
     Some((std::path::PathBuf::from(normalized), line))
 }
 
-/// Strip an embedded `/.wb/trees/<quark>/` worktree segment from a path string
+/// Strip an embedded `/.hadron/trees/<quark>/` worktree segment from a path string
 /// so links generated inside an isolated quark worktree resolve to the main repository checkout.
 pub fn strip_quark_worktree_segment(path: &Path) -> std::path::PathBuf {
     let s = path.to_string_lossy();
-    for marker in ["/.wb/trees/", r"\.wb\trees\"] {
+    for marker in ["/.hadron/trees/", r"\.hadron\trees\"] {
         if let Some(idx) = s.find(marker) {
             let prefix = &s[..idx];
             let after_marker = &s[idx + marker.len()..];
@@ -752,7 +752,7 @@ pub fn strip_quark_worktree_segment(path: &Path) -> std::path::PathBuf {
 
 /// Resolve a `file://` URL against the active `workspace` root (if any), translating
 /// between Linux in-distro paths (`/home/...`) and Windows WSL UNC paths
-/// (`\\wsl.localhost\<distro>\home\...`) and stripping `.wb/trees/<quark>/` segments.
+/// (`\\wsl.localhost\<distro>\home\...`) and stripping `.hadron/trees/<quark>/` segments.
 pub fn resolve_file_url_for_workspace(
     url: &str,
     workspace: Option<&Path>,
@@ -1369,7 +1369,7 @@ fn open_gluon_log(field_path: &Path) -> Option<std::fs::File> {
 
 /// 生成守护进程日志文件名：`wb-gluon-<仓库>-<会话>.log`。
 ///
-/// 会话取 `<repo>/.wb/sessions/<id>` 的 id；工作区默认会话记为 `active`。
+/// 会话取 `<repo>/.hadron/sessions/<id>` 的 id；工作区默认会话记为 `active`。
 fn gluon_log_file_name(field_path: &Path) -> String {
     let repo_name = hadron_lattice::repo_root_of(field_path)
         .file_name()
@@ -1379,7 +1379,7 @@ fn gluon_log_file_name(field_path: &Path) -> String {
         .parent()
         .and_then(|dir| dir.file_name())
         .map(|name| name.to_string_lossy().to_string())
-        .filter(|name| name != ".wb" && name != ".hadron")
+        .filter(|name| name != ".hadron" && name != ".hadron")
         .unwrap_or_else(|| "active".to_string());
     format!(
         "wb-gluon-{}-{}.log",
@@ -1771,9 +1771,9 @@ mod tests {
 
     #[test]
     fn resolve_file_url_for_workspace_maps_linux_paths_and_strips_worktree_under_wsl_unc() {
-        let wsl_ws = Path::new(r"\\wsl.localhost\Ubuntu\home\user\project\.wb\field.jsonl");
+        let wsl_ws = Path::new(r"\\wsl.localhost\Ubuntu\home\user\project\.hadron\field.jsonl");
         let url =
-            "file:///home/user/project/.wb/trees/cli-agy/crates/hadron-chamber/src/pty.rs#L48-L49";
+            "file:///home/user/project/.hadron/trees/cli-agy/crates/hadron-chamber/src/pty.rs#L48-L49";
         let (resolved, line) = super::resolve_file_url_for_workspace(url, Some(wsl_ws)).unwrap();
         assert_eq!(
             resolved,
@@ -1961,21 +1961,25 @@ mod tests {
             .output()
             .unwrap();
 
-        fs::write(root.join(".gitignore"), ".wb/\ntarget/\n").unwrap();
-        fs::create_dir_all(root.join(".wb/docs/plans")).unwrap();
-        fs::write(root.join(".wb/docs/plans/master.md"), "# Master Plan").unwrap();
-        fs::create_dir_all(root.join(".wb/trees/peer1")).unwrap();
-        fs::write(root.join(".wb/trees/peer1/scratch.txt"), "heavy tree file").unwrap();
+        fs::write(root.join(".gitignore"), ".hadron/\ntarget/\n").unwrap();
+        fs::create_dir_all(root.join(".hadron/docs/plans")).unwrap();
+        fs::write(root.join(".hadron/docs/plans/master.md"), "# Master Plan").unwrap();
+        fs::create_dir_all(root.join(".hadron/trees/peer1")).unwrap();
+        fs::write(
+            root.join(".hadron/trees/peer1/scratch.txt"),
+            "heavy tree file",
+        )
+        .unwrap();
         fs::create_dir_all(root.join("target/debug")).unwrap();
         fs::write(root.join("target/debug/app.bin"), "binary").unwrap();
 
         let files = list_workspace_files(root, &std::collections::HashSet::new());
-        // .wb/docs/plans/master.md is indexed automatically
+        // .hadron/docs/plans/master.md is indexed automatically
         assert!(
-            files.contains(&(".wb/docs/plans/master.md".to_string(), true)),
+            files.contains(&(".hadron/docs/plans/master.md".to_string(), true)),
             "internal plans in gitignored non-heavy dirs must be discoverable: {files:?}"
         );
-        // Heavy dirs (target/ and .wb/trees/) remain collapsed
+        // Heavy dirs (target/ and .hadron/trees/) remain collapsed
         assert!(
             files.contains(&("target/".to_string(), true)),
             "target/ must remain collapsed: {files:?}"
@@ -1985,11 +1989,11 @@ mod tests {
             "target inner files must not be traversed: {files:?}"
         );
         assert!(
-            files.contains(&(".wb/trees/".to_string(), true)),
-            ".wb/trees/ must remain collapsed: {files:?}"
+            files.contains(&(".hadron/trees/".to_string(), true)),
+            ".hadron/trees/ must remain collapsed: {files:?}"
         );
         assert!(
-            !files.contains(&(".wb/trees/peer1/scratch.txt".to_string(), true)),
+            !files.contains(&(".hadron/trees/peer1/scratch.txt".to_string(), true)),
             "heavy subtrees must not be traversed: {files:?}"
         );
     }
@@ -2249,7 +2253,7 @@ mod tests {
 
     #[test]
     fn resolve_gluon_spawn_target_falls_back_to_local_binary_for_local_path() {
-        let local_field = Path::new("/tmp/hadron-test/.wb/field.jsonl");
+        let local_field = Path::new("/tmp/hadron-test/.hadron/field.jsonl");
         let (prog, args) = resolve_gluon_spawn_target(local_field);
         assert_eq!(prog, resolve_gluon_binary());
         assert_eq!(args, vec![local_field.to_string_lossy().into_owned()]);
@@ -2257,7 +2261,7 @@ mod tests {
         // And for a WSL UNC path on Windows when HADRON_WSL_GLUON is not set,
         // resolve_gluon_spawn_target must use the local Windows wb-gluon.exe
         // so Windows Credential Manager and Windows host CLIs work out of the box.
-        let wsl_field = Path::new(r"\\wsl.localhost\Ubuntu\home\user\project\.wb\field.jsonl");
+        let wsl_field = Path::new(r"\\wsl.localhost\Ubuntu\home\user\project\.hadron\field.jsonl");
         let (wsl_prog, wsl_args) = resolve_gluon_spawn_target(wsl_field);
         assert_eq!(wsl_prog, resolve_gluon_binary());
         assert_eq!(wsl_args, vec![wsl_field.to_string_lossy().into_owned()]);
@@ -2276,18 +2280,18 @@ mod tests {
 
         std::fs::write(
             root.join(".gitignore"),
-            ".wb/\nassets/screenshots/\ntarget/\ncrates/gpui-component/\n",
+            ".hadron/\nassets/screenshots/\ntarget/\ncrates/gpui-component/\n",
         )
         .unwrap();
 
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
 
-        std::fs::create_dir_all(root.join(".wb/assets")).unwrap();
-        std::fs::write(root.join(".wb/assets/shot.png"), "png").unwrap();
+        std::fs::create_dir_all(root.join(".hadron/assets")).unwrap();
+        std::fs::write(root.join(".hadron/assets/shot.png"), "png").unwrap();
 
-        std::fs::create_dir_all(root.join(".wb/trees/worker")).unwrap();
-        std::fs::write(root.join(".wb/trees/worker/file.rs"), "heavy").unwrap();
+        std::fs::create_dir_all(root.join(".hadron/trees/worker")).unwrap();
+        std::fs::write(root.join(".hadron/trees/worker/file.rs"), "heavy").unwrap();
 
         std::fs::create_dir_all(root.join("assets/screenshots")).unwrap();
         std::fs::write(root.join("assets/screenshots/ui.png"), "png").unwrap();
@@ -2302,15 +2306,17 @@ mod tests {
         let files = list_workspace_files(root, &expanded);
 
         assert!(files.contains(&("src/main.rs".to_string(), false)));
-        assert!(files.contains(&(".wb/".to_string(), true)));
-        assert!(files.contains(&(".wb/assets/".to_string(), true)));
-        assert!(files.contains(&(".wb/assets/shot.png".to_string(), true)));
+        assert!(files.contains(&(".hadron/".to_string(), true)));
+        assert!(files.contains(&(".hadron/assets/".to_string(), true)));
+        assert!(files.contains(&(".hadron/assets/shot.png".to_string(), true)));
         assert!(files.contains(&("assets/screenshots/ui.png".to_string(), true)));
 
         // Heavy directories are collapsed, not expanded into individual files
         assert!(files.contains(&("target/".to_string(), true)));
         assert!(!files.iter().any(|(p, _)| p == "target/debug/bin"));
-        assert!(!files.iter().any(|(p, _)| p == ".wb/trees/worker/file.rs"));
+        assert!(!files
+            .iter()
+            .any(|(p, _)| p == ".hadron/trees/worker/file.rs"));
         assert!(!files
             .iter()
             .any(|(p, _)| p == "crates/gpui-component/src/lib.rs"));

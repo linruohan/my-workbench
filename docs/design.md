@@ -144,7 +144,7 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 | Provider 列表与默认模型 | `wb.providers.v1`（localStorage） |
 | API Key | `wb.credentials.v1`（localStorage，仅随请求发送给对应 Provider） |
 | 本地模型 | `%APPDATA%\my-workbench\models\*` |
-| Agent 超长输出 | 工作区 `.wb\spill\*`（30 天启动清理） |
+| Agent 超长输出 | 工作区 `.hadron\spill\*`（30 天启动清理） |
 
 ## 6. 系统架构
 

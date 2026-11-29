@@ -45,8 +45,7 @@ impl CommandPalette {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let query =
-            cx.new(|cx| InputState::new(window, cx).placeholder("搜索任务、会话、笔记、页面…"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索任务、笔记、页面…"));
         let mut this = Self {
             state,
             host,
@@ -273,18 +272,6 @@ impl CommandPalette {
                     nav: Some(AppNav::Tags),
                     task_id: None,
                     thread_id: None,
-                    note_id: None,
-                    kb_path: None,
-                });
-            }
-            for t in s.repo.list_agent_threads() {
-                items.push(PaletteItem {
-                    id: format!("thread-{}", t.id),
-                    label: t.title.clone(),
-                    kind: "会话",
-                    nav: Some(AppNav::Agent),
-                    task_id: None,
-                    thread_id: Some(t.id),
                     note_id: None,
                     kb_path: None,
                 });

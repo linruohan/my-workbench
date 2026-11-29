@@ -25,10 +25,10 @@ wb-store.workspace = true
 wb-host.workspace = true
 wb-agent.workspace = true
 # Hadron 聊天区与右侧栏（从 hadron-chamber 移植）。
-wb-hadron = { path = "../wb-hadron" }
+wb-hadron = { workspace = true }
 # 与工作台同目录发布的守护进程 / MCP 启动壳（src/bin 中引用）。
-hadron-gluon = { path = "../hadron-gluon" }
-hadron-forge-mcp = { path = "../hadron-forge-mcp" }
+hadron-gluon = { workspace = true }
+hadron-forge-mcp = { workspace = true }
 gpui-kit.workspace = true
 reqwest_client.workspace = true
 anyhow.workspace = true

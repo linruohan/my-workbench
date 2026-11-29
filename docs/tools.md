@@ -72,7 +72,7 @@
 | DSH 工具 | 本仓库 | 说明 |
 | --- | --- | --- |
 | `glob` | ✅ | 工作区文件发现，有结果上限 |
-| `grep` | ✅ | 宿主 ripgrep；内联最多 250 条；超限写入 `.wb/spill`（捕获上限 2000） |
+| `grep` | ✅ | 宿主 ripgrep；内联最多 250 条；超限写入 `.hadron/spill`（捕获上限 2000） |
 
 未对齐：部分 ignore/VCS 细节；glob 仍为自实现扫描（可选 rg）。
 
@@ -304,14 +304,14 @@ DSH：统一协作式取消 + 超时错误映射。
 
 ### Spill / output retention（对齐 `dsh-spill*` + `dsh-output-retention`，本地重写）— ⚙️🟡
 
-- 超限 shell/job 输出 tee 到工作区 `.wb/spill/*.txt`，内联保留 head/tail 预览 + 恢复提示（可用 `read`/`grep`）
+- 超限 shell/job 输出 tee 到工作区 `.hadron/spill/*.txt`，内联保留 head/tail 预览 + 恢复提示（可用 `read`/`grep`）
 - `web_fetch` 超 `WEB_FETCH_LIMIT` 时同样落盘 spill（需已绑定工作区）
 - Domain：`output-retention.ts`；Desktop：`spill-store.ts`
 
-- 启动 GC：绑定工作区时清理 `.wb/spill` 中超过 30 天的文件（`cleanupToolSpill`）
+- 启动 GC：绑定工作区时清理 `.hadron/spill` 中超过 30 天的文件（`cleanupToolSpill`）
 - 模型视图：`pruneOversizedToolResults` 对超长工具结果做 head/tail 修剪，再必要时 microcompact 硬清
 
-- `grep`：捕获超过内联上限（或触达捕获上限）时，匹配全文 tee 到 `.wb/spill`，模型侧附 `retentionNotice`
+- `grep`：捕获超过内联上限（或触达捕获上限）时，匹配全文 tee 到 `.hadron/spill`，模型侧附 `retentionNotice`
 - 图片（轻量）：单轮 vision 挂载有张数 / 体积上限；超出的较早附件仍留在会话附件库，并向模型注入 `<image_offload>` 路径提示（可 `read_image` 重读）
 
 未对齐：token 级 spill-policy（文字+图片共享估算预算）、完整 provider `IMAGE_OFFLOAD_REQUIRED` 拒图重试协议。
@@ -372,7 +372,7 @@ DSH：统一协作式取消 + 超时错误映射。
 | `speech_transcribe` | ✅ SenseVoice 经独立 `wb-asr` 子进程（避开 OCR MT/MD CRT）；QwenCTC 进程内 `ort`；回退 sherpa-onnx-offline CLI |
 | `job_start` / `job_output` / `job_list` / `job_kill` | ✅ 后台 shell（非 PTY） |
 | `web_fetch` | ✅ HTTP GET + 体积截断 |
-| `glob` / `grep` | ✅（自实现；grep 内联 250，超额 spill 至 `.wb/spill`） |
+| `glob` / `grep` | ✅（自实现；grep 内联 250，超额 spill 至 `.hadron/spill`） |
 | `ui_open` | ✅ 切换侧栏视图；斜杠 `/ui_open today` |
 | 写工具审批卡（Confirm 模式 Ask） | ✅ |
 | 会话权限切换（确认 / 会话自动 / 只读） | ✅ |

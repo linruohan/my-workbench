@@ -82,7 +82,7 @@ fn load_workspace_sessions(sessions_dir: &std::path::Path) -> Vec<WorkspaceSessi
 /// 左栏「工作区」里的一个工作区：一个目录即 hadron 的一个 workspace。
 #[derive(Clone)]
 struct WorkspaceEntry {
-    /// 仓库根目录（`.wb/` 就落在它下面）。
+    /// 仓库根目录（`.hadron/` 就落在它下面）。
     root: std::path::PathBuf,
     /// 左栏显示的名字，默认取目录名。
     label: String,
@@ -97,7 +97,7 @@ struct WorkspaceEntry {
 impl WorkspaceEntry {
     /// 由目录路径构造条目，并顺带读出会话名与归档会话列表。
     fn new(root: std::path::PathBuf) -> Self {
-        // 兼容旧版本：旧工作区的 `.hadron/` 先改名为 `.wb/`，再读取会话数据。
+        // 兼容旧版本：旧工作区的 `.hadron/` 先改名为 `.hadron/`，再读取会话数据。
         wb_hadron::app::migrate_repo_dir(&root);
         let label = root
             .file_name()
@@ -115,14 +115,14 @@ impl WorkspaceEntry {
         entry
     }
 
-    /// 活动会话的 field 文件路径：`<repo>/.wb/field.jsonl`。
+    /// 活动会话的 field 文件路径：`<repo>/.hadron/field.jsonl`。
     fn field_path(&self) -> std::path::PathBuf {
-        self.root.join(".wb").join("field.jsonl")
+        self.root.join(".hadron").join("field.jsonl")
     }
 
-    /// 归档会话目录：`<repo>/.wb/sessions/`。
+    /// 归档会话目录：`<repo>/.hadron/sessions/`。
     fn sessions_dir(&self) -> std::path::PathBuf {
-        self.root.join(".wb").join("sessions")
+        self.root.join(".hadron").join("sessions")
     }
 
     /// 重新读取该工作区的会话名与归档会话。
@@ -142,8 +142,8 @@ impl WorkspaceEntry {
 
 /// 一个已打开的会话：独立 field + 独立守护进程的 chamber。
 ///
-/// 并行多会话的关键就在这里：每个会话对应 `<repo>/.wb/sessions/<id>/`
-/// （或工作区默认的 `<repo>/.wb/`），彼此不共享 field，因此可以各聊各的。
+/// 并行多会话的关键就在这里：每个会话对应 `<repo>/.hadron/sessions/<id>/`
+/// （或工作区默认的 `<repo>/.hadron/`），彼此不共享 field，因此可以各聊各的。
 struct OpenSession {
     /// 所属工作区在 `workspaces` 里的下标。
     workspace: usize,
@@ -239,7 +239,7 @@ fn save_workspace_state(workspaces: &[WorkspaceEntry], active: usize) {
 
 /// 目录选择器归一化后的结果。
 struct PickedWorkspace {
-    /// 仓库根目录（`.wb/` 的父目录）。
+    /// 仓库根目录（`.hadron/` 的父目录）。
     root: std::path::PathBuf,
     /// 若用户直接选到了某个会话目录，这里是要恢复的会话 id。
     session_id: Option<String>,
@@ -247,16 +247,13 @@ struct PickedWorkspace {
 
 /// 把用户选中的目录归一成「仓库根 +（可选）会话 id」。
 ///
-/// 规则：路径里出现 `.wb` 组件就取其前面部分作为仓库根；如果后面紧跟
+/// 规则：路径里出现 `.hadron` 组件就取其前面部分作为仓库根；如果后面紧跟
 /// `sessions/<id>`，说明用户点到了某个会话目录，顺便把它作为要打开的会话。
 fn resolve_picked_workspace(picked: std::path::PathBuf) -> PickedWorkspace {
     let components: Vec<_> = picked.components().collect();
     let Some(hadron_index) = components.iter().position(|component| {
-        // 同时接受新旧目录名：旧 `.hadron` 也能被识别并上溯到仓库根。
-        matches!(
-            component.as_os_str().to_str(),
-            Some(".wb") | Some(".hadron")
-        )
+        // 运行目录统一为 `.hadron`，选到它或它下面的会话目录都上溯到仓库根。
+        matches!(component.as_os_str().to_str(), Some(".hadron"))
     }) else {
         return PickedWorkspace {
             root: picked,
@@ -296,7 +293,7 @@ fn empty_workspace_state(cx: &mut Context<WorkbenchApp>) -> impl IntoElement {
                 .text_sm()
                 .text_center()
                 .text_color(cx.theme().muted_foreground)
-                .child("选择一个目录作为工作区，聊天记录会保存在该目录的 .wb 下。也可以直接选择已有会话目录，自动回到那段对话。"),
+                .child("选择一个目录作为工作区，聊天记录会保存在该目录的 .hadron 下。也可以直接选择已有会话目录，自动回到那段对话。"),
         )
         .child(
             Button::new("empty-add-workspace")
@@ -343,7 +340,7 @@ fn no_session_state(cx: &mut Context<WorkbenchApp>) -> impl IntoElement {
 /// 没有工作区时给 chamber 用的「空壳」根目录。
 ///
 /// 左栏与浮层都需要一个 chamber 实例来绘制，但此时不该在用户目录里落下
-/// `.wb/`，所以把壳放在数据目录下的 `shell/`，同时也不为它启动守护进程。
+/// `.hadron/`，所以把壳放在数据目录下的 `shell/`，同时也不为它启动守护进程。
 fn empty_shell_root() -> std::path::PathBuf {
     wb_store::ensure_data_dir()
         .map(|dir| dir.join("shell"))
@@ -451,7 +448,7 @@ impl WorkbenchApp {
         let has_workspace = !workspaces.is_empty();
 
         // Hadron 聊天区 + 右侧栏：初始化字体/快捷键并构建嵌入式 Chamber。
-        // field 落在当前工作区的 `.wb/field.jsonl`。
+        // field 落在当前工作区的 `.hadron/field.jsonl`。
         wb_hadron::app::init_embedded(cx, &repo_root);
         wb_hadron::app::bind_embedded_keys(cx);
         let chamber_init = wb_hadron::app::prepare_embedded(&repo_root);
@@ -1158,7 +1155,7 @@ impl WorkbenchApp {
 
     /// 新增一个工作区并切换过去；目录已在列表里时直接切换。
     ///
-    /// 用户可能选到 `<repo>/.wb`、`<repo>/.wb/sessions` 甚至某个会话目录，
+    /// 用户可能选到 `<repo>/.hadron`、`<repo>/.hadron/sessions` 甚至某个会话目录，
     /// 这里统一上溯到仓库根；选中的是会话目录时顺便把该会话恢复出来。
     fn add_workspace(
         &mut self,

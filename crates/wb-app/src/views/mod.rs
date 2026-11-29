@@ -1,14 +1,11 @@
-// 旧的 AgentPane / InspectorPane / 旧可视化已被 hadron 聊天区与右栏替代，
-// 文件保留在磁盘上备查，但不再参与编译。
-// pub mod agent;
-// pub mod inspector;
+// 旧的 AgentPane / InspectorPane / 旧可视化已由 hadron 聊天区与右栏替代，
+// 对应源文件已移除，避免与 wb-hadron 中的实现重复。
 pub mod knowledge;
 mod model_settings;
 pub mod settings;
 mod task_form;
 pub mod tasks;
 pub mod timed;
-// mod visualizer;
 
 pub use knowledge::*;
 pub use settings::*;

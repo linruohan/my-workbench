@@ -148,7 +148,7 @@ cargo fmt --check && cargo clippy --workspace -- -D warnings && cargo test --wor
 
 - speech 模型目录/下载；CapsLock LL hook + cpal 录音写 `ptt-last.wav`；转写走独立 `wb-asr`（sherpa-onnx 子进程，避开 OCR CRT 冲突）或 CLI。
 - PaddleOCR 模型下载 + 内置 paddle-ocr-rs ONNX（tesseract / CLI 回退）。
-- 系统字体扫描、HTTP 代理、`.wb/spill` 落盘与 30 天 GC；MCP HTTP JSON-RPC/SSE。
+- 系统字体扫描、HTTP 代理、`.hadron/spill` 落盘与 30 天 GC；MCP HTTP JSON-RPC/SSE。
 - 子智能体：`wait=true`/`send_message` 走完整 `run_user_turn` 工具环；异步托管后台 resume。
 
 ### 阶段 7 — 收尾

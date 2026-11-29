@@ -8,10 +8,10 @@ description = "Hadron chamber 的运行时与界面（移植到 gpui-kit）"
 
 [dependencies]
 # Hadron 后端：事件场、权限门禁、按哈希编辑与 MCP、守护进程。
-hadron-lattice = { path = "../hadron-lattice" }
-hadron-gatekeeper = { path = "../hadron-gatekeeper" }
-hadron-forge = { path = "../hadron-forge" }
-hadron-gluon = { path = "../hadron-gluon" }
+hadron-lattice = { workspace = true }
+hadron-gatekeeper = { workspace = true }
+hadron-forge = { workspace = true }
+hadron-gluon = { workspace = true }
 
 # 界面层：工作台统一使用 gpui-kit（内含 GPUI 与 gpui-component）。
 gpui-kit = { workspace = true }

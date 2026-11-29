@@ -4036,7 +4036,8 @@ dependencies = [
 
 [[package]]
 name = "hadron-forge"
-version = "0.33.55"
+version = "0.33.56"
+source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
 dependencies = [
  "blake3",
  "hadron-lattice",
@@ -4044,7 +4045,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tree-sitter",
  "tree-sitter-c 0.23.4",
@@ -4065,7 +4065,8 @@ dependencies = [
 
 [[package]]
 name = "hadron-forge-mcp"
-version = "0.33.55"
+version = "0.33.56"
+source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4077,24 +4078,24 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
 ]
 
 [[package]]
 name = "hadron-gatekeeper"
-version = "0.33.55"
+version = "0.33.56"
+source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
 dependencies = [
  "hadron-lattice",
  "regex",
  "serde",
- "tempfile",
  "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "hadron-gluon"
-version = "0.33.55"
+version = "0.33.56"
+source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -4114,14 +4115,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "ulid",
 ]
 
 [[package]]
 name = "hadron-lattice"
-version = "0.33.55"
+version = "0.33.56"
+source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4130,7 +4131,6 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tokio-util",
  "ulid",
@@ -10395,7 +10395,7 @@ dependencies = [
 
 [[package]]
 name = "wb-agent"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "serde",
@@ -10410,7 +10410,7 @@ dependencies = [
 
 [[package]]
 name = "wb-app"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "chrono",
@@ -10439,7 +10439,7 @@ dependencies = [
 
 [[package]]
 name = "wb-asr"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "sherpa-onnx",
@@ -10447,7 +10447,7 @@ dependencies = [
 
 [[package]]
 name = "wb-domain"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "chrono",
  "regex",
@@ -10483,7 +10483,7 @@ dependencies = [
 
 [[package]]
 name = "wb-host"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -10513,7 +10513,7 @@ dependencies = [
 
 [[package]]
 name = "wb-store"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",

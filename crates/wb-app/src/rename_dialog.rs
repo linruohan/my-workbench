@@ -1,8 +1,8 @@
 //! 会话重命名弹窗。
 //!
 //! 左栏会话行点「更多」后打开：一个输入框 + 取消/保存。保存时把新的
-//! `SessionName` 事件写进对应 field（活动会话写 `<repo>/.wb/field.jsonl`，
-//! 归档会话写 `<repo>/.wb/sessions/<id>/field.jsonl`）。
+//! `SessionName` 事件写进对应 field（活动会话写 `<repo>/.hadron/field.jsonl`，
+//! 归档会话写 `<repo>/.hadron/sessions/<id>/field.jsonl`）。
 
 use crate::app::WorkbenchApp;
 use crate::style;

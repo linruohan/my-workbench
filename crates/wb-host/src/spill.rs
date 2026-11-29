@@ -1,4 +1,4 @@
-//! Large tool-output spill files under `<workspace>/.wb/spill`.
+//! Large tool-output spill files under `<workspace>/.hadron/spill`.
 
 use anyhow::{Context, Result};
 use std::fs;
@@ -13,7 +13,7 @@ pub const SPILL_PREVIEW_TAIL: usize = 20;
 const SPILL_TTL_DAYS: u64 = 30;
 
 pub fn spill_dir(workspace_root: &Path) -> PathBuf {
-    workspace_root.join(".wb").join("spill")
+    workspace_root.join(".hadron").join("spill")
 }
 
 /// Write `content` to a spill file and return a short preview with the absolute path.
@@ -135,7 +135,7 @@ mod tests {
         let _ = fs::create_dir_all(&root);
         let big = "line\n".repeat(SPILL_INLINE_LIMIT);
         let msg = maybe_spill(Some(&root), "shell", big.clone());
-        assert!(msg.contains("spill") || msg.contains(".wb"), "{msg}");
+        assert!(msg.contains("spill") || msg.contains(".hadron"), "{msg}");
         assert!(msg.contains("完整输出"), "{msg}");
         let n = cleanup_tool_spill(&root).unwrap();
         assert_eq!(n, 0);
