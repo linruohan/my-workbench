@@ -33,9 +33,7 @@ wb-agent = { path = "crates/wb-agent" }
 # 与 Hadron 的 gpui-component `tree-sitter-languages` 相同：Markdown 围栏按语法上色。
 # 引擎仍是 gpui-kit 自带的 Zed GPUI 快照（gpui-pre），界面控件不用手写。
 gpui-kit = { git = "https://github.com/linruohan/gpui-kit.git", features = ["tree-sitter-languages"] }
-gpui-webview = { git = "https://github.com/linruohan/gpui-kit.git" }
 reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.14" }
-wry = "0.57.4"
 
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
