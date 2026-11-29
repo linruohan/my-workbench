@@ -149,7 +149,7 @@ impl QuarkGateStream {
     /// Mark the active merge-gate run as finished with an optional pass/fail verdict.
     pub(super) fn mark_finished(&mut self, passed: Option<bool>) {
         self.active = false;
-        self.last_verdict = passed.or_else(|| Some(self.failed_count == 0));
+        self.last_verdict = passed.or(Some(self.failed_count == 0));
     }
 }
 

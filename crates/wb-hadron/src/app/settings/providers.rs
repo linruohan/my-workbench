@@ -2013,7 +2013,7 @@ impl super::Chamber {
                 "Bypass".to_string(),
             ];
             let current_str = widgets::mode_label(current);
-            let delegate = create_model_delegate(&current_str, &modes, Some(&current_str));
+            let delegate = create_model_delegate(current_str, &modes, Some(current_str));
             self.default_mode_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 s.set_selected_value(&current_str.into(), window, cx);
@@ -2110,7 +2110,7 @@ impl super::Chamber {
                 .map(|e| e.label().to_string())
                 .collect();
             let current_label = current.label();
-            let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
+            let delegate = create_model_delegate(current_label, &choices, Some(current_label));
             self.editor_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 s.set_selected_value(&current_label.into(), window, cx);

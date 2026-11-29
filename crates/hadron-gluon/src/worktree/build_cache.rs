@@ -130,8 +130,7 @@ impl BuildCacheMesh {
             "shared_target_dir": shared_target_dir.to_string_lossy(),
             "linked_shared_deps": linked_deps,
         });
-        let serialized = serde_json::to_string_pretty(&payload)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let serialized = serde_json::to_string_pretty(&payload).map_err(|e| io::Error::other(e))?;
         fs::write(&binding_path, serialized)?;
         Ok(wt_cache)
     }

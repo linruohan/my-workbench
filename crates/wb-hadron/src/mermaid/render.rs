@@ -769,7 +769,7 @@ impl RenderOnce for ImageCard {
 
         // 2. Image Viewport Body (Clean Fit)
         let max_height = if let Some(h) = self.data.height {
-            h as f32
+            h
         } else {
             (orig_h as f32).min(520.0)
         };
@@ -785,7 +785,7 @@ impl RenderOnce for ImageCard {
             .object_fit(gpui_kit::ObjectFit::Contain);
 
         if let Some(w) = self.data.width {
-            img_elem = img_elem.max_w(px(w as f32));
+            img_elem = img_elem.max_w(px(w));
         }
 
         let body = v_flex()

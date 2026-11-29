@@ -261,10 +261,8 @@ impl NucleusIntegrityLinter {
                         referenced_notes.insert(note_filename);
 
                         let target_file = nucleus_dir.join(&rel_path);
-                        if !target_file.exists() {
-                            if !broken_links.contains(&rel_path) {
-                                broken_links.push(rel_path);
-                            }
+                        if !target_file.exists() && !broken_links.contains(&rel_path) {
+                            broken_links.push(rel_path);
                         }
                     }
                 }

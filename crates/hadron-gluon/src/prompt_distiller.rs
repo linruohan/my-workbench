@@ -38,7 +38,7 @@ impl PromptDistiller {
 
         let mut distilled = String::new();
         for line in lines {
-            let line_tokens = (line.len() + 3) / 4;
+            let line_tokens = line.len().div_ceil(4);
             let current_tokens = distilled.len() / 4;
             if current_tokens + line_tokens > target_max_tokens {
                 break;

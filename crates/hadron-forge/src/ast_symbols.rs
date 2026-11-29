@@ -319,33 +319,33 @@ fn collect_type_members(node: Node, source: &str, lang: Lang, members: &mut Vec<
                     }
                 }
             }
-            Lang::TypeScript | Lang::JavaScript => {
-                if kind == "class_body" || kind == "interface_body" || kind == "object_type" {
-                    let mut body_cursor = child.walk();
-                    for m in child.children(&mut body_cursor) {
-                        let m_kind = m.kind();
-                        if matches!(
-                            m_kind,
-                            "method_definition" | "property_signature" | "public_field_definition"
-                        ) {
-                            let name = m
-                                .child_by_field_name("name")
-                                .map(|n| source[n.byte_range()].to_string())
-                                .unwrap_or_default();
-                            let member_kind = if m_kind == "method_definition" {
-                                "method"
-                            } else {
-                                "field"
-                            };
-                            members.push(TypeMemberInfo {
-                                name,
-                                kind: member_kind.into(),
-                                type_annotation: m
-                                    .child_by_field_name("type")
-                                    .map(|n| source[n.byte_range()].to_string()),
-                                line: m.start_position().row + 1,
-                            });
-                        }
+            Lang::TypeScript | Lang::JavaScript
+                if (kind == "class_body" || kind == "interface_body" || kind == "object_type") =>
+            {
+                let mut body_cursor = child.walk();
+                for m in child.children(&mut body_cursor) {
+                    let m_kind = m.kind();
+                    if matches!(
+                        m_kind,
+                        "method_definition" | "property_signature" | "public_field_definition"
+                    ) {
+                        let name = m
+                            .child_by_field_name("name")
+                            .map(|n| source[n.byte_range()].to_string())
+                            .unwrap_or_default();
+                        let member_kind = if m_kind == "method_definition" {
+                            "method"
+                        } else {
+                            "field"
+                        };
+                        members.push(TypeMemberInfo {
+                            name,
+                            kind: member_kind.into(),
+                            type_annotation: m
+                                .child_by_field_name("type")
+                                .map(|n| source[n.byte_range()].to_string()),
+                            line: m.start_position().row + 1,
+                        });
                     }
                 }
             }
@@ -490,9 +490,9 @@ fn walk_callers(
         let node_text = &source[node.byte_range()];
         if node_text == target {
             let parent = node.parent();
-            let is_declaration_name = parent.map_or(false, |p| {
+            let is_declaration_name = parent.is_some_and(|p| {
                 p.child_by_field_name("name")
-                    .map_or(false, |n| n.id() == node.id())
+                    .is_some_and(|n| n.id() == node.id())
             });
 
             if !is_declaration_name {

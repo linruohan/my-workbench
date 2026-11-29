@@ -73,10 +73,9 @@ impl ForgeMcpServer {
                 width,
                 height,
             }))
-        } else if let Some(display) = args.display {
-            Some(ScreenshotTarget::Display(Some(display)))
         } else {
-            None
+            args.display
+                .map(|display| ScreenshotTarget::Display(Some(display)))
         };
 
         match manager.capture(args.filename.as_deref(), target) {

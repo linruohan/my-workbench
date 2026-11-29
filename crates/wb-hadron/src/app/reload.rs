@@ -191,7 +191,7 @@ impl WorkspaceScan {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct FieldWriteQueue {
+pub(crate) struct FieldWriteQueue {
     epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pending: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     queue: std::sync::Arc<

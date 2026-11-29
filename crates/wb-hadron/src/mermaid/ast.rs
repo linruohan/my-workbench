@@ -70,18 +70,13 @@ impl MermaidDiagram {
 }
 
 /// Flowchart orientation direction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Direction {
+    #[default]
     TopDown,
     LeftRight,
     BottomTop,
     RightLeft,
-}
-
-impl Default for Direction {
-    fn default() -> Self {
-        Direction::TopDown
-    }
 }
 
 /// A parsed Flowchart/Graph diagram.
@@ -104,9 +99,10 @@ pub struct MermaidNode {
 }
 
 /// Visual shape of a flowchart node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NodeShape {
-    Rectangle,     // [text]
+    #[default]
+    Rectangle, // [text]
     Rounded,       // (text)
     Stadium,       // ([text])
     Subroutine,    // [[text]]
@@ -119,12 +115,6 @@ pub enum NodeShape {
     Trapezoid,     // [/text\] or [\text/]
 }
 
-impl Default for NodeShape {
-    fn default() -> Self {
-        NodeShape::Rectangle
-    }
-}
-
 /// Connection between two flowchart nodes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MermaidEdge {
@@ -135,20 +125,15 @@ pub struct MermaidEdge {
 }
 
 /// Styling of a connector line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EdgeStyle {
-    SolidArrow,  // -->
+    #[default]
+    SolidArrow, // -->
     SolidLine,   // ---
     DottedArrow, // -.->
     DottedLine,  // -.-
     ThickArrow,  // ==>
     ThickLine,   // ===
-}
-
-impl Default for EdgeStyle {
-    fn default() -> Self {
-        EdgeStyle::SolidArrow
-    }
 }
 
 /// Grouping subgraph container in a flowchart.

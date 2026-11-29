@@ -163,7 +163,7 @@ static STAR_FIELD: LazyLock<[StarSeed; 48]> = LazyLock::new(|| {
         let seed = s_ix as f32;
         let star_dist_mult = 1.35 + (seed * 0.027);
         let star_theta = ((seed * 1.618).sin() * 0.9).asin();
-        let star_phi = seed * 2.39996323;
+        let star_phi = seed * 2.399_963_1;
         let unit_p = Point3D::from_spherical(star_dist_mult, star_theta, star_phi);
         StarSeed {
             unit_p,
@@ -180,7 +180,7 @@ static LATTICE_UNIT_NODES: LazyLock<[Point3D; LATTICE_COUNT]> = LazyLock::new(||
     std::array::from_fn(|i| {
         let lat_frac = ((i as f32 + 0.5) / LATTICE_COUNT as f32) * 2.0 - 1.0;
         let theta = (lat_frac * 0.94).asin();
-        let phi = i as f32 * 2.39996323;
+        let phi = i as f32 * 2.399_963_1;
         Point3D::from_spherical(1.0, theta, phi)
     })
 });
@@ -432,7 +432,7 @@ impl super::Chamber {
                 let lat_frac =
                     ((seated_worker_idx as f32 + 0.5) / non_orch_seated_count as f32) * 2.0 - 1.0;
                 let th = (lat_frac * 0.75).asin();
-                let ph = seated_worker_idx as f32 * 2.39996323;
+                let ph = seated_worker_idx as f32 * 2.399_963_1;
                 seated_worker_idx += 1;
                 (th, ph)
             };
@@ -482,7 +482,7 @@ impl super::Chamber {
 
             let lat_frac = ((c_idx as f32 + 0.5) / cat_count as f32) * 2.0 - 1.0;
             let theta = (lat_frac * 0.85).asin();
-            let phi = c_idx as f32 * 2.39996323 + 1.25;
+            let phi = c_idx as f32 * 2.399_963_1 + 1.25;
 
             let p3d = Point3D::from_spherical(base_radius * 1.28, theta, phi);
             let rotated = rot.transform(p3d);
@@ -1395,7 +1395,7 @@ impl super::Chamber {
                     let max_dist = sphere_radius * if node.is_seated { 1.0 } else { 1.28 };
                     let depth_alpha =
                         ((node.z_depth + max_dist) / (2.0 * max_dist)).clamp(0.20, 1.0);
-                    let is_selected = selected_quark.as_ref().map_or(false, |q| q == &node.id);
+                    let is_selected = selected_quark.as_ref() == Some(&node.id);
 
                     // Selected Reticle Target Brackets
                     if is_selected {
@@ -1414,7 +1414,7 @@ impl super::Chamber {
                     if node.is_excited {
                         let halo_color = phase_halo_color(node.live_phase);
 
-                        let pulse1 = ((time_secs * 5.0).sin() * 0.25 + 0.85) as f32;
+                        let pulse1 = (time_secs * 5.0).sin() * 0.25 + 0.85;
                         let halo1_r = radius * (1.9 * pulse1);
                         let halo1_bounds = Bounds {
                             origin: point(center.x - halo1_r, center.y - halo1_r),
@@ -1425,7 +1425,7 @@ impl super::Chamber {
                                 .corner_radii(halo1_r),
                         );
 
-                        let pulse2 = (((time_secs * 5.0) - 1.2).sin() * 0.25 + 0.85) as f32;
+                        let pulse2 = ((time_secs * 5.0) - 1.2).sin() * 0.25 + 0.85;
                         let halo2_r = radius * (2.7 * pulse2);
                         let halo2_bounds = Bounds {
                             origin: point(center.x - halo2_r, center.y - halo2_r),
@@ -1481,7 +1481,7 @@ impl super::Chamber {
                             }
                             Some(hadron_lattice::live::Doing::Speaking) => {
                                 // Amber broadcast wave expansion
-                                let speak_pulse = ((time_secs * 3.5).sin() * 0.35 + 0.85) as f32;
+                                let speak_pulse = (time_secs * 3.5).sin() * 0.35 + 0.85;
                                 let speak_r = radius * (3.5 * speak_pulse);
                                 let speak_bounds = Bounds {
                                     origin: point(center.x - speak_r, center.y - speak_r),
@@ -1623,8 +1623,8 @@ impl super::Chamber {
                     }
                 }),
             )
-            .on_scroll_wheel(
-                cx.listener(|this, ev: &gpui_kit::ScrollWheelEvent, _window, cx| {
+            .on_scroll(
+                cx.listener(|this, ev: &gpui_kit::ScrollEvent, _window, cx| {
                     let delta = match ev.delta {
                         gpui_kit::ScrollDelta::Lines(d) => d.y * 0.1,
                         gpui_kit::ScrollDelta::Pixels(d) => f32::from(d.y) * 0.002,
@@ -1954,10 +1954,8 @@ impl CachedCrateGraph {
         }
 
         for edge in &topology.edges {
-            if edge.relation == "depends_on" {
-                if direct_modified_crates.contains(&edge.target_id) {
-                    downstream_impacted_crates.insert(edge.source_id.clone());
-                }
+            if edge.relation == "depends_on" && direct_modified_crates.contains(&edge.target_id) {
+                downstream_impacted_crates.insert(edge.source_id.clone());
             }
         }
 
@@ -2060,7 +2058,7 @@ impl super::Chamber {
                     .rounded_full()
                     .cursor_pointer()
                     .bg(if is_active {
-                        theme::glass_highlight().into()
+                        theme::glass_highlight()
                     } else {
                         gpui_kit::transparent_black()
                     })
@@ -2464,7 +2462,7 @@ impl super::Chamber {
             } else if is_impacted {
                 theme::info().opacity(0.55).into()
             } else {
-                theme::glass_highlight().into()
+                theme::glass_highlight()
             };
 
             let click_name = c_name.clone();

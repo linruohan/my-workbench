@@ -83,9 +83,7 @@ pub fn determine_bump(commits: &[ConventionalCommit]) -> SemVerBump {
 
     if has_minor {
         SemVerBump::Minor
-    } else if has_patch {
-        SemVerBump::Patch
-    } else if !commits.is_empty() {
+    } else if has_patch || !commits.is_empty() {
         SemVerBump::Patch
     } else {
         SemVerBump::None

@@ -650,7 +650,7 @@ pub fn skills_body(rows: &[(&str, Option<&str>, Option<&str>)]) -> String {
 
 /// Parse `/mode` arguments into `(Mode, Option<seat_name>)`.
 pub fn parse_mode_arg(args: &str) -> Option<(hadron_lattice::Mode, Option<&str>)> {
-    let parts: Vec<&str> = args.trim().split_whitespace().collect();
+    let parts: Vec<&str> = args.split_whitespace().collect();
     if parts.is_empty() {
         return None;
     }
@@ -700,7 +700,7 @@ pub fn status_body(
                 r.id.eq_ignore_ascii_case(trimmed)
                     || r.display_name
                         .as_deref()
-                        .map_or(false, |d| d.eq_ignore_ascii_case(trimmed))
+                        .is_some_and(|d| d.eq_ignore_ascii_case(trimmed))
             })
             .collect()
     } else {
@@ -840,7 +840,7 @@ pub fn nucleus_body(workspace_root: &std::path::Path, budget_bytes: usize) -> St
     let notes_count = std::fs::read_dir(&notes_dir)
         .map(|rd| {
             rd.filter_map(Result::ok)
-                .filter(|e| e.path().extension().map_or(false, |ext| ext == "md"))
+                .filter(|e| e.path().extension().is_some_and(|ext| ext == "md"))
                 .count()
         })
         .unwrap_or(0);
@@ -904,7 +904,7 @@ pub fn doctor_body(repo_root: &std::path::Path, roster: &[crate::model::RosterRo
             format!("[ok] Daemon PID `{pid}` running (`gluon.lock`)")
         }
         Some(pid) => format!("[warn] Stale daemon PID `{pid}` in `gluon.lock` (process inactive)"),
-        None => format!("[warn] No active daemon PID found in `gluon.lock`"),
+        None => "[warn] No active daemon PID found in `gluon.lock`".to_string(),
     };
     out.push_str(&format!("- **Daemon**: {}\n", daemon_status));
 
@@ -937,10 +937,10 @@ pub fn doctor_body(repo_root: &std::path::Path, roster: &[crate::model::RosterRo
         if path.exists() {
             format!("[warn] Build directory present at `{}`", path.display())
         } else {
-            format!("[ok] Build target directory clean")
+            "[ok] Build target directory clean".to_string()
         }
     } else {
-        format!("[ok] User hadron dir clean")
+        "[ok] User hadron dir clean".to_string()
     };
     out.push_str(&format!("- **Build Target**: {}\n", build_status));
 
@@ -1041,7 +1041,7 @@ pub fn sessions_body(sessions: &[crate::model::SessionInfo]) -> String {
 pub fn parse_spend_arg(args: &str) -> (Option<&str>, crate::model::StatsWindow) {
     let mut seat = None;
     let mut window = crate::model::StatsWindow::Session;
-    for tok in args.trim().split_whitespace() {
+    for tok in args.split_whitespace() {
         match tok.to_lowercase().as_str() {
             "today" | "day" => window = crate::model::StatsWindow::Day,
             "session" => window = crate::model::StatsWindow::Session,
@@ -1498,7 +1498,7 @@ pub fn extract_completion_query_with_skills(
                 || before_cursor[..idx]
                     .chars()
                     .next_back()
-                    .map_or(false, |ch| ch.is_whitespace() || ch == '\n'));
+                    .is_some_and(|ch| ch.is_whitespace() || ch == '\n'));
         if c == '@' {
             let query = before_cursor[idx + c.len_utf8()..].to_string();
             return Some((CompletionTrigger::Mention, query, idx));
@@ -1516,7 +1516,7 @@ pub fn extract_completion_query_with_skills(
                     || before_cursor[..at_idx]
                         .chars()
                         .next_back()
-                        .map_or(true, |ch| !ch.is_alphanumeric());
+                        .is_none_or(|ch| !ch.is_alphanumeric());
                 if is_boundary && at_idx < idx {
                     let q = &before_cursor[at_idx + 1..];
                     if (q.contains('/')
@@ -2590,10 +2590,11 @@ pub fn find_retryable_message_for_targets(
     // Pass 1: prefer human messages so `/retry` re-dispatches the human's prompt
     // rather than echoing a quark's own reply or a lowercase `gluon` notice.
     for m in messages.iter().rev() {
-        if m.is_chat() && m.from.eq_ignore_ascii_case("human") {
-            if targets.is_empty() || matches_target(m) {
-                return Some(m.body.clone());
-            }
+        if m.is_chat()
+            && m.from.eq_ignore_ascii_case("human")
+            && (targets.is_empty() || matches_target(m))
+        {
+            return Some(m.body.clone());
         }
     }
 

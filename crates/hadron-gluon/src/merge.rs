@@ -763,10 +763,10 @@ pub fn discard_local_lockfile_drift(repo_root: &Path) {
             .collect();
         if lines.len() == 1 {
             let path_part = lines[0].split_whitespace().last().unwrap_or("");
-            if path_part == "Cargo.lock" {
-                if git(repo_root, &["checkout", "HEAD", "--", "Cargo.lock"]).is_err() {
-                    let _ = std::fs::remove_file(repo_root.join("Cargo.lock"));
-                }
+            if path_part == "Cargo.lock"
+                && git(repo_root, &["checkout", "HEAD", "--", "Cargo.lock"]).is_err()
+            {
+                let _ = std::fs::remove_file(repo_root.join("Cargo.lock"));
             }
         }
     }

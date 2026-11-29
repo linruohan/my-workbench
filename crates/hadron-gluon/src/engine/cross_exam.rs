@@ -170,7 +170,7 @@ impl CrossExaminationLane {
         match lower.rfind('.') {
             Some(pos) if pos + 1 < lower.len() => {
                 let ext = &lower[pos + 1..];
-                self.exempt_extensions.iter().any(|e| *e == ext)
+                self.exempt_extensions.contains(&ext)
             }
             _ => false,
         }

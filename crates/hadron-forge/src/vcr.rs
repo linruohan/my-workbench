@@ -216,7 +216,7 @@ pub fn list_cassettes(root: &Root) -> Result<Vec<VcrCassetteSummary>, ForgeError
     };
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.is_file() && p.extension().map_or(false, |ext| ext == "json") {
+        if p.is_file() && p.extension().is_some_and(|ext| ext == "json") {
             if let Ok(content) = fs::read_to_string(&p) {
                 if let Ok(c) = serde_json::from_str::<VcrCassette>(&content) {
                     list.push(VcrCassetteSummary {
@@ -228,7 +228,7 @@ pub fn list_cassettes(root: &Root) -> Result<Vec<VcrCassetteSummary>, ForgeError
             }
         }
     }
-    list.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+    list.sort_by_key(|item| item.created_at_ms);
     Ok(list)
 }
 

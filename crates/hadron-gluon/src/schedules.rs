@@ -60,7 +60,7 @@ pub async fn check_schedules(repo_root: &Path, engine: &Engine) -> anyhow::Resul
                 }
 
                 // If policy is Ask, emit a passive notice once for this overdue slot
-                let already_warned = job.overdue_warned_at.map_or(false, |t| t >= due_at);
+                let already_warned = job.overdue_warned_at.is_some_and(|t| t >= due_at);
                 if !already_warned {
                     job.overdue_warned_at = Some(now);
                     modified = true;

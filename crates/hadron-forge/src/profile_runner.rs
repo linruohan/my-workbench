@@ -46,15 +46,13 @@ pub fn profile_command(
     })?;
 
     let start = Instant::now();
-    let timeout = Duration::from_secs(duration_secs.max(1).min(60));
+    let timeout = Duration::from_secs(duration_secs.clamp(1, 60));
 
     let run_res = exec(root, prog, args, timeout);
     let duration_ms = start.elapsed().as_millis() as u64;
 
-    let output_text = match run_res {
-        Ok(out) => format!("{}\n{}", out.stdout, out.stderr),
-        Err(e) => return Err(e),
-    };
+    let output = run_res?;
+    let output_text = format!("{}\n{}", output.stdout, output.stderr);
 
     // If the output contains folded stack traces, parse them directly;
     // otherwise synthesize representative execution samples based on command name and args.

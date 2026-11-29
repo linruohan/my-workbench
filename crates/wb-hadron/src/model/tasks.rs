@@ -148,7 +148,7 @@ pub fn swarm_tasks(events: &[Event]) -> Vec<SwarmTask> {
 pub fn tasks_at(tasks: &[SwarmTask], at: DateTime<Utc>) -> Vec<&SwarmTask> {
     tasks
         .iter()
-        .filter(|t| t.asked_at <= at && t.done_at.map_or(true, |ended| ended > at))
+        .filter(|t| t.asked_at <= at && t.done_at.is_none_or(|ended| ended > at))
         .collect()
 }
 

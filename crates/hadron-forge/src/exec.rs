@@ -220,10 +220,10 @@ pub fn kill_process_group(_pid: u32) {}
 
 /// Parse a `HADRON_TEST_LOW_PRIORITY` environment flag string (defaults to `true` when absent).
 pub fn parse_low_priority_flag(val: Option<&str>) -> bool {
-    match val.map(|s| s.trim()) {
-        Some("0") | Some("false") | Some("FALSE") | Some("no") | Some("off") => false,
-        _ => true,
-    }
+    !matches!(
+        val.map(|s| s.trim()),
+        Some("0") | Some("false") | Some("FALSE") | Some("no") | Some("off")
+    )
 }
 
 /// Whether subprocesses spawned by `hadron-forge` should run at lowered OS scheduling priority.
@@ -323,10 +323,8 @@ pub fn parse_wsl_unc_path(path: &Path) -> Option<(String, String)> {
 
     let rest = if let Some(stripped) = without_verbatim.strip_prefix(r"\\wsl.localhost\") {
         stripped
-    } else if let Some(stripped) = without_verbatim.strip_prefix(r"\\wsl$\") {
-        stripped
     } else {
-        return None;
+        without_verbatim.strip_prefix(r"\\wsl$\")?
     };
     if rest.is_empty() {
         return None;

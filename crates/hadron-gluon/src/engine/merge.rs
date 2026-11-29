@@ -154,7 +154,7 @@ pub fn extract_structured_diagnostics(output: &str) -> StructuredDiagnostics {
                 let tail = line[idx + 11..].trim();
                 let loc_cand = tail
                     .split(['\'', '"', ','])
-                    .last()
+                    .next_back()
                     .unwrap_or("")
                     .trim()
                     .trim_end_matches(':');
@@ -1002,7 +1002,7 @@ impl super::Engine {
                 // `Blocked` instead — a turn-completion, which answers the grant and
                 // closes the loop — exactly as every other merge refusal already does.
                 heartbeat.set_stage("checking AST conflicts");
-                let conflicts = forge_block_conflicts(&root, &t.wt.path, root);
+                let conflicts = forge_block_conflicts(root, &t.wt.path, root);
                 if !conflicts.is_empty() {
                     let details = conflicts
                         .iter()

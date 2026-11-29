@@ -97,7 +97,7 @@ pub fn touch_crate_entrypoints(root: &Root) -> Result<Vec<String>, ForgeError> {
                     dirs_to_visit.push(path);
                 } else if ft.is_file() && (name_str == "lib.rs" || name_str == "main.rs") {
                     if let Some(parent) = path.parent() {
-                        if parent.file_name().map_or(false, |p| p == "src") {
+                        if parent.file_name().is_some_and(|p| p == "src") {
                             // Touch file mtime by rewriting bytes
                             if let Ok(bytes) = std::fs::read(&path) {
                                 let _ = std::fs::write(&path, &bytes);

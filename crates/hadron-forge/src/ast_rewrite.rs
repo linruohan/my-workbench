@@ -59,8 +59,8 @@ fn find_ast_matches(
     matches: &mut Vec<AstMatch>,
 ) {
     let node_text = &source[node.byte_range()];
-    let kind_match = target_kind.map_or(true, |k| node.kind() == k);
-    let text_match = text_pattern.map_or(true, |p| node_text.contains(p));
+    let kind_match = target_kind.is_none_or(|k| node.kind() == k);
+    let text_match = text_pattern.is_none_or(|p| node_text.contains(p));
 
     if kind_match && text_match && (!node_text.trim().is_empty()) {
         // If searching by kind or pattern, only take outermost or specific node

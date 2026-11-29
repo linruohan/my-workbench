@@ -67,14 +67,12 @@ fn current_date_str() -> String {
             } else {
                 [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
             };
-            let mut month = 1;
-            for &m_days in &days_in_months {
+            for (month, &m_days) in (1..).zip(days_in_months.iter()) {
                 if d < m_days {
                     let day = d + 1;
                     return format!("{:04}-{:02}-{:02}", year, month, day);
                 }
                 d -= m_days;
-                month += 1;
             }
             return format!("{:04}-01-01", year);
         }

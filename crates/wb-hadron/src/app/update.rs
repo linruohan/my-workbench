@@ -14,8 +14,9 @@ pub const CARGO_INSTALL_ARGV: &[&str] = &[
     "hadron",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum UpdateState {
+    #[default]
     Idle,
     Checking,
     Available {
@@ -30,12 +31,6 @@ pub enum UpdateState {
     },
     UpToDate,
     Failed(String),
-}
-
-impl Default for UpdateState {
-    fn default() -> Self {
-        Self::Idle
-    }
 }
 
 /// The numeric components of a `v`-prefixed release tag, or `None` for anything else.
@@ -88,15 +83,15 @@ where
         };
         // Strictly newer only. `!=` offered a *downgrade* to anyone running a build ahead
         // of the newest tag — every developer working from a checkout.
-        if current.as_ref().is_none_or(|c| key > *c) {
-            if !candidates.iter().any(|(k, _, _)| *k == key) {
-                let version = tag
-                    .trim_end_matches("^{}")
-                    .trim_start_matches('v')
-                    .to_string();
-                let short_sha = sha[..7.min(sha.len())].to_string();
-                candidates.push((key, version, short_sha));
-            }
+        if current.as_ref().is_none_or(|c| key > *c)
+            && !candidates.iter().any(|(k, _, _)| *k == key)
+        {
+            let version = tag
+                .trim_end_matches("^{}")
+                .trim_start_matches('v')
+                .to_string();
+            let short_sha = sha[..7.min(sha.len())].to_string();
+            candidates.push((key, version, short_sha));
         }
     }
 
@@ -677,11 +672,11 @@ impl Chamber {
                 ) {
                     // Do not clobber a healthy state with a transient error during a silent
                     // background re-poll.
-                    if show_checking || !matches!(state, UpdateState::Failed(_)) {
-                        if chamber.update_state != state {
-                            chamber.update_state = state;
-                            cx.notify();
-                        }
+                    if (show_checking || !matches!(state, UpdateState::Failed(_)))
+                        && chamber.update_state != state
+                    {
+                        chamber.update_state = state;
+                        cx.notify();
                     }
                 }
             });

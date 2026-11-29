@@ -259,7 +259,7 @@ fn match_longest_mention<'a>(
             let len = target_name.len();
             if best_match
                 .as_ref()
-                .map_or(true, |(best_len, _)| len > *best_len)
+                .is_none_or(|(best_len, _)| len > *best_len)
             {
                 *best_match = Some((len, resolution));
             }
@@ -536,10 +536,8 @@ pub fn parse_all_addressees(
                 }
                 ResolvedMention::Team => {
                     for card in roster {
-                        if Some(&card.id) != sender {
-                            if !out.contains(&card.id) {
-                                out.push(card.id.clone());
-                            }
+                        if Some(&card.id) != sender && !out.contains(&card.id) {
+                            out.push(card.id.clone());
                         }
                     }
                 }

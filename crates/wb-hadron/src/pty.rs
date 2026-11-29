@@ -232,19 +232,23 @@ pub(crate) fn resolve_pty_target(
         });
     let mut shells = vec![primary_shell];
     if cfg!(windows) {
-        if !shells.contains(&"powershell.exe".to_string()) {
+        if !shells.iter().any(|i: &String| i == "powershell.exe") {
             shells.push("powershell.exe".to_string());
         }
         if !shells
-            .contains(&"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe".to_string())
+            .iter()
+            .any(|i: &String| i == "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
         {
             shells
                 .push("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe".to_string());
         }
-        if !shells.contains(&"cmd.exe".to_string()) {
+        if !shells.iter().any(|i: &String| i == "cmd.exe") {
             shells.push("cmd.exe".to_string());
         }
-        if !shells.contains(&"C:\\Windows\\System32\\cmd.exe".to_string()) {
+        if !shells
+            .iter()
+            .any(|i: &String| i == "C:\\Windows\\System32\\cmd.exe")
+        {
             shells.push("C:\\Windows\\System32\\cmd.exe".to_string());
         }
     }

@@ -260,7 +260,7 @@ pub fn run_e2e_assertion_suite(
             } => {
                 let input_val = session.inputs.get(selector);
                 let matched = session.dom_content.contains(expected_contains)
-                    || input_val.map_or(false, |v| v.contains(expected_contains));
+                    || input_val.is_some_and(|v| v.contains(expected_contains));
 
                 if matched {
                     (
@@ -319,7 +319,7 @@ pub fn run_e2e_assertion_suite(
                     0x60, 0x82,
                 ];
 
-                match fs::write(&file_path, &png_bytes) {
+                match fs::write(&file_path, png_bytes) {
                     Ok(_) => {
                         let rel = format!(".wb/screenshots/{}", output_path);
                         captured_screenshots.push(rel.clone());
@@ -343,7 +343,7 @@ pub fn run_e2e_assertion_suite(
             } => {
                 let passed = expected_contains
                     .as_ref()
-                    .map_or(true, |exp| script.contains(exp) || exp == "true");
+                    .is_none_or(|exp| script.contains(exp) || exp == "true");
                 (
                     "evaluate_script".to_string(),
                     passed,

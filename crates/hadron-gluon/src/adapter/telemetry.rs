@@ -345,7 +345,7 @@ pub fn deduplicate_turn_message(raw: &str) -> String {
                 }
 
                 // Also check multi-line blocks (k >= 2) separated by a single blank line.
-                if k >= 2 && m >= 2 * k + 1 {
+                if k >= 2 && m > 2 * k {
                     let sep = m - k - 1;
                     let b1 = m - 2 * k - 1;
                     let b2 = m - k;

@@ -865,13 +865,10 @@ impl WorkbenchApp {
         if self.workspaces.is_empty() {
             return;
         }
-        match id {
-            // 新会话：在当前工作区建一个独立会话目录并并行打开（不再归档当前会话）。
-            "new-session" => {
-                self.new_session_in_active_workspace(window, cx);
-                return;
-            }
-            _ => {}
+        // 新会话：在当前工作区建一个独立会话目录并并行打开（不再归档当前会话）。
+        if id == "new-session" {
+            self.new_session_in_active_workspace(window, cx);
+            return;
         }
 
         // 会话行「更多」→ 打开重命名弹窗：`rename-session:<工作区下标>:<会话 id>`。

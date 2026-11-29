@@ -139,10 +139,7 @@ impl HybridDagScheduler {
                         task_steps_completed += 1;
                         if let Some(idx) = trimmed.find("commit ") {
                             let tail = &trimmed[idx + 7..];
-                            let hash = tail
-                                .split(|c| c == ')' || c == ' ' || c == '`')
-                                .next()
-                                .unwrap_or("");
+                            let hash = tail.split([')', ' ', '`']).next().unwrap_or("");
                             if !hash.is_empty() {
                                 task.commit_hash = Some(hash.to_string());
                             }

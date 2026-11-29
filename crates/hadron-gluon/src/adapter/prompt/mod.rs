@@ -410,7 +410,7 @@ pub fn build_dynamic_suffix(projection: &Projection, self_id: &QuarkId) -> Strin
                 detail = act.detail
             ));
         }
-        p.push_str("\n");
+        p.push('\n');
     }
 
     // Peer skill restrictions (for orchestrator dispatch awareness)

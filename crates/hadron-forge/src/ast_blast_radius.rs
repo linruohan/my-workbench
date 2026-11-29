@@ -77,6 +77,12 @@ impl AstBlastRadiusAnalyzer {
     }
 }
 
+impl Default for AstBlastRadiusAnalyzer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AffectedCratesResult {
     Specific(Vec<String>),

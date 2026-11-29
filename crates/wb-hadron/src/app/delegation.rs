@@ -150,10 +150,8 @@ fn parse_line_start_mentions(
                     .find(|(k, _)| k.eq_ignore_ascii_case(handle))
                     .map(|(_, v)| v.clone())
                     .unwrap_or_else(|| QuarkId::new(handle));
-                if *sender != Actor::Quark(qid.clone()) {
-                    if !targets.contains(&qid) {
-                        targets.push(qid);
-                    }
+                if *sender != Actor::Quark(qid.clone()) && !targets.contains(&qid) {
+                    targets.push(qid);
                 }
             }
         }

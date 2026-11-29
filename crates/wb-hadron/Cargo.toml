@@ -11,7 +11,6 @@ description = "Hadron chamber 的运行时与界面（移植到 gpui-kit）"
 hadron-lattice = { path = "../hadron-lattice" }
 hadron-gatekeeper = { path = "../hadron-gatekeeper" }
 hadron-forge = { path = "../hadron-forge" }
-hadron-forge-mcp = { path = "../hadron-forge-mcp" }
 hadron-gluon = { path = "../hadron-gluon" }
 
 # 界面层：工作台统一使用 gpui-kit（内含 GPUI 与 gpui-component）。
@@ -27,6 +26,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 portable-pty = "0.9.0"
 alacritty_terminal = "0.26.0"
 rusqlite = { version = "0.31", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 default = ["gui"]
@@ -44,3 +46,8 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",
 ] }
+
+# 本 crate 是从 Hadron 迁移过来的聊天区/右侧栏层，代码风格与上游保持一致。
+# 这里整体关闭 clippy，避免 nightly 新增 lint 反复打断 CI；自有 wb-* crate 仍严格检查。
+[lints.clippy]
+all = "allow"

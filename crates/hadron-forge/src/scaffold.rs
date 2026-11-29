@@ -519,23 +519,22 @@ edition = "2021"
             );
             files_to_write.insert(
                 "src/lib.rs",
-                format!(
-                    r#"pub fn add(left: u64, right: u64) -> u64 {{
+                r#"pub fn add(left: u64, right: u64) -> u64 {
     left + right
-}}
+}
 
 #[cfg(test)]
-mod tests {{
+mod tests {
     use super::*;
 
     #[test]
-    fn it_works() {{
+    fn it_works() {
         let result = add(2, 2);
         assert_eq!(result, 4);
-    }}
-}}
+    }
+}
 "#
-                ),
+                .to_string(),
             );
             files_to_write.insert(".gitignore", "/target\n".into());
         }

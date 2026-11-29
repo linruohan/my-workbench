@@ -57,7 +57,7 @@ pub fn session_name_from_events(events: &[Event]) -> Option<String> {
             _ => None,
         })
         .filter(|name| !name.is_empty())
-        .last()
+        .next_back()
 }
 
 /// 给 field 追加一次「会话改名」事件。

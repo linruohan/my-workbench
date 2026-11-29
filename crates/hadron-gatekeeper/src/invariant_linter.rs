@@ -75,20 +75,18 @@ impl InvariantLinter {
                 if current_file.ends_with(".rs")
                     && (current_file.contains("crates/hadron-chamber")
                         || current_file.contains("theme"))
+                    && (trimmed.contains("font_family =") || trimmed.contains("font_family:"))
+                    && trimmed.contains(',')
+                    && !trimmed.starts_with("//")
+                    && !trimmed.starts_with("/*")
+                    && !trimmed.starts_with('*')
                 {
-                    if (trimmed.contains("font_family =") || trimmed.contains("font_family:"))
-                        && trimmed.contains(',')
-                        && !trimmed.starts_with("//")
-                        && !trimmed.starts_with("/*")
-                        && !trimmed.starts_with('*')
-                    {
-                        violations.push(InvariantViolation {
-                            rule_name: "One Font Family".to_string(),
-                            file_path: current_file.clone(),
-                            line_number: current_line,
-                            snippet: trimmed.to_string(),
-                        });
-                    }
+                    violations.push(InvariantViolation {
+                        rule_name: "One Font Family".to_string(),
+                        file_path: current_file.clone(),
+                        line_number: current_line,
+                        snippet: trimmed.to_string(),
+                    });
                 }
 
                 // 3. Any additional custom regex rules registered in self.rules
@@ -123,17 +121,18 @@ impl InvariantLinter {
         for (idx, line) in content.lines().enumerate() {
             let trimmed = line.trim();
 
-            if path.ends_with(".rs") && !path.contains("tests/") && !path.contains("benches/") {
-                if (trimmed.starts_with("#[allow(") || trimmed.starts_with("#![allow("))
-                    && trimmed.contains("dead_code")
-                {
-                    violations.push(InvariantViolation {
-                        rule_name: "Ban Allow Dead Code".to_string(),
-                        file_path: path.to_string(),
-                        line_number: idx + 1,
-                        snippet: trimmed.to_string(),
-                    });
-                }
+            if path.ends_with(".rs")
+                && !path.contains("tests/")
+                && !path.contains("benches/")
+                && (trimmed.starts_with("#[allow(") || trimmed.starts_with("#![allow("))
+                && trimmed.contains("dead_code")
+            {
+                violations.push(InvariantViolation {
+                    rule_name: "Ban Allow Dead Code".to_string(),
+                    file_path: path.to_string(),
+                    line_number: idx + 1,
+                    snippet: trimmed.to_string(),
+                });
             }
 
             for (name, re) in &self.rules {
@@ -151,6 +150,12 @@ impl InvariantLinter {
             }
         }
         violations
+    }
+}
+
+impl Default for InvariantLinter {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

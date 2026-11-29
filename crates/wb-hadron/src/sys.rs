@@ -866,14 +866,12 @@ pub fn spawn_editor(choice: &EditorChoice, path: &Path, line: Option<u32>) -> Re
                 if e.kind() == std::io::ErrorKind::NotFound
                     && !program.ends_with(".cmd")
                     && !program.ends_with(".exe")
-                {
-                    if std::process::Command::new(format!("{program}.cmd"))
+                    && std::process::Command::new(format!("{program}.cmd"))
                         .args(&args)
                         .spawn()
                         .is_ok()
-                    {
-                        return Ok(());
-                    }
+                {
+                    return Ok(());
                 }
                 Err(format!("{program}: {e}"))
             }

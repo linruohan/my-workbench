@@ -351,8 +351,8 @@ impl super::Chamber {
                                 }
                             },
                         ))
-                        .on_scroll_wheel(cx.listener(
-                            |this, ev: &gpui_kit::ScrollWheelEvent, _window, cx| {
+                        .on_scroll(
+                            cx.listener(|this, ev: &gpui_kit::ScrollEvent, _window, cx| {
                                 if let Some(term) = this.active_terminal() {
                                     let lines = match ev.delta {
                                         gpui_kit::ScrollDelta::Lines(delta) => {
@@ -367,8 +367,8 @@ impl super::Chamber {
                                         cx.notify();
                                     }
                                 }
-                            },
-                        ))
+                            }),
+                        )
                         .on_key_down(cx.listener(Self::on_terminal_key))
                         .child(size_probe)
                         .child(grid)
@@ -742,7 +742,7 @@ impl super::Chamber {
                                         let folder_name = std::path::Path::new(&node.full_path)
                                             .file_name()
                                             .and_then(|f| f.to_str())
-                                            .unwrap_or(&name);
+                                            .unwrap_or(name);
                                         let icon_path = crate::symbols::folder_icon_path(
                                             folder_name,
                                             is_expanded,

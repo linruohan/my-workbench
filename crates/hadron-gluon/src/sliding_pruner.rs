@@ -30,7 +30,7 @@ pub struct SlidingContextPruner;
 impl SlidingContextPruner {
     /// Estimate token count using a simple ~4 characters per token heuristic.
     pub fn estimate_tokens(text: &str) -> usize {
-        (text.len() + 3) / 4
+        text.len().div_ceil(4)
     }
 
     /// Summarize a slice of older field events into a compact summary string.
@@ -96,7 +96,7 @@ impl SlidingContextPruner {
                 _ => 0,
             })
             .sum();
-        let total_tokens = (total_chars + 3) / 4;
+        let total_tokens = total_chars.div_ceil(4);
 
         if events.len() <= config.max_recent_events
             && total_tokens <= config.compaction_threshold_tokens

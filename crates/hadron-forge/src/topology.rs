@@ -241,13 +241,14 @@ impl WorkspaceTopologyGraph {
         }
 
         for edge in &self.edges {
-            if edge.relation == "depends_on" {
-                if dep_map.contains_key(&edge.source_id) && crates.contains(&edge.target_id) {
-                    dep_map
-                        .entry(edge.source_id.clone())
-                        .or_default()
-                        .push(edge.target_id.clone());
-                }
+            if edge.relation == "depends_on"
+                && dep_map.contains_key(&edge.source_id)
+                && crates.contains(&edge.target_id)
+            {
+                dep_map
+                    .entry(edge.source_id.clone())
+                    .or_default()
+                    .push(edge.target_id.clone());
             }
         }
 
@@ -428,7 +429,7 @@ fn collect_rs_files(dir: &Path, acc: &mut Vec<std::path::PathBuf>) {
             let path = entry.path();
             if path.is_dir() {
                 collect_rs_files(&path, acc);
-            } else if path.extension().map_or(false, |ext| ext == "rs") {
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
                 acc.push(path);
             }
         }

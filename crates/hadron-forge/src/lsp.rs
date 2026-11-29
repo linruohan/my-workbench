@@ -37,11 +37,14 @@ pub struct LspSymbol {
     pub start_col: usize,
 }
 
+/// 待响应请求表：请求 id 对应到回包发送端。
+type PendingRequests = Arc<RwLock<HashMap<i64, oneshot::Sender<Result<Value, String>>>>>;
+
 /// Generic JSON-RPC 2.0 STDIO client for LSP servers.
 #[derive(Clone)]
 pub struct GenericLspClient {
     next_request_id: Arc<AtomicI64>,
-    pending_requests: Arc<RwLock<HashMap<i64, oneshot::Sender<Result<Value, String>>>>>,
+    pending_requests: PendingRequests,
     writer_tx: Option<tokio::sync::mpsc::Sender<String>>,
     /// The server process, killed when the last clone of this client drops.
     _child: Option<Arc<tokio::sync::Mutex<tokio::process::Child>>>,
@@ -186,8 +189,7 @@ impl GenericLspClient {
             .ok_or_else(|| ForgeError::Io("failed to open LSP stdout".into()))?;
 
         let (writer_tx, mut writer_rx) = tokio::sync::mpsc::channel::<String>(64);
-        let pending_requests: Arc<RwLock<HashMap<i64, oneshot::Sender<Result<Value, String>>>>> =
-            Arc::new(RwLock::new(HashMap::new()));
+        let pending_requests: PendingRequests = Arc::new(RwLock::new(HashMap::new()));
 
         // Writer task: frame and write messages to stdin
         tokio::spawn(async move {

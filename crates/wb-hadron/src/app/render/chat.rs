@@ -1142,7 +1142,7 @@ impl super::Chamber {
                                                      })
                                                      .text_xs()
                                                      .text_color(if self.composer_preview_mode {
-                                                         theme::accent().into()
+                                                         theme::accent()
                                                      } else {
                                                          theme::text_muted()
                                                      })
@@ -1915,7 +1915,7 @@ impl super::Chamber {
                                         .on_click({
                                             let ent = entity.clone();
                                             move |_, window, cx| {
-                                                use gpui_kit::component::WindowExt as _;
+
                                                 // If the user has highlighted text (e.g. mouse drag selection), don't toggle row expansion
                                                 if !gpui_kit::base::TextSelection::selected_text(window, cx).trim().is_empty() {
                                                     return;
@@ -1934,7 +1934,7 @@ impl super::Chamber {
                                             let event_line = m.format_event_line(&local_offset);
                                             let event_json = m.to_json();
                                             move |mut menu, window, cx| {
-                                                use gpui_kit::component::WindowExt as _;
+
                                                 let sel = gpui_kit::base::TextSelection::selected_text(window, cx);
                                                 if !sel.trim().is_empty() {
                                                     let ent_c = ent.clone();
@@ -2424,7 +2424,7 @@ impl super::Chamber {
             .context_menu(move |mut menu, window, cx| {
                 let text = msg_text.clone();
                 let ent = entity.clone();
-                use gpui_kit::component::WindowExt as _;
+
                 let sel = gpui_kit::base::TextSelection::selected_text(window, cx);
                 if !sel.trim().is_empty() {
                     let ent_c = ent.clone();

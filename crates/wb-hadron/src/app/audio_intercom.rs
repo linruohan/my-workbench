@@ -6,8 +6,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum IntercomStatus {
+    #[default]
     Idle,
     Listening,
     Speaking(String),
@@ -26,12 +27,6 @@ pub struct AudioPacket {
 pub struct AudioIntercomBridge {
     status: IntercomStatus,
     audio_queue: VecDeque<AudioPacket>,
-}
-
-impl Default for IntercomStatus {
-    fn default() -> Self {
-        Self::Idle
-    }
 }
 
 impl AudioIntercomBridge {

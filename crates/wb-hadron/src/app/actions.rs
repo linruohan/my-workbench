@@ -1087,7 +1087,6 @@ impl Chamber {
                     }
                     audio_intercom::IntercomStatus::Listening => {
                         let speaker = args
-                            .trim()
                             .split_whitespace()
                             .next()
                             .map(|t| t.trim_start_matches('@').to_string())
@@ -1265,7 +1264,7 @@ impl Chamber {
 
                         let base = hadron_gluon::worktree::default_branch(&repo_root);
                         let diff_output = match hadron_lattice::wsl::git_command(&check_path)
-                            .args(&["diff", &format!("{base}...HEAD")])
+                            .args(["diff", &format!("{base}...HEAD")])
                             .output()
                         {
                             Ok(out) => String::from_utf8_lossy(&out.stdout).to_string(),
@@ -1851,7 +1850,7 @@ impl Chamber {
                 true
             }
             "limit" => {
-                let parts: Vec<&str> = args.trim().split_whitespace().collect();
+                let parts: Vec<&str> = args.split_whitespace().collect();
                 if parts.is_empty() {
                     eprintln!(
                         "chamber: `/limit` usage: `/limit @target 1000000` or `/limit 1000000`"
@@ -2361,7 +2360,7 @@ impl Chamber {
                 let daemon_pid = std::fs::read_to_string(&lock_path)
                     .ok()
                     .and_then(|c| c.trim().parse::<u32>().ok());
-                let pid_alive = daemon_pid.map_or(false, |pid| {
+                let pid_alive = daemon_pid.is_some_and(|pid| {
                     hadron_lattice::sys::is_process_alive_in_dir(pid, &self.path)
                 });
 
@@ -2396,10 +2395,8 @@ impl Chamber {
                 if let Ok(rd) = std::fs::read_dir(&sessions_dir) {
                     for entry in rd.flatten() {
                         let path = entry.path();
-                        if path.is_dir() {
-                            if std::fs::remove_dir_all(&path).is_ok() {
-                                cleared += 1;
-                            }
+                        if path.is_dir() && std::fs::remove_dir_all(&path).is_ok() {
+                            cleared += 1;
                         }
                     }
                 }
@@ -5169,9 +5166,7 @@ pub(super) fn toggle_or_adopt_quark_in_team(
         return Some(want);
     }
 
-    if global.get(qid).is_none() {
-        return None;
-    }
+    global.get(qid)?;
 
     let has_orchestrator = resolved
         .quarks

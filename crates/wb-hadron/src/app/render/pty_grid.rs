@@ -159,8 +159,8 @@ impl Chamber {
                 this.select_terminal(tab_ix, cx);
                 window.focus(&this.terminal_focus, cx);
             }))
-            .on_scroll_wheel(cx.listener(
-                move |this, ev: &gpui_kit::ScrollWheelEvent, _window, cx| {
+            .on_scroll(
+                cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _window, cx| {
                     if let Some(tab) = this.terminals.get(tab_ix) {
                         if let Some(term) = &tab.term {
                             let lines = match ev.delta {
@@ -175,8 +175,8 @@ impl Chamber {
                             }
                         }
                     }
-                },
-            ))
+                }),
+            )
             .child(
                 h_flex()
                     .flex_shrink_0()
@@ -385,7 +385,7 @@ impl Chamber {
             PtySplitMode::Grid | PtySplitMode::Single => {
                 let num_terms = self.terminals.len();
                 let cols = if num_terms <= 1 { 1 } else { 2 };
-                let num_rows = (num_terms + cols - 1) / cols;
+                let num_rows = num_terms.div_ceil(cols);
 
                 let mut grid_items = v_flex().gap_2().w_full().min_w_0();
                 if num_rows <= 2 {

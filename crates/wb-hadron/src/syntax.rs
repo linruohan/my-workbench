@@ -420,12 +420,11 @@ pub fn infer_code_language(code: &str) -> &'static str {
     if trimmed.is_empty() {
         return "text";
     }
-    if (trimmed.starts_with('{') && trimmed.ends_with('}'))
-        || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+    if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+        && trimmed.contains("\":")
     {
-        if trimmed.contains("\":") {
-            return "json";
-        }
+        return "json";
     }
     for line in trimmed.lines().take(12) {
         let l = line.trim();

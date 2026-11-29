@@ -177,7 +177,7 @@ pub async fn launch_preview(
     let procs = process_manager.list().await;
     let proc_summary = procs.into_iter().find(|p| p.id == process_id);
 
-    let is_running = proc_summary.as_ref().map_or(false, |p| p.running);
+    let is_running = proc_summary.as_ref().is_some_and(|p| p.running);
     let preview_url = format!("http://127.0.0.1:{}/{}", port, health_path);
 
     let (success, health_status, summary) = if is_running {

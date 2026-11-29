@@ -85,8 +85,8 @@ pub fn validate_note_frontmatter(slug: &str, content: &str) -> Vec<String> {
 
     for line in yaml_block.lines() {
         let l = line.trim();
-        if l.starts_with("name:") {
-            let val = l["name:".len()..].trim();
+        if let Some(rest) = l.strip_prefix("name:") {
+            let val = rest.trim();
             if val.is_empty() {
                 errors.push("Empty 'name' in frontmatter".to_string());
             } else {
@@ -95,15 +95,15 @@ pub fn validate_note_frontmatter(slug: &str, content: &str) -> Vec<String> {
                     errors.push(format!("'name: {val}' does not match note slug '{slug}'"));
                 }
             }
-        } else if l.starts_with("description:") {
-            let val = l["description:".len()..].trim();
+        } else if let Some(rest) = l.strip_prefix("description:") {
+            let val = rest.trim();
             if val.is_empty() {
                 errors.push("Empty 'description' in frontmatter".to_string());
             } else {
                 has_description = true;
             }
-        } else if l.starts_with("type:") {
-            let val = l["type:".len()..].trim();
+        } else if let Some(rest) = l.strip_prefix("type:") {
+            let val = rest.trim();
             let valid_types = ["user", "feedback", "project", "reference", "postmortem"];
             if valid_types.contains(&val) {
                 has_metadata_type = true;
@@ -215,7 +215,7 @@ pub fn lint_nucleus(
         if let Ok(entries) = std::fs::read_dir(&notes_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().map_or(false, |ext| ext == "md") {
+                if path.is_file() && path.extension().is_some_and(|ext| ext == "md") {
                     note_count += 1;
                     let file_stem = path
                         .file_stem()

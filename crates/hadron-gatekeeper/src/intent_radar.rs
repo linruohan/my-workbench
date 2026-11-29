@@ -30,7 +30,7 @@ impl IntentDriftRadar {
         let mut words = HashSet::new();
         for raw_token in text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-') {
             // Split by underscores and hyphens
-            for part in raw_token.split(|c: char| c == '_' || c == '-') {
+            for part in raw_token.split(['_', '-']) {
                 // Split CamelCase into words
                 let mut current = String::new();
                 for ch in part.chars() {

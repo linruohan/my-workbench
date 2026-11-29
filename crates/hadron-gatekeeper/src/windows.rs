@@ -15,7 +15,10 @@ impl WindowsJobObject {
         self.max_memory_mb
     }
 
+    // HANDLE 是 Win32 原始指针，这里只是对 AssignProcessToJobObject 的薄封装，
+    // 句柄有效性由调用方保证，因此保持安全函数签名而不上提为 unsafe。
     #[cfg(windows)]
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn assign_process(&self, process_handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
         use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
         unsafe { AssignProcessToJobObject(self.handle, process_handle) != 0 }

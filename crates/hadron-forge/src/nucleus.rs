@@ -277,7 +277,7 @@ pub fn query_nucleus(
                 let mut note_paths: Vec<_> = entries
                     .filter_map(|e| e.ok())
                     .map(|e| e.path())
-                    .filter(|p| p.extension().map_or(false, |ext| ext == "md"))
+                    .filter(|p| p.extension().is_some_and(|ext| ext == "md"))
                     .collect();
                 note_paths.sort();
 

@@ -891,7 +891,7 @@ pub fn parse_rail_lanes(rail: &str) -> (Vec<LaneSeg>, Option<usize>) {
                 });
             }
             '/' => {
-                let from_col = (i + 1) / 2;
+                let from_col = i.div_ceil(2);
                 let to_col = from_col.saturating_sub(1);
                 lanes.push(LaneSeg { from_col, to_col });
             }
@@ -2747,8 +2747,8 @@ quark/acp-agy/01K dead000";
         let raw = "\
 origin c32c1a49 refs/remotes/origin/main
 origin/HEAD c32c1a49 refs/remotes/origin/main
-origin/main c32c1a49 
-origin/feat/remote-view 99aabbcc 
+origin/main c32c1a49
+origin/feat/remote-view 99aabbcc
 upstream/release 11223344 ";
         let merged: std::collections::HashSet<String> = [
             "origin".to_string(),

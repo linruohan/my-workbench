@@ -10398,13 +10398,9 @@ name = "wb-agent"
 version = "0.1.17"
 dependencies = [
  "anyhow",
- "log",
- "regex",
- "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "thiserror 2.0.21",
  "tokio",
  "uuid",
  "wb-domain",
@@ -10471,7 +10467,6 @@ dependencies = [
  "emojis",
  "gpui-kit",
  "hadron-forge",
- "hadron-forge-mcp",
  "hadron-gatekeeper",
  "hadron-gluon",
  "hadron-lattice",
@@ -10481,6 +10476,7 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "windows-sys 0.59.0",
 ]
@@ -10507,8 +10503,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
  "url",
  "uuid",
  "walkdir",
@@ -10522,13 +10516,10 @@ name = "wb-store"
 version = "0.1.17"
 dependencies = [
  "anyhow",
- "chrono",
  "dirs 6.0.0",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
- "uuid",
  "wb-domain",
 ]
 

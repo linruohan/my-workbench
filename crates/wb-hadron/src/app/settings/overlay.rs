@@ -818,7 +818,7 @@ impl super::Chamber {
             )
             .child(footer);
 
-        let card = h_flex()
+        h_flex()
             .occlude()
             .w_full()
             .h_full()
@@ -834,9 +834,7 @@ impl super::Chamber {
             .border_color(theme::glass_highlight())
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, _| {}) // swallow inner clicks
             .child(sidebar)
-            .child(panel);
-
-        card
+            .child(panel)
     }
 
     /// 独立窗口里的设置浮层：给设置卡片套上居中遮罩与最大尺寸。

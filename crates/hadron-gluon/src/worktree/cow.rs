@@ -94,7 +94,7 @@ pub fn provision_cow_worktree(
 
             let rel_path = path
                 .strip_prefix(src_dir)
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+                .map_err(|e| io::Error::other(e))?;
             let current_dst = dst_dir.join(rel_path);
 
             if path.is_dir() {

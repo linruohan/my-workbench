@@ -259,7 +259,7 @@ pub fn parse_cargo_metadata_json(raw_json: &str) -> Result<Vec<CargoPackageInfo>
             .and_then(|v| v.as_str())
             .unwrap_or_default();
 
-        let is_workspace_member = member_ids.contains(&id.to_string());
+        let is_workspace_member = member_ids.iter().any(|i| i == id);
 
         let mut dependencies = Vec::new();
         if let Some(deps_arr) = pkg_val.get("dependencies").and_then(|v| v.as_array()) {

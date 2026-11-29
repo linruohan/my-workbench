@@ -364,15 +364,14 @@ fn probe_session(
     // different process with a different cwd — so it needs the same `{repo}` resolution
     // or a fixed seat would still read "couldn't detect models" in the UI.
     let target_clone = target.resolved()?;
-    if (target_clone.program().contains("bridges") && target_clone.program().contains("agy"))
-        || target_clone.args().iter().any(|a| a.contains("agy_acp.py"))
+    if ((target_clone.program().contains("bridges") && target_clone.program().contains("agy"))
+        || target_clone.args().iter().any(|a| a.contains("agy_acp.py")))
+        && !std::path::Path::new(target_clone.program()).exists()
     {
-        if !std::path::Path::new(target_clone.program()).exists() {
-            crate::adapter::bridge::materialize_script()
-                .context("failed to materialize agy bridge script")?;
-            crate::adapter::bridge::provision_venv()
-                .map_err(|e| anyhow::anyhow!("failed to provision agy bridge venv: {e:#}"))?;
-        }
+        crate::adapter::bridge::materialize_script()
+            .context("failed to materialize agy bridge script")?;
+        crate::adapter::bridge::provision_venv()
+            .map_err(|e| anyhow::anyhow!("failed to provision agy bridge venv: {e:#}"))?;
     }
     let work_dir_buf = work_dir.map(|p| p.to_path_buf());
     let want_model_owned = want_model.map(|s| s.to_string());

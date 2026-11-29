@@ -216,7 +216,7 @@ impl ScreenshotManager {
             });
         }
 
-        list.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+        list.sort_by_key(|item| std::cmp::Reverse(item.timestamp_ms));
         Ok(list)
     }
 

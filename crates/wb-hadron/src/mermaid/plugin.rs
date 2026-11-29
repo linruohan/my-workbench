@@ -7,8 +7,6 @@ use gpui_kit::component::text::{
     markdown_ast, MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
 };
 #[cfg(feature = "gui")]
-use gpui_kit::component::WindowExt as _;
-#[cfg(feature = "gui")]
 use gpui_kit::{
     div, prelude::FluentBuilder as _, px, App, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -167,10 +165,9 @@ pub fn urlencoding_decode(s: &str) -> String {
 pub fn parse_shield_badge(url: &str) -> Option<BadgeItem> {
     let trimmed = url.trim();
     if trimmed.contains("shields.io/badge/") || trimmed.contains("raster.shields.io/badge/") {
-        let badge_path = if let Some(idx) = trimmed.find("/badge/") {
+        let badge_path = {
+            let idx = trimmed.find("/badge/")?;
             &trimmed[idx + 7..]
-        } else {
-            return None;
         };
         // Remove query parameters if any
         let clean_path = badge_path.split('?').next().unwrap_or(badge_path);

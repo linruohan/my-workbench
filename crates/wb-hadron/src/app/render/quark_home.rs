@@ -42,7 +42,7 @@ impl QuarkTelemetrySnapshot {
                 {
                     let first_line = text.lines().next().unwrap_or(text);
                     let line = first_line.trim().trim_start_matches("Done:").trim();
-                    if !line.is_empty() && !milestones.contains(&line.to_string()) {
+                    if !line.is_empty() && !milestones.iter().any(|i: &String| i == line) {
                         milestones.push(line.to_string());
                         if milestones.len() >= 4 {
                             break;

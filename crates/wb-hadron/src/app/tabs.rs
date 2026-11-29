@@ -181,7 +181,7 @@ impl MissionSubtab {
 /// The active canvas mode inside [`RightRailTab::Visualizer`]: 3D Swarm Sphere,
 /// Workspace Crates & Modules dependency graph, or Force-Directed Nucleus Graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum VisualizerMode {
+pub(crate) enum VisualizerMode {
     #[default]
     Swarm3D,
     CratesAndModules,
@@ -213,7 +213,7 @@ impl VisualizerMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RightRailTab {
+pub(crate) enum RightRailTab {
     Terminal,
     FileTree,
     Git,

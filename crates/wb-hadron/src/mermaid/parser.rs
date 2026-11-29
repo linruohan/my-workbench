@@ -291,10 +291,10 @@ pub fn parse_node_definition(input: &str) -> (String, Option<(String, NodeShape)
 
 fn unquote(s: &str) -> String {
     let s = s.trim();
-    if (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')) {
-        if s.len() >= 2 {
-            return s[1..s.len() - 1].to_string();
-        }
+    if ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+        && s.len() >= 2
+    {
+        return s[1..s.len() - 1].to_string();
     }
     s.to_string()
 }
@@ -440,7 +440,7 @@ fn parse_flowchart_line(
                     if let Some(end_bar) = after[1..].find('|') {
                         let label = after[1..1 + end_bar].trim().to_string();
                         let total_len = token_len + 1 + end_bar + 1;
-                        if earliest_match.as_ref().map_or(true, |(p, ..)| pos < *p) {
+                        if earliest_match.as_ref().is_none_or(|(p, ..)| pos < *p) {
                             earliest_match = Some((pos, total_len, pat.style, Some(label)));
                         }
                         continue;
@@ -452,7 +452,7 @@ fn parse_flowchart_line(
                     if let Some(arrow_pos) = after.find("-->") {
                         let label = after[..arrow_pos].trim().to_string();
                         let total_len = token_len + arrow_pos + 3;
-                        if earliest_match.as_ref().map_or(true, |(p, ..)| pos < *p) {
+                        if earliest_match.as_ref().is_none_or(|(p, ..)| pos < *p) {
                             earliest_match =
                                 Some((pos, total_len, EdgeStyle::SolidArrow, Some(label)));
                         }
@@ -461,7 +461,7 @@ fn parse_flowchart_line(
                     if let Some(dash_pos) = after.find("---") {
                         let label = after[..dash_pos].trim().to_string();
                         let total_len = token_len + dash_pos + 3;
-                        if earliest_match.as_ref().map_or(true, |(p, ..)| pos < *p) {
+                        if earliest_match.as_ref().is_none_or(|(p, ..)| pos < *p) {
                             earliest_match =
                                 Some((pos, total_len, EdgeStyle::SolidLine, Some(label)));
                         }
@@ -470,7 +470,7 @@ fn parse_flowchart_line(
                 }
 
                 // Standard edge without inline label
-                if earliest_match.as_ref().map_or(true, |(p, ..)| pos < *p) {
+                if earliest_match.as_ref().is_none_or(|(p, ..)| pos < *p) {
                     earliest_match = Some((pos, token_len, pat.style, None));
                 }
             }

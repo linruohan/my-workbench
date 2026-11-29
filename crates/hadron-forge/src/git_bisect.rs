@@ -145,19 +145,14 @@ pub fn run_git_bisect(
         }
     });
 
-    let first_bad_commit = match bad_idx {
-        Some(idx) => {
-            Some(
-                get_commit_info(root, &commits[idx]).unwrap_or_else(|_| BisectCommitInfo {
-                    commit_hash: commits[idx].clone(),
-                    author: "Unknown".to_string(),
-                    date: "Unknown".to_string(),
-                    subject: "Unknown".to_string(),
-                }),
-            )
-        }
-        None => None,
-    };
+    let first_bad_commit = bad_idx.map(|idx| {
+        get_commit_info(root, &commits[idx]).unwrap_or_else(|_| BisectCommitInfo {
+            commit_hash: commits[idx].clone(),
+            author: "Unknown".to_string(),
+            date: "Unknown".to_string(),
+            subject: "Unknown".to_string(),
+        })
+    });
 
     let summary = match &first_bad_commit {
         Some(c) => format!(

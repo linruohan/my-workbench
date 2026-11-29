@@ -36,7 +36,7 @@ impl super::ChamberView {
         now: DateTime<chrono::Utc>,
     ) -> Vec<&'a MessageRow> {
         let cutoff = window.cutoff(now);
-        let in_window = |m: &&MessageRow| cutoff.map_or(true, |c| m.ts >= c);
+        let in_window = |m: &&MessageRow| cutoff.is_none_or(|c| m.ts >= c);
         let mut msgs: Vec<&MessageRow> = if window.includes_archives() {
             archived
                 .iter()
@@ -258,13 +258,13 @@ pub fn downsample_spend_points(points: &[SpendPoint], max_count: usize) -> Vec<S
             && idx < points.len() - 1
             && res
                 .last()
-                .map_or(true, |p: &SpendPoint| p.step != points[idx].step)
+                .is_none_or(|p: &SpendPoint| p.step != points[idx].step)
         {
             res.push(points[idx].clone());
         }
     }
     if let Some(last) = points.last() {
-        if res.last().map_or(true, |p| p.step != last.step) {
+        if res.last().is_none_or(|p| p.step != last.step) {
             res.push(last.clone());
         }
     }
@@ -285,13 +285,13 @@ pub fn downsample_turn_spend(points: &[TurnSpend], max_count: usize) -> Vec<Turn
             && idx < points.len() - 1
             && res
                 .last()
-                .map_or(true, |p: &TurnSpend| p.turn != points[idx].turn)
+                .is_none_or(|p: &TurnSpend| p.turn != points[idx].turn)
         {
             res.push(points[idx].clone());
         }
     }
     if let Some(last) = points.last() {
-        if res.last().map_or(true, |p| p.turn != last.turn) {
+        if res.last().is_none_or(|p| p.turn != last.turn) {
             res.push(last.clone());
         }
     }
@@ -308,12 +308,12 @@ pub fn downsample_context_points(points: &[(usize, f64)], max_count: usize) -> V
     let step = (points.len() - 1) as f64 / (max_count - 1) as f64;
     for i in 1..(max_count - 1) {
         let idx = (i as f64 * step).round() as usize;
-        if idx > 0 && idx < points.len() - 1 && res.last().map_or(true, |p| p.0 != points[idx].0) {
+        if idx > 0 && idx < points.len() - 1 && res.last().is_none_or(|p| p.0 != points[idx].0) {
             res.push(points[idx]);
         }
     }
     if let Some(last) = points.last() {
-        if res.last().map_or(true, |p| p.0 != last.0) {
+        if res.last().is_none_or(|p| p.0 != last.0) {
             res.push(*last);
         }
     }

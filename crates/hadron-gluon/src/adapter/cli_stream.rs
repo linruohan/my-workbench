@@ -383,16 +383,12 @@ pub fn parse_transcript_latest_error_message(contents: &str) -> Option<String> {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        let is_error = value
-            .get("type")
+        let is_error = value.get("type").and_then(Value::as_str).is_some_and(|t| {
+            t == "ERROR" || t == "ERROR_MESSAGE" || t == "error" || t == "error_message"
+        }) || value
+            .get("step_type")
             .and_then(Value::as_str)
-            .map_or(false, |t| {
-                t == "ERROR" || t == "ERROR_MESSAGE" || t == "error" || t == "error_message"
-            })
-            || value
-                .get("step_type")
-                .and_then(Value::as_str)
-                .map_or(false, |t| t == "error" || t == "error_message");
+            .is_some_and(|t| t == "error" || t == "error_message");
         if is_error {
             let msg = path_as_str(&value, "content")
                 .or_else(|| path_as_str(&value, "message"))

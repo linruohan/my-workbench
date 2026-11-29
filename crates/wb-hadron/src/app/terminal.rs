@@ -380,7 +380,7 @@ impl super::Chamber {
             }
             return;
         }
-        use gpui_kit::component::WindowExt as _;
+
         let selected = gpui_kit::base::TextSelection::selected_text(window, cx);
         if !selected.is_empty() {
             crate::sys::copy_to_system_clipboard(&selected);
@@ -406,7 +406,6 @@ impl super::Chamber {
             return;
         }
         if !self.terminal_focus.is_focused(window) {
-            use gpui_kit::component::WindowExt as _;
             let selected = gpui_kit::base::TextSelection::selected_text(window, cx);
             if !selected.is_empty() {
                 crate::sys::copy_to_system_clipboard(&selected);

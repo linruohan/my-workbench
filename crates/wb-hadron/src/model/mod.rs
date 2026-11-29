@@ -1069,7 +1069,7 @@ fn render_row(e: &Event, turn_usages: &HashMap<String, hadron_lattice::Usage>) -
         Kind::SessionName { name } => (format!("session renamed to \"{name}\""), "session_name"),
         Kind::Unknown { kind, .. } => (format!("unrecognized event: {kind}"), "unrecognized"),
     };
-    let severity = e.severity.or_else(|| {
+    let severity = e.severity.or({
         if matches!(e.kind, Kind::AttentionRequired { .. }) {
             Some(hadron_lattice::Severity::Error)
         } else if matches!(e.kind, Kind::PermissionReq { .. }) {

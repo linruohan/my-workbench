@@ -67,7 +67,7 @@ pub fn assert_sequence(values: &[Value], expected_patterns: &[String]) -> (bool,
     }
 
     let mut pattern_idx = 0;
-    for (_frame_idx, val) in values.iter().enumerate() {
+    for val in values.iter() {
         let s = val.to_string();
         if s.contains(&expected_patterns[pattern_idx]) {
             pattern_idx += 1;
@@ -82,7 +82,7 @@ pub fn assert_sequence(values: &[Value], expected_patterns: &[String]) -> (bool,
         Some(format!(
             "Missing expected sequence step {} ('{}') after inspecting {} frames",
             pattern_idx + 1,
-            &expected_patterns[pattern_idx],
+            expected_patterns[pattern_idx],
             values.len()
         )),
     )

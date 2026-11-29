@@ -48,9 +48,10 @@ pub fn compute_impact(
             }
             // Check if file starts with crate name or crates/<name>
             let crate_dir = format!("crates/{}", pkg.name);
-            if file.starts_with(&crate_dir) || file.starts_with(&pkg.name) {
-                direct_crates.insert(pkg.name.clone());
-            } else if file.starts_with("src/") && packages.len() == 1 {
+            if file.starts_with(&crate_dir)
+                || file.starts_with(&pkg.name)
+                || (file.starts_with("src/") && packages.len() == 1)
+            {
                 direct_crates.insert(pkg.name.clone());
             }
         }

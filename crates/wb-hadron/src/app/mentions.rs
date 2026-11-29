@@ -549,9 +549,8 @@ pub(super) fn resolve_mention_names_with_human(
         let is_command_start = c == '/'
             && !in_code_block
             && !in_inline_code
-            && prev_char.map_or(true, |ch| {
-                ch.is_whitespace() || matches!(ch, '(' | '[' | '"' | '\'')
-            });
+            && prev_char
+                .is_none_or(|ch| ch.is_whitespace() || matches!(ch, '(' | '[' | '"' | '\''));
         if let Some(len) = is_command_start
             .then(|| command_token_len(&body[idx + 1..]))
             .flatten()
@@ -586,7 +585,7 @@ pub(super) fn resolve_mention_names_with_human(
                     let is_boundary = rest[len..]
                         .chars()
                         .next()
-                        .map_or(true, |nc| !nc.is_alphanumeric() && nc != '-' && nc != '_');
+                        .is_none_or(|nc| !nc.is_alphanumeric() && nc != '-' && nc != '_');
                     if is_boundary {
                         push_mention_link(&mut out, h_name);
                         let target_idx = idx + 1 + len;
@@ -613,8 +612,8 @@ pub(super) fn resolve_mention_names_with_human(
                         let is_boundary = rest[len..]
                             .chars()
                             .next()
-                            .map_or(true, |nc| !nc.is_alphanumeric() && nc != '-' && nc != '_');
-                        if is_boundary && matched_quark.map_or(true, |(_, clen)| len > clen) {
+                            .is_none_or(|nc| !nc.is_alphanumeric() && nc != '-' && nc != '_');
+                        if is_boundary && matched_quark.is_none_or(|(_, clen)| len > clen) {
                             matched_quark = Some((q_name, len));
                         }
                     }
@@ -642,7 +641,7 @@ pub(super) fn resolve_mention_names_with_human(
                     let is_boundary = rest[len..]
                         .chars()
                         .next()
-                        .map_or(true, |nc| !nc.is_alphanumeric() && nc != '-' && nc != '_');
+                        .is_none_or(|nc| !nc.is_alphanumeric() && nc != '-' && nc != '_');
                     if is_boundary {
                         push_mention_link(&mut out, alias);
                         let target_idx = idx + 1 + len;
@@ -670,7 +669,7 @@ pub(super) fn resolve_mention_names_with_human(
             if rest.starts_with('"') || rest.starts_with('\'') {
                 let quote_char = rest.chars().next().unwrap();
                 let after_quote = &rest[quote_char.len_utf8()..];
-                if let Some(end_q) = after_quote.find(|ch| ch == quote_char || ch == '\n') {
+                if let Some(end_q) = after_quote.find([quote_char, '\n']) {
                     if after_quote.as_bytes().get(end_q) == Some(&(quote_char as u8)) {
                         let content = &after_quote[..end_q];
                         raw_token = content.to_string();
@@ -682,7 +681,7 @@ pub(super) fn resolve_mention_names_with_human(
             if raw_token.is_empty() {
                 let line_rest = rest.split('\n').next().unwrap_or(rest);
                 let stop_idx = line_rest
-                    .find(|ch| matches!(ch, '`' | '[' | ']' | '{' | '}' | '<' | '>'))
+                    .find(['`', '[', ']', '{', '}', '<', '>'])
                     .unwrap_or(line_rest.len());
                 let candidate_line = &line_rest[..stop_idx];
 

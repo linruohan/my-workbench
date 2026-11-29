@@ -1280,8 +1280,8 @@ impl super::Chamber {
                     this.nucleus_graph_drag_moved = false;
                 }),
             )
-            .on_scroll_wheel(cx.listener(
-                move |this, ev: &gpui_kit::ScrollWheelEvent, _window, cx| {
+            .on_scroll(
+                cx.listener(move |this, ev: &gpui_kit::ScrollEvent, _window, cx| {
                     cx.stop_propagation();
                     let center = canvas_center_for_scroll.get();
                     this.nucleus_graph_canvas_center.set(center);
@@ -1305,8 +1305,8 @@ impl super::Chamber {
                     this.nucleus_graph_zoom = new_zoom;
                     this.nucleus_graph_pan = new_pan;
                     cx.notify();
-                },
-            ))
+                }),
+            )
             .child(canvas_elem)
             .child(canvas_hud_overlay);
 

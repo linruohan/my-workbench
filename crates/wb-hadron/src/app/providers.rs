@@ -111,7 +111,7 @@ pub(super) fn cli_seat_from(
     // `Transport::Cli` instead of `Transport::Acp` — and now off the normalized vendor,
     // so `id` and `vendor` always agree.
     seat.id =
-        hadron_lattice::QuarkId::new(&hadron_lattice::Transport::Cli.conventional_id(&seat.vendor));
+        hadron_lattice::QuarkId::new(hadron_lattice::Transport::Cli.conventional_id(&seat.vendor));
     seat
 }
 

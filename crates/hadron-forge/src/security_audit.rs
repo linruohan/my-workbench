@@ -334,28 +334,27 @@ fn scan_file_content(
         }
 
         // 3. Path Traversals & Unsafe File Access
-        if config.check_path_traversals {
-            if (trimmed.contains("fs.readFile(")
+        if config.check_path_traversals
+            && (trimmed.contains("fs.readFile(")
                 || trimmed.contains("fs.readFileSync(")
                 || trimmed.contains("std::fs::read("))
-                && (trimmed.contains("..")
-                    || trimmed.contains("req.params")
-                    || trimmed.contains("req.query"))
-            {
-                findings.push(SecurityFinding {
-                    rule_id: "SEC020_PATH_TRAVERSAL".into(),
-                    severity: SecuritySeverity::High,
-                    file: rel_file.into(),
-                    line: line_no,
-                    message:
-                        "Direct un-jailed file access with relative path or user request parameter"
-                            .into(),
-                    snippet: trimmed.to_string(),
-                    recommendation:
-                        "Validate paths with canonicalize() and assert prefix matches the jail root"
-                            .into(),
-                });
-            }
+            && (trimmed.contains("..")
+                || trimmed.contains("req.params")
+                || trimmed.contains("req.query"))
+        {
+            findings.push(SecurityFinding {
+                rule_id: "SEC020_PATH_TRAVERSAL".into(),
+                severity: SecuritySeverity::High,
+                file: rel_file.into(),
+                line: line_no,
+                message:
+                    "Direct un-jailed file access with relative path or user request parameter"
+                        .into(),
+                snippet: trimmed.to_string(),
+                recommendation:
+                    "Validate paths with canonicalize() and assert prefix matches the jail root"
+                        .into(),
+            });
         }
 
         // 4. Insecure Network Bindings & Eval

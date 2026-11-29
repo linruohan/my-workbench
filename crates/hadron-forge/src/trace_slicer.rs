@@ -46,7 +46,7 @@ pub fn slice_backtrace(raw: &str, project_crates: &[&str], max_lines: usize) -> 
 
         // Frame detection: e.g. "0: ...", "1: ...", "at /path/..."
         let is_frame =
-            trimmed.chars().next().map_or(false, |c| c.is_ascii_digit()) && trimmed.contains(':');
+            trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) && trimmed.contains(':');
 
         if is_frame {
             let is_relevant = if project_crates.is_empty() {

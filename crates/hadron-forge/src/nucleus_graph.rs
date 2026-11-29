@@ -131,7 +131,7 @@ pub fn build_nucleus_graph(
     if let Ok(entries) = fs::read_dir(&notes_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().map_or(false, |ext| ext == "md") {
+            if path.extension().is_some_and(|ext| ext == "md") {
                 if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
                     let slug = stem.to_string();
                     all_slugs.insert(slug.clone());
@@ -160,7 +160,7 @@ pub fn build_nucleus_graph(
         if let Ok(entries) = fs::read_dir(&invariants_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().map_or(false, |ext| ext == "md") {
+                if path.is_file() && path.extension().is_some_and(|ext| ext == "md") {
                     invariant_files.push(path);
                 }
             }
@@ -176,7 +176,11 @@ pub fn build_nucleus_graph(
             let inv_links = extract_note_links(&inv_content);
             for target in inv_links {
                 if let Some(node) = nodes.get_mut(&target) {
-                    if !node.incoming_links.contains(&"invariants".to_string()) {
+                    if !node
+                        .incoming_links
+                        .iter()
+                        .any(|i: &String| i == "invariants")
+                    {
                         node.incoming_links.push("invariants".to_string());
                     }
                 }
@@ -188,7 +192,11 @@ pub fn build_nucleus_graph(
                 if let Some(rest) = clean.strip_prefix("notes/") {
                     let slug = rest.strip_suffix(".md").unwrap_or(rest);
                     if let Some(node) = nodes.get_mut(slug) {
-                        if !node.incoming_links.contains(&"invariants".to_string()) {
+                        if !node
+                            .incoming_links
+                            .iter()
+                            .any(|i: &String| i == "invariants")
+                        {
                             node.incoming_links.push("invariants".to_string());
                         }
                     }
@@ -203,7 +211,7 @@ pub fn build_nucleus_graph(
         let index_links = extract_note_links(&index_content);
         for target in index_links {
             if let Some(node) = nodes.get_mut(&target) {
-                if !node.incoming_links.contains(&"index".to_string()) {
+                if !node.incoming_links.iter().any(|i: &String| i == "index") {
                     node.incoming_links.push("index".to_string());
                 }
             }

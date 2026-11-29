@@ -94,14 +94,14 @@ pub fn save_checkpoint(root: &Root, label: &str) -> Result<CheckpointMeta, Forge
 
     let root_path = root.path();
     let mut files = Vec::new();
-    collect_files(&root_path, &root_path, &mut files);
+    collect_files(root_path, root_path, &mut files);
 
     let mut files_count = 0;
     let mut total_bytes = 0;
 
     for file_path in &files {
         let rel = file_path
-            .strip_prefix(&root_path)
+            .strip_prefix(root_path)
             .map_err(|e| ForgeError::Io(e.to_string()))?;
         let target_file = files_dir.join(rel);
         if let Some(parent) = target_file.parent() {
@@ -155,7 +155,7 @@ pub fn list_checkpoints(root: &Root) -> Result<Vec<CheckpointMeta>, ForgeError> 
         }
     }
 
-    list.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+    list.sort_by_key(|item| item.created_at_ms);
     Ok(list)
 }
 
@@ -210,7 +210,7 @@ pub fn diff_checkpoint(root: &Root, id: &str) -> Result<String, ForgeError> {
     collect_files(&files_dir, &files_dir, &mut ckpt_files);
 
     let mut current_files = Vec::new();
-    collect_files(&root_path, &root_path, &mut current_files);
+    collect_files(root_path, root_path, &mut current_files);
 
     let mut diff_output = Vec::new();
 
@@ -245,7 +245,7 @@ pub fn diff_checkpoint(root: &Root, id: &str) -> Result<String, ForgeError> {
 
     for curr in &current_files {
         let rel = curr
-            .strip_prefix(&root_path)
+            .strip_prefix(root_path)
             .map_err(|e| ForgeError::Io(e.to_string()))?;
         let ckpt_path = files_dir.join(rel);
         let rel_str = rel.to_string_lossy().replace('\\', "/");

@@ -534,7 +534,7 @@ impl QuarkKind {
                             if existing
                                 .command
                                 .as_ref()
-                                .map_or(false, |(prog, _)| prog != "npx" && prog != "uvx")
+                                .is_some_and(|(prog, _)| prog != "npx" && prog != "uvx")
                             {
                                 if let Some(args) =
                                     loader::binary_acp_args(agent).filter(|a| !a.is_empty())

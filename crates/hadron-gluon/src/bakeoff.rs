@@ -405,8 +405,7 @@ impl BakeOffManager {
             std::fs::create_dir_all(parent)?;
         }
         let tmp = target.with_extension("json.tmp");
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let json = serde_json::to_string_pretty(self).map_err(|e| std::io::Error::other(e))?;
         std::fs::write(&tmp, json)?;
         std::fs::rename(&tmp, &target)?;
         Ok(target)
