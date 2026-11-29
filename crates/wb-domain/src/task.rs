@@ -3,7 +3,7 @@ use crate::date::{add_local_days, format_local_day, local_hour_minute, now_ms};
 use crate::id::create_id;
 use crate::timed::{compute_next_run_at, make_preset_schedule, timed_schedule_label};
 use crate::types::{
-    INBOX_PROJECT_ID, Project, ProjectBucket, SchedulePatch, Task, TimedSchedule,
+    INBOX_PROJECT_ID, Project, SchedulePatch, Task, TimedSchedule,
     TimedSchedulePreset,
 };
 use std::collections::HashMap;
@@ -101,13 +101,6 @@ pub fn mark_task_incomplete(task: &mut Task, now: i64) {
     task.is_done = false;
     task.done_on = None;
     task.updated_at = now;
-}
-
-pub fn assert_no_repeat_on_subtask(task: &Task) -> Result<(), DomainError> {
-    if task.parent_id.is_some() && task.repeat_cfg_id.is_some() {
-        return Err(DomainError::new("子任务不能设置重复"));
-    }
-    Ok(())
 }
 
 pub fn parse_repeat_schedule(raw: &str) -> Option<TimedSchedule> {
@@ -495,16 +488,6 @@ pub fn filter_tasks<'a>(
         .collect()
 }
 
-pub fn reorder_ids(order: &[String], from: usize, to: usize) -> Vec<String> {
-    let mut out = order.to_vec();
-    if from >= out.len() || to >= out.len() || from == to {
-        return out;
-    }
-    let item = out.remove(from);
-    out.insert(to, item);
-    out
-}
-
 pub fn sum_time_spent_on_day(map: &HashMap<String, i64>) -> i64 {
     map.values().sum()
 }
@@ -514,10 +497,6 @@ pub fn settle_timer_segment(task: &mut Task, day: &str, elapsed_ms: i64, now: i6
     *entry += elapsed_ms.max(0);
     task.time_spent = sum_time_spent_on_day(&task.time_spent_on_day);
     task.updated_at = now;
-}
-
-pub fn default_bucket() -> ProjectBucket {
-    ProjectBucket::Active
 }
 
 #[cfg(test)]

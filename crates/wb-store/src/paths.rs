@@ -96,12 +96,6 @@ pub struct DataDirStatus {
     pub via_redirect: bool,
 }
 
-impl DataDirStatus {
-    pub fn is_custom(&self) -> bool {
-        self.via_env || self.via_redirect || self.current != self.default
-    }
-}
-
 /// Write / clear the redirect file under the default data directory.
 pub fn write_data_redirect(target: &Path) -> Result<()> {
     let default = default_data_dir()?;

@@ -650,50 +650,6 @@ pub fn resolve_approval(
     finish_after_user_input(repo, &approval, outcome, workspace_root)
 }
 
-/// Record the user's answer to a pending `ask_user_question` and resume the turn.
-pub fn answer_user_question(
-    repo: &mut MemoryWorkbenchRepository,
-    approval_id: &str,
-    answer: &str,
-    workspace_root: Option<&str>,
-) -> Result<TurnPhase> {
-    let Some(mut approval) = repo
-        .list_agent_approvals()
-        .into_iter()
-        .find(|a| a.id == approval_id)
-    else {
-        anyhow::bail!("提问不存在");
-    };
-    if approval.tool_name != "ask_user_question" {
-        anyhow::bail!("这不是待回答的提问");
-    }
-    if !matches!(approval.status, ApprovalStatus::Pending) {
-        anyhow::bail!("该提问已回答");
-    }
-    let answer = answer.trim();
-    if answer.is_empty() {
-        anyhow::bail!("回答不能为空");
-    }
-    approval.status = ApprovalStatus::Approved;
-    approval.resolved_at = Some(now_ms());
-    repo.upsert_agent_approval(approval.clone());
-
-    let msg = tool_msg(
-        &approval.thread_id,
-        &approval.tool_name,
-        approval.tool_call_id.as_deref(),
-        &format!("用户回答：{answer}"),
-    );
-    repo.upsert_agent_message(msg.clone());
-
-    let outcome = TurnOutcome {
-        assistant: msg.clone(),
-        tool_messages: vec![msg],
-        open_view: None,
-    };
-    finish_after_user_input(repo, &approval, outcome, workspace_root)
-}
-
 /// Wait for the remaining pending inputs, or build the next model round.
 fn finish_after_user_input(
     repo: &mut MemoryWorkbenchRepository,
@@ -1029,15 +985,6 @@ pub fn apply_slash_completion(input: &str, invoke: &str) -> String {
         Some(i) => format!("{}{invoke} ", &input[..=i]),
         None => format!("{invoke} "),
     }
-}
-
-pub fn prompt_char_count(messages: &[AgentMessage]) -> usize {
-    messages
-        .iter()
-        .rev()
-        .take(30)
-        .map(|m| m.content.chars().count())
-        .sum()
 }
 
 /// Fold older turns into one system summary, keeping the most recent `keep_recent`.

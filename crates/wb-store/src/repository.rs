@@ -349,23 +349,6 @@ impl MemoryWorkbenchRepository {
         &self.today_order
     }
 
-    pub fn set_today_order(&mut self, order: Vec<String>) {
-        self.today_order = order;
-        self.touch();
-    }
-
-    pub fn bucket_of(&self, project_id: &str) -> ProjectBucket {
-        self.buckets
-            .get(project_id)
-            .copied()
-            .unwrap_or(ProjectBucket::Active)
-    }
-
-    pub fn set_bucket(&mut self, project_id: &str, bucket: ProjectBucket) {
-        self.buckets.insert(project_id.to_string(), bucket);
-        self.touch();
-    }
-
     pub fn get_tag(&self, id: &str) -> Option<&Tag> {
         self.tags.get(id)
     }
@@ -645,24 +628,6 @@ impl MemoryWorkbenchRepository {
         v
     }
 
-    /// Any workspace root, without cloning the workspace list.
-    pub fn agent_workspace_with_root(&self) -> Option<String> {
-        self.agent_workspaces
-            .values()
-            .find_map(|workspace| workspace.root_path.clone())
-    }
-
-    pub fn get_agent_workspace(&self, id: &str) -> Option<&AgentWorkspace> {
-        self.agent_workspaces.get(id)
-    }
-
-    /// Oldest workspace. The app always keeps at least the default one.
-    pub fn earliest_agent_workspace(&self) -> Option<&AgentWorkspace> {
-        self.agent_workspaces
-            .values()
-            .min_by_key(|ws| ws.created_at)
-    }
-
     pub fn list_agent_threads(&self) -> Vec<AgentThread> {
         let mut v: Vec<_> = self.agent_threads.values().cloned().collect();
         v.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
@@ -720,24 +685,6 @@ impl MemoryWorkbenchRepository {
         true
     }
 
-    /// Empty text clears the stored draft.
-    pub fn set_thread_draft(&mut self, id: &str, draft: &str) -> bool {
-        let Some(thread) = self.agent_threads.get_mut(id) else {
-            return false;
-        };
-        let draft = {
-            let draft = draft.to_string();
-            if draft.is_empty() { None } else { Some(draft) }
-        };
-        if thread.draft == draft {
-            return false;
-        }
-        thread.draft = draft;
-        thread.updated_at = now_ms();
-        self.touch();
-        true
-    }
-
     pub fn upsert_agent_thread(&mut self, thread: AgentThread) {
         self.agent_threads.insert(thread.id.clone(), thread);
         self.touch();
@@ -754,19 +701,6 @@ impl MemoryWorkbenchRepository {
     pub fn upsert_agent_workspace(&mut self, ws: AgentWorkspace) {
         self.agent_workspaces.insert(ws.id.clone(), ws);
         self.touch();
-    }
-
-    /// Drop the workspace record. Threads that pointed at it stay, and show up ungrouped.
-    pub fn delete_agent_workspace(&mut self, id: &str) -> bool {
-        let removed = self.agent_workspaces.remove(id).is_some();
-        if removed {
-            self.touch();
-        }
-        removed
-    }
-
-    pub fn get_agent_message(&self, id: &str) -> Option<AgentMessage> {
-        self.agent_messages.get(id).cloned()
     }
 
     pub fn list_agent_messages(&self) -> Vec<AgentMessage> {

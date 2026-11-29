@@ -40,11 +40,6 @@ pub fn observe_path(path: &Path) {
     }
 }
 
-pub fn is_observed(path: &Path) -> bool {
-    let key = canon(path);
-    store().lock().unwrap().paths.contains(&key)
-}
-
 /// Returns an error message if writing/deleting an existing path that was not observed,
 /// or if the file bytes no longer match the hash captured at the last read.
 pub fn require_observed_for_existing(path: &Path) -> Result<(), String> {

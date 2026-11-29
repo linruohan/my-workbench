@@ -294,17 +294,6 @@ impl TerminalRegistry {
         Ok(format!("已发送 Ctrl+C（{kind}）"))
     }
 
-    pub fn set_cwd(&self, id: &str, cwd: &Path) -> Result<()> {
-        let mut map = self.inner.lock().unwrap();
-        let Some(session) = map.get_mut(id) else {
-            bail!("终端不存在");
-        };
-        session.cwd = cwd.to_path_buf();
-        let mut buf = session.buffer.lock().unwrap();
-        buf.push_str(&format!("[cwd {}]\n", cwd.display()));
-        Ok(())
-    }
-
     fn buffer_len(&self, id: &str) -> usize {
         self.inner
             .lock()

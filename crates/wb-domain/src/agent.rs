@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 pub const BUILTIN_PROVIDER_ID: &str = "builtin:workbench";
 pub const BUILTIN_MODEL_REF: &str = "builtin:workbench/local";
 pub const DEFAULT_AGENT_WORKSPACE_TITLE: &str = "默认工作区";
-pub const WEB_AGENT_THREAD_TITLE: &str = "网页会话";
 /// Autonomous goal rounds must reach this before `blocked` is accepted.
 pub const DEFAULT_GOAL_BLOCKED_AFTER: u32 = 3;
 
@@ -231,19 +230,6 @@ pub enum ApprovalStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct ModelCaps {
-    pub context: u32,
-    pub output: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub smart: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub struct ProviderConfig {
     pub id: String,
     pub name: String,
@@ -308,29 +294,6 @@ pub fn command_allow_key(name: &str, args: &serde_json::Value) -> Option<String>
     }
     let command: String = command.chars().take(120).collect();
     Some(format!("{name}:{command}"))
-}
-
-pub fn normalize_agent_web_url(raw: &str) -> Option<String> {
-    let t = raw.trim();
-    if t.is_empty() {
-        return None;
-    }
-    if t.starts_with("http://") || t.starts_with("https://") {
-        Some(t.to_string())
-    } else if t.contains('.') {
-        Some(format!("https://{t}"))
-    } else {
-        None
-    }
-}
-
-pub fn agent_workspace_title_from_path(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("工作区")
-        .to_string()
 }
 
 pub fn builtin_host_tools() -> Vec<ToolSpec> {

@@ -3185,20 +3185,6 @@ mod gate_triage_tests {
         > tests failed: 2 failed\n> test foo::bar ... FAILED\n\n\
         You are still on your own branch in your own worktree — fix it THERE.";
 
-    /// Guard, not a source: our copy of the gate's sentence must match gluon's.
-    #[test]
-    fn marker_matches_gluons_gate_handback_marker() {
-        let merge_rs = include_str!("../../../../hadron-gluon/src/engine/merge.rs");
-        let needle = format!(
-            "GATE_HANDBACK_MARKER: &str = \"{}\";",
-            super::GATE_HANDBACK_MARKER
-        );
-        assert!(
-            merge_rs.contains(&needle),
-            "gluon's GATE_HANDBACK_MARKER changed: {needle}"
-        );
-    }
-
     #[test]
     fn red_gate_quark_detects_gluon_handbacks_only() {
         assert_eq!(

@@ -52,20 +52,6 @@ pub fn is_kb_extension(ext: &str) -> bool {
     is_text_extension(ext) || is_image_extension(ext)
 }
 
-pub fn infer_note_title_from_body(body: &str) -> String {
-    for line in body.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let title = t.trim_start_matches('#').trim();
-        if !title.is_empty() {
-            return title.chars().take(80).collect();
-        }
-    }
-    "未命名笔记".into()
-}
-
 /// Extract `[[target]]` / `[[target|alias]]` targets (order preserved, deduped).
 pub fn extract_wikilinks(body: &str) -> Vec<String> {
     let mut out = Vec::new();

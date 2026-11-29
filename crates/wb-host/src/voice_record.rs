@@ -107,11 +107,6 @@ pub fn voice_input_devices() -> Vec<String> {
     names
 }
 
-/// Start (or restart) capturing from the default input device.
-pub fn voice_record_start() -> Result<()> {
-    voice_record_start_with(None)
-}
-
 /// Open `device` (or the default input) and capture until stop.
 ///
 /// Returns once the stream is playing, so the caller knows the device is open.

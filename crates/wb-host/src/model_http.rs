@@ -259,31 +259,6 @@ fn push_id(id: &str, out: &mut Vec<String>) {
     }
 }
 
-pub async fn chat_completions(
-    base_url: &str,
-    api_key: Option<&str>,
-    body: &Value,
-    proxy: Option<&str>,
-) -> Result<Value> {
-    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-    let mut headers = vec![("Content-Type".into(), "application/json".into())];
-    if let Some(key) = api_key.filter(|s| !s.is_empty()) {
-        headers.push(("Authorization".into(), format!("Bearer {key}")));
-    }
-    let resp = model_http(ModelHttpRequest {
-        url,
-        method: "POST".into(),
-        headers,
-        body: Some(body.to_string()),
-        proxy: proxy.map(|s| s.to_string()),
-    })
-    .await?;
-    if resp.status >= 400 {
-        anyhow::bail!("HTTP {}: {}", resp.status, resp.body);
-    }
-    Ok(serde_json::from_str(&resp.body).unwrap_or(Value::String(resp.body)))
-}
-
 /// One OpenAI-style streaming delta from `/chat/completions`.
 #[derive(Debug, Clone, Default)]
 pub struct ChatStreamDelta {

@@ -508,12 +508,6 @@ pub fn once_at_from_clock(now: i64, at_time: &str) -> i64 {
         .unwrap_or(today_at)
 }
 
-pub fn make_once_from_clock(now: i64, at_time: &str) -> TimedSchedule {
-    TimedSchedule::Once {
-        at: once_at_from_clock(now, at_time),
-    }
-}
-
 /// One shot at a chosen local date and clock. An unreadable date falls back to the next clock.
 pub fn make_once_on_day(day: &str, at_time: &str, now: i64) -> TimedSchedule {
     let (hour, minute) = clock_hour_minute(at_time);

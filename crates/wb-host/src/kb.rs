@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, bail};
-use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,37 +25,8 @@ pub struct KbSearchHit {
     pub snippet: String,
 }
 
-pub fn pick_directory() -> Option<PathBuf> {
-    rfd::FileDialog::new().pick_folder()
-}
-
 pub fn pick_file() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_file()
-}
-
-pub fn list_dir(path: &Path) -> Result<Vec<KbEntry>> {
-    let mut out = Vec::new();
-    for entry in fs::read_dir(path).with_context(|| format!("读取目录失败: {}", path.display()))?
-    {
-        let entry = entry?;
-        let meta = entry.metadata()?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
-            continue;
-        }
-        out.push(KbEntry {
-            path: entry.path().to_string_lossy().to_string(),
-            name,
-            is_dir: meta.is_dir(),
-            relative: entry
-                .path()
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default(),
-        });
-    }
-    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.cmp(&b.name)));
-    Ok(out)
 }
 
 pub fn read_text(path: &Path) -> Result<String> {
@@ -70,27 +40,8 @@ pub fn write_text(path: &Path, contents: &str) -> Result<()> {
     fs::write(path, contents).with_context(|| format!("写入失败: {}", path.display()))
 }
 
-pub fn read_base64(path: &Path) -> Result<String> {
-    let bytes = fs::read(path)?;
-    Ok(B64.encode(bytes))
-}
-
-pub fn write_base64(path: &Path, b64: &str) -> Result<()> {
-    let bytes = B64.decode(b64).context("base64 解码失败")?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, bytes)?;
-    Ok(())
-}
-
 pub fn exists(path: &Path) -> bool {
     path.exists()
-}
-
-pub fn mkdir(path: &Path) -> Result<()> {
-    fs::create_dir_all(path)?;
-    Ok(())
 }
 
 pub fn remove_path(path: &Path) -> Result<()> {
@@ -100,19 +51,6 @@ pub fn remove_path(path: &Path) -> Result<()> {
         fs::remove_file(path)?;
     }
     Ok(())
-}
-
-pub fn rename_path(from: &Path, to: &Path) -> Result<()> {
-    fs::rename(from, to)?;
-    Ok(())
-}
-
-pub fn reveal_in_explorer(path: &Path) -> Result<()> {
-    if path.is_dir() {
-        crate::open_ext::open_path(path)
-    } else {
-        crate::open_ext::reveal_in_file_manager(path)
-    }
 }
 
 pub fn git_branch(root: &Path) -> Option<String> {
@@ -297,129 +235,6 @@ pub fn git_remote_branches(root: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
-pub fn git_worktree_list(root: &Path) -> Result<Vec<(String, String)>> {
-    let text = git_ok(root, &["worktree", "list", "--porcelain"])?;
-    let mut rows = Vec::new();
-    let mut path = String::new();
-    let mut branch = String::new();
-    let flush = |rows: &mut Vec<(String, String)>, path: &mut String, branch: &mut String| {
-        if path.is_empty() {
-            return;
-        }
-        rows.push((path.clone(), branch.clone()));
-        path.clear();
-        branch.clear();
-    };
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("worktree ") {
-            flush(&mut rows, &mut path, &mut branch);
-            path = rest.trim().to_string();
-        } else if let Some(rest) = line.strip_prefix("branch ") {
-            branch = rest.trim().trim_start_matches("refs/heads/").to_string();
-        }
-    }
-    flush(&mut rows, &mut path, &mut branch);
-    Ok(rows)
-}
-
-pub fn git_commit_show(root: &Path, rev: &str) -> Result<String> {
-    if rev.len() < 4 || !rev.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        bail!("提交号无效");
-    }
-    let text = git_ok(root, &["show", "--stat", "-p", "--format=%h %s", rev])?;
-    const LIMIT: usize = 40_000;
-    if text.len() > LIMIT {
-        Ok(format!("{}…\n（提交内容已截断）", &text[..LIMIT]))
-    } else {
-        Ok(text)
-    }
-}
-
-pub fn git_recent_log(root: &Path) -> Result<Vec<String>> {
-    let text = git_ok(root, &["log", "-40", "--graph", "--oneline", "--decorate"])?;
-    Ok(text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect())
-}
-
-pub fn git_checkout(root: &Path, branch: &str) -> Result<String> {
-    if branch.is_empty()
-        || branch.contains("..")
-        || branch
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch == ';' || ch == '&')
-    {
-        bail!("分支名无效");
-    }
-    git_ok(root, &["checkout", branch])
-}
-
-pub fn git_fetch(root: &Path) -> Result<String> {
-    let text = git_ok(root, &["fetch", "--prune"])?;
-    if text.is_empty() {
-        Ok("已获取远程更新".into())
-    } else {
-        Ok(text)
-    }
-}
-
-pub fn git_diff_head(root: &Path) -> Result<String> {
-    let text = git_ok(root, &["diff", "--stat", "HEAD"])?;
-    let text = if text.trim().is_empty() {
-        "工作区与 HEAD 没有差异".to_string()
-    } else {
-        text
-    };
-    const LIMIT: usize = 40_000;
-    if text.len() > LIMIT {
-        Ok(format!("{}…\n（差异已截断）", &text[..LIMIT]))
-    } else {
-        Ok(text)
-    }
-}
-
-pub fn git_remotes(root: &Path) -> Result<Vec<String>> {
-    let text = git_ok(root, &["remote", "-v"])?;
-    Ok(text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect())
-}
-
-pub fn git_init(root: &Path) -> Result<String> {
-    git_ok(root, &["init"])?;
-    Ok("已初始化 Git 仓库".into())
-}
-
-/// Unstaged diff for one path, falling back to the staged diff.
-pub fn git_file_diff(root: &Path, path: &str) -> Result<String> {
-    if path.contains('\0') || path.contains(" -> ") {
-        bail!("路径无效");
-    }
-    let unstaged = git_ok(root, &["diff", "--", path])?;
-    let text = if unstaged.trim().is_empty() {
-        git_ok(root, &["diff", "--cached", "--", path])?
-    } else {
-        unstaged
-    };
-    let text = if text.trim().is_empty() {
-        "没有未提交的差异".to_string()
-    } else {
-        text
-    };
-    const LIMIT: usize = 40_000;
-    if text.len() > LIMIT {
-        Ok(format!("{}…\n（差异已截断）", &text[..LIMIT]))
-    } else {
-        Ok(text)
-    }
-}
-
 pub fn git_snapshot(root: &Path) -> Option<GitSnapshot> {
     let out = Command::new("git")
         .args(["status", "--porcelain", "-b"])
@@ -430,48 +245,6 @@ pub fn git_snapshot(root: &Path) -> Option<GitSnapshot> {
         return None;
     }
     Some(parse_git_status(&String::from_utf8_lossy(&out.stdout)))
-}
-
-/// Files under `root`, skipping hidden and heavy build directories.
-pub fn list_worktree_files(root: &Path, max: usize) -> Result<Vec<KbEntry>> {
-    let mut out = Vec::new();
-    let walker = WalkDir::new(root).into_iter().filter_entry(|entry| {
-        if entry.depth() == 0 {
-            return true;
-        }
-        let name = entry.file_name().to_string_lossy();
-        if name.starts_with('.') {
-            return false;
-        }
-        !matches!(
-            name.as_ref(),
-            "node_modules" | "target" | "dist" | "build" | "vendor"
-        )
-    });
-    for entry in walker.filter_map(|entry| entry.ok()) {
-        if out.len() >= max {
-            break;
-        }
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        let name = path
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let relative = path
-            .strip_prefix(root)
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|_| name.clone());
-        out.push(KbEntry {
-            path: path.to_string_lossy().to_string(),
-            name,
-            is_dir: false,
-            relative,
-        });
-    }
-    Ok(out)
 }
 
 fn skip_walk_dir(name: &str) -> bool {

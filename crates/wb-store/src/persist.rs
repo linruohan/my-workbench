@@ -16,7 +16,6 @@ fn prefs_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
-pub const SAVE_DEBOUNCE_MS: u64 = 400;
 pub const MAX_ROLLING_BACKUPS: usize = 7;
 
 #[derive(Debug, Clone)]

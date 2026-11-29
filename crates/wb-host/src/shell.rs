@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -14,10 +14,6 @@ pub struct ShellResult {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
-}
-
-pub fn run_shell(command: &str, cwd: Option<&str>, timeout_secs: u64) -> Result<ShellResult> {
-    run_shell_in(command, cwd, cwd, timeout_secs)
 }
 
 pub fn run_shell_in(
@@ -476,11 +472,6 @@ static GLOBAL_JOBS: OnceLock<JobRegistry> = OnceLock::new();
 
 pub fn global_jobs() -> &'static JobRegistry {
     GLOBAL_JOBS.get_or_init(JobRegistry::new)
-}
-
-pub fn write_stdin_line(child_stdin: &mut impl Write, line: &str) -> Result<()> {
-    writeln!(child_stdin, "{line}")?;
-    Ok(())
 }
 
 #[cfg(test)]
