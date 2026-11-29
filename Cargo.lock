@@ -4037,7 +4037,7 @@ dependencies = [
 [[package]]
 name = "hadron-forge"
 version = "0.33.56"
-source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
+source = "git+https://github.com/linruohan/hadron?rev=7acd823d6c7d1ddab5138d7be289736d0c456eaa#7acd823d6c7d1ddab5138d7be289736d0c456eaa"
 dependencies = [
  "blake3",
  "hadron-lattice",
@@ -4066,7 +4066,7 @@ dependencies = [
 [[package]]
 name = "hadron-forge-mcp"
 version = "0.33.56"
-source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
+source = "git+https://github.com/linruohan/hadron?rev=7acd823d6c7d1ddab5138d7be289736d0c456eaa#7acd823d6c7d1ddab5138d7be289736d0c456eaa"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4084,7 +4084,7 @@ dependencies = [
 [[package]]
 name = "hadron-gatekeeper"
 version = "0.33.56"
-source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
+source = "git+https://github.com/linruohan/hadron?rev=7acd823d6c7d1ddab5138d7be289736d0c456eaa#7acd823d6c7d1ddab5138d7be289736d0c456eaa"
 dependencies = [
  "hadron-lattice",
  "regex",
@@ -4095,7 +4095,7 @@ dependencies = [
 [[package]]
 name = "hadron-gluon"
 version = "0.33.56"
-source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
+source = "git+https://github.com/linruohan/hadron?rev=7acd823d6c7d1ddab5138d7be289736d0c456eaa#7acd823d6c7d1ddab5138d7be289736d0c456eaa"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -4122,7 +4122,7 @@ dependencies = [
 [[package]]
 name = "hadron-lattice"
 version = "0.33.56"
-source = "git+https://github.com/linruohan/hadron?rev=37d89af1d8dd311500f6b5838fae3af1187cae99#37d89af1d8dd311500f6b5838fae3af1187cae99"
+source = "git+https://github.com/linruohan/hadron?rev=7acd823d6c7d1ddab5138d7be289736d0c456eaa#7acd823d6c7d1ddab5138d7be289736d0c456eaa"
 dependencies = [
  "anyhow",
  "bytes",
@@ -10395,7 +10395,7 @@ dependencies = [
 
 [[package]]
 name = "wb-agent"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "anyhow",
  "serde",
@@ -10410,7 +10410,7 @@ dependencies = [
 
 [[package]]
 name = "wb-app"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "anyhow",
  "chrono",
@@ -10439,7 +10439,7 @@ dependencies = [
 
 [[package]]
 name = "wb-asr"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "anyhow",
  "sherpa-onnx",
@@ -10447,7 +10447,7 @@ dependencies = [
 
 [[package]]
 name = "wb-domain"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "chrono",
  "regex",
@@ -10483,7 +10483,7 @@ dependencies = [
 
 [[package]]
 name = "wb-host"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -10513,7 +10513,7 @@ dependencies = [
 
 [[package]]
 name = "wb-store"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",

@@ -13,7 +13,7 @@ members = [
 default-members = ["crates/wb-app"]
 
 [workspace.package]
-version = "0.1.18"
+version = "0.1.19"
 edition = "2024"
 license = "MIT"
 rust-version = "1.85"
@@ -27,11 +27,11 @@ wb-hadron = { path = "crates/wb-hadron" }
 
 # Hadron 后端直接从 fork 的 git 仓库取用，不再拷贝源码。
 # 事件场、权限门禁、按哈希编辑与 MCP、守护进程。
-hadron-lattice = { git = "https://github.com/linruohan/hadron", rev = "37d89af1d8dd311500f6b5838fae3af1187cae99" }
-hadron-gatekeeper = { git = "https://github.com/linruohan/hadron", rev = "37d89af1d8dd311500f6b5838fae3af1187cae99" }
-hadron-forge = { git = "https://github.com/linruohan/hadron", rev = "37d89af1d8dd311500f6b5838fae3af1187cae99" }
-hadron-forge-mcp = { git = "https://github.com/linruohan/hadron", rev = "37d89af1d8dd311500f6b5838fae3af1187cae99" }
-hadron-gluon = { git = "https://github.com/linruohan/hadron", rev = "37d89af1d8dd311500f6b5838fae3af1187cae99" }
+hadron-lattice = { git = "https://github.com/linruohan/hadron", rev = "7acd823d6c7d1ddab5138d7be289736d0c456eaa" }
+hadron-gatekeeper = { git = "https://github.com/linruohan/hadron", rev = "7acd823d6c7d1ddab5138d7be289736d0c456eaa" }
+hadron-forge = { git = "https://github.com/linruohan/hadron", rev = "7acd823d6c7d1ddab5138d7be289736d0c456eaa" }
+hadron-forge-mcp = { git = "https://github.com/linruohan/hadron", rev = "7acd823d6c7d1ddab5138d7be289736d0c456eaa" }
+hadron-gluon = { git = "https://github.com/linruohan/hadron", rev = "7acd823d6c7d1ddab5138d7be289736d0c456eaa" }
 
 # 与 Hadron 的 gpui-component `tree-sitter-languages` 相同：Markdown 围栏按语法上色。
 # 引擎仍是 gpui-kit 自带的 Zed GPUI 快照（gpui-pre），界面控件不用手写。
