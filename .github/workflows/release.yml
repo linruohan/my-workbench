@@ -57,9 +57,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build release
-        run: cargo build -p wb-app --release
+        run: cargo build -p wb-app -p wb-asr --release
 
-      - name: Package themes next to the executable
+      - name: Package binaries and themes next to the executable
         shell: pwsh
         run: |
           $stage = Join-Path $env:GITHUB_WORKSPACE "my-workbench/dist/my-workbench"
@@ -68,6 +68,13 @@ jobs:
           # 守护进程与 MCP 启动壳必须和主程序同目录，否则聊天/右栏无法工作。
           Copy-Item "target/release/wb-gluon.exe" $stage
           Copy-Item "target/release/hadron-forge-mcp.exe" $stage
+          # 语音转写助手与 sherpa-onnx shared 运行时 DLL 也必须同目录分发。
+          Copy-Item "target/release/wb-asr.exe" $stage
+          Get-ChildItem "target/release/*.dll" | Where-Object { $_.Length -gt 0 } | Copy-Item -Destination $stage
+          # 缺少 wb-asr 或其运行时 DLL 时直接失败，避免发出无法语音转写的包。
+          foreach ($name in @("wb-asr.exe", "sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
+            if (-not (Test-Path (Join-Path $stage $name))) { throw "缺少发布文件：$name" }
+          }
           Copy-Item -Recurse "themes" (Join-Path $stage "themes")
           $zip = Join-Path $env:GITHUB_WORKSPACE "my-workbench/dist/my-workbench-windows.zip"
           if (Test-Path $zip) { Remove-Item $zip }

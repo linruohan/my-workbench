@@ -42,13 +42,22 @@ pub fn hide_main_window(window: &gpui_kit::Window) {
 pub fn show_main_window(window: &gpui_kit::Window) {
     #[cfg(windows)]
     if let Some(hwnd) = hwnd_of(window) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IsIconic, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+        };
         unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                hwnd,
-                windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW,
-            );
+            // 隐藏期间窗口可能仍处于最小化状态，只有 SW_RESTORE 能还原到原尺寸。
+            let show_cmd = if IsIconic(hwnd) != 0 {
+                SW_RESTORE
+            } else {
+                SW_SHOW
+            };
+            ShowWindow(hwnd, show_cmd);
+            // 从托盘唤回时前台锁可能仍然有效，主动补一次置前。
+            SetForegroundWindow(hwnd);
         }
     }
+    // GPUI 内部激活：补 SetActiveWindow / SetFocus，并重新开始渲染。
     window.activate_window();
 }
 

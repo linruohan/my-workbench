@@ -2,7 +2,7 @@
 
 本地优先的桌面个人工作台（**Rust + GPUI + gpui-kit**）。任务、定时任务、知识库、Agent、提醒与通知共用一套本机数据，不设云端账号，业务数据只落本机。
 
-当前版本 `0.1.19`。
+当前版本 `0.1.20`。
 
 | 文档 | 说明 |
 | --- | --- |
@@ -52,7 +52,7 @@ rustup 会自动切换）、Visual Studio Build Tools（C++ 桌面开发）、�
 ```bash
 cargo build -p wb-asr            # 语音转写助手（与 wb-app 同目录即可被发现）
 cargo run -p wb-app              # 启动桌面应用
-cargo build -p wb-app --release  # 发布构建（同时产出 wb-gluon / hadron-forge-mcp）
+cargo build -p wb-app -p wb-asr --release  # 发布构建（同时产出 wb-gluon / hadron-forge-mcp）
 cargo fmt --check && cargo clippy --workspace -- -D warnings
 cargo test --workspace --exclude wb-hadron   # wb-hadron 的测试依赖上游运行环境
 ```

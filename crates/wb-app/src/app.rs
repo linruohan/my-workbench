@@ -602,12 +602,17 @@ impl WorkbenchApp {
     fn handle_tray_action(&mut self, action: TrayAction, cx: &mut Context<Self>) {
         match action {
             TrayAction::Show => {
-                cx.activate(true);
-                if let Some(handle) = cx.active_window() {
+                // 窗口被 SW_HIDE 藏到托盘后，平台层没有「活动窗口」，
+                // `cx.active_window()` 会一直返回 None；此时回退到应用当前唯一的窗口句柄。
+                let handle = cx
+                    .active_window()
+                    .or_else(|| cx.windows().into_iter().next());
+                if let Some(handle) = handle {
                     let _ = handle.update(cx, |_, window, _| {
                         tray::show_main_window(window);
                     });
                 }
+                cx.activate(true);
             }
             TrayAction::Quit => {
                 self.flush_persistent_state(cx);
