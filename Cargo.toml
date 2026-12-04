@@ -35,7 +35,10 @@ hadron-gluon = { git = "https://github.com/linruohan/hadron", rev = "7acd823d6c7
 
 # 与 Hadron 的 gpui-component `tree-sitter-languages` 相同：Markdown 围栏按语法上色。
 # 引擎仍是 gpui-kit 自带的 Zed GPUI 快照（gpui-pre），界面控件不用手写。
-gpui-kit = { git = "https://github.com/linruohan/gpui-kit.git", features = ["tree-sitter-languages"] }
+# 必须钉住 rev：gpui-kit 最新版把 gpui-component 的 tree-sitter 升到了 0.27，
+# 而 hadron-forge 仍要求 tree-sitter ^0.26。tree-sitter 带 links="tree-sitter"，
+# 依赖图里只允许一份原生库，两个版本无法共存。升级 gpui-kit 前需先让 hadron 支持 0.27。
+gpui-kit = { git = "https://github.com/linruohan/gpui-kit.git", rev = "cf075146c78b44293b351ce92dd1451dba3297b5", features = ["tree-sitter-languages"] }
 reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.15" }
 
 anyhow = "1"
