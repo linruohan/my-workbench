@@ -231,6 +231,37 @@ pub fn task_child_counts(tasks: &[Task], parent_id: &str) -> (usize, usize) {
     (done, total)
 }
 
+/// 一次扫完全部任务，按父任务归组直接子任务，子任务按 `created_at` 排序。
+/// 列表渲染里逐行调用 [`task_child_counts`] 是 O(行数 × 任务数)，这里只做一次 O(n)。
+pub fn child_index(tasks: &[Task]) -> HashMap<&str, Vec<&Task>> {
+    let mut index: HashMap<&str, Vec<&Task>> = HashMap::new();
+    for task in tasks {
+        if let Some(parent) = task.parent_id.as_deref() {
+            index.entry(parent).or_default().push(task);
+        }
+    }
+    for kids in index.values_mut() {
+        kids.sort_by_key(|task| task.created_at);
+    }
+    index
+}
+
+/// 每个父任务的直接子任务 `(已完成数, 总数)`，一次 O(n) 算好供整页复用。
+pub fn child_counts_by_parent(tasks: &[Task]) -> HashMap<&str, (usize, usize)> {
+    let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
+    for task in tasks {
+        let Some(parent) = task.parent_id.as_deref() else {
+            continue;
+        };
+        let entry = counts.entry(parent).or_insert((0, 0));
+        entry.1 += 1;
+        if task.is_done {
+            entry.0 += 1;
+        }
+    }
+    counts
+}
+
 pub fn task_has_children(tasks: &[Task], parent_id: &str) -> bool {
     tasks
         .iter()
@@ -335,15 +366,20 @@ pub fn select_today_tasks<'a>(
         .filter(|t| t.parent_id.is_none() && is_today_member(t, today))
         .collect();
     // Parent already today → children don't duplicate as roots (already filtered by parent_id)
-    roots.sort_by(|a, b| {
-        let ia = today_order.iter().position(|id| id == &a.id);
-        let ib = today_order.iter().position(|id| id == &b.id);
-        match (ia, ib) {
-            (Some(x), Some(y)) => x.cmp(&y),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => a.created_at.cmp(&b.created_at),
-        }
+    // 手动排序位置先建成索引：逐次 `position` 扫描会把排序退化成 O(n² log n)。
+    let order_positions: HashMap<&str, usize> = today_order
+        .iter()
+        .enumerate()
+        .map(|(idx, id)| (id.as_str(), idx))
+        .collect();
+    roots.sort_by_key(|task| {
+        (
+            order_positions
+                .get(task.id.as_str())
+                .copied()
+                .unwrap_or(usize::MAX),
+            task.created_at,
+        )
     });
     roots
 }
@@ -608,6 +644,49 @@ mod tests {
         assert_eq!(format_spent_label(0), "");
         assert_eq!(format_spent_label(5 * 60_000), "5 分钟");
         assert_eq!(format_spent_label(65 * 60_000), "1 小时 5 分");
+    }
+
+    #[test]
+    fn child_index_matches_per_row_counts() {
+        let parent = create_task_draft("父", None, None, Some(1));
+        let mut done = create_task_draft("甲", None, Some(&parent.id), Some(2));
+        done.is_done = true;
+        let later = create_task_draft("乙", None, Some(&parent.id), Some(3));
+        let orphan = create_task_draft("丙", None, None, Some(4));
+        let tasks = [parent.clone(), later, done, orphan];
+
+        let index = child_index(&tasks);
+        let kids = index.get(parent.id.as_str()).expect("parent has kids");
+        assert_eq!(kids.len(), 2);
+        // 子任务按 created_at 升序
+        assert!(kids[0].created_at <= kids[1].created_at);
+
+        let counts = child_counts_by_parent(&tasks);
+        for task in &tasks {
+            let expected = task_child_counts(&tasks, &task.id);
+            assert_eq!(
+                counts.get(task.id.as_str()).copied().unwrap_or((0, 0)),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn today_selection_follows_manual_order_then_created_at() {
+        let mut a = create_task_draft("a", None, None, Some(1));
+        a.due_day = Some("2026-11-22".into());
+        let mut b = create_task_draft("b", None, None, Some(2));
+        b.due_day = Some("2026-11-22".into());
+        let mut c = create_task_draft("c", None, None, Some(3));
+        c.due_day = Some("2026-11-22".into());
+        let tasks = vec![a.clone(), b.clone(), c.clone()];
+        let order = vec![c.id.clone(), a.id.clone()];
+        let selected = select_today_tasks(&tasks, "2026-11-22", &order)
+            .into_iter()
+            .map(|t| t.title.clone())
+            .collect::<Vec<_>>();
+        // 手动排序优先，未入序的按 created_at 排到后面
+        assert_eq!(selected, vec!["c", "a", "b"]);
     }
 
     #[test]

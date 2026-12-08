@@ -554,21 +554,24 @@ impl WorkbenchApp {
             true
         });
 
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(120))
-                    .await;
-                let Some(action) = tray::poll_action() else {
-                    continue;
-                };
-                this.update(cx, |this, cx| {
-                    this.handle_tray_action(action, cx);
-                })
-                .ok();
-            }
-        })
-        .detach();
+        // 只有真的建出了托盘才需要轮询托盘事件；否则这个循环会永久空转唤醒 UI 线程。
+        if tray_icon.is_some() {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let Some(action) = tray::poll_action() else {
+                        continue;
+                    };
+                    this.update(cx, |this, cx| {
+                        this.handle_tray_action(action, cx);
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        }
 
         let mut app = Self {
             state,

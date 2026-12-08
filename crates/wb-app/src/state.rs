@@ -1,15 +1,23 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use wb_domain::{AppPrefs, ThemeModePref, format_local_day, now_ms, settle_timer_segment};
 use wb_store::{
     MemoryWorkbenchRepository, SaveStatus, WorkbenchSnapshot, load_prefs, load_store, save_prefs,
     save_snapshot, save_store,
 };
 
-fn save_jobs() -> &'static Mutex<Option<JoinHandle<()>>> {
-    static JOBS: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
-    JOBS.get_or_init(|| Mutex::new(None))
+/// One queued save. Only the newest snapshot matters, so a burst of edits
+/// replaces the pending job instead of spawning a thread per mutation.
+type SaveJob = (WorkbenchSnapshot, u64, AppState);
+
+fn save_slot() -> &'static Mutex<Option<SaveJob>> {
+    static SLOT: OnceLock<Mutex<Option<SaveJob>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn save_signal() -> &'static Condvar {
+    static SIGNAL: OnceLock<Condvar> = OnceLock::new();
+    SIGNAL.get_or_init(Condvar::new)
 }
 
 fn save_write_lock() -> &'static Mutex<()> {
@@ -20,6 +28,34 @@ fn save_write_lock() -> &'static Mutex<()> {
 fn save_latest() -> &'static AtomicU64 {
     static LATEST: AtomicU64 = AtomicU64::new(0);
     &LATEST
+}
+
+/// Start the single background writer on first use. Waking one long-lived
+/// thread beats spawning a thread (and cloning the snapshot into it) on every
+/// mutation.
+fn ensure_save_writer() {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    STARTED.get_or_init(|| {
+        let spawned = std::thread::Builder::new()
+            .name("wb-save".into())
+            .spawn(|| {
+                loop {
+                    let job = {
+                        let mut slot = save_slot().lock().unwrap_or_else(|e| e.into_inner());
+                        while slot.is_none() {
+                            slot = save_signal().wait(slot).unwrap_or_else(|e| e.into_inner());
+                        }
+                        slot.take()
+                    };
+                    if let Some((snap, generation, state)) = job {
+                        write_snapshot(state, snap, generation);
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            log::warn!("无法启动后台保存线程: {e}");
+        }
+    });
 }
 
 /// Crash recovery only counts a short slice. A later relaunch must not add the
@@ -225,32 +261,40 @@ impl AppState {
         let Some(snap) = self.take_dirty_snapshot() else {
             return;
         };
+        ensure_save_writer();
         let generation = save_latest().fetch_add(1, Ordering::SeqCst) + 1;
-        let state = self.clone();
-        let handle = std::thread::spawn(move || write_snapshot(state, snap, generation));
-        *save_jobs().lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+        {
+            let mut slot = save_slot().lock().unwrap_or_else(|e| e.into_inner());
+            // Keep only the newest snapshot: older queued jobs are dropped unwritten.
+            *slot = Some((snap, generation, self.clone()));
+        }
+        save_signal().notify_one();
     }
 
-    /// Wait for the background save, then write anything still dirty. Used on exit.
+    /// 同步写完所有数据并退出。用于关窗 / 应用退出前。
     pub fn persist_blocking(&self) {
-        if let Some(handle) = save_jobs().lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = handle.join();
+        // 丢弃排队中的后台任务：它持有的是 repo 某个时刻的只读快照，
+        // 写内存中的最新状态可以完整覆盖它。
+        {
+            let mut slot = save_slot().lock().unwrap_or_else(|e| e.into_inner());
+            slot.take();
         }
-        self.with_mut(|s| {
-            if !s.repo.is_dirty() {
-                return;
-            }
-            match save_store(&mut s.repo) {
-                Ok(status) => s.save_status = status,
-                Err(e) => {
-                    s.save_status = SaveStatus {
-                        ok: false,
-                        message: Some(e.to_string()),
-                        at: now_ms(),
-                        bytes: None,
-                        warning: None,
-                    };
-                }
+        // 让已在执行的后台写入失效，避免它用旧快照盖掉这次同步写入。
+        save_latest().fetch_add(1, Ordering::SeqCst);
+        let _guard = save_write_lock().lock().unwrap_or_else(|e| e.into_inner());
+        // 必须无条件写一次：后台导出快照时会清掉 dirty 标记，此时 repo
+        // 看起来不脏，但那份快照可能还没落盘（或被上面丢弃）。
+        self.with_mut(|s| match save_store(&mut s.repo) {
+            Ok(status) => s.save_status = status,
+            Err(e) => {
+                log::warn!("退出保存失败: {e}");
+                s.save_status = SaveStatus {
+                    ok: false,
+                    message: Some(e.to_string()),
+                    at: now_ms(),
+                    bytes: None,
+                    warning: None,
+                };
             }
         });
     }

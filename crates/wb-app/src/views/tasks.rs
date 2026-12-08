@@ -11,17 +11,21 @@ use gpui_kit::component::{Selectable as _, *};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use wb_domain::{
     INBOX_PROJECT_ID, PLANNER_CALENDAR_COLUMNS, ReminderOptionId, SchedulePatch, Task,
     add_local_days, apply_schedule_patch, at_local_time, bucket_tasks_for_calendar,
-    bucket_tasks_for_day_schedule, clear_plan_fields, compute_task_stats, create_task_draft,
-    filter_tasks, format_deadline_chip, format_plan_chip, format_remind_chip, format_spent_label,
-    group_tasks_by_plan_day, is_today_member, milliseconds_diff_to_remind_option, now_ms,
-    parse_quick_capture, planner_day_columns, select_planner_tasks, select_today_tasks,
-    settle_timer_segment, shift_remind_at, start_of_week, task_child_counts, task_is_overdue,
-    task_repeat_label, weekday_cn_short,
+    bucket_tasks_for_day_schedule, child_counts_by_parent, child_index, clear_plan_fields,
+    compute_task_stats, create_task_draft, filter_tasks, format_deadline_chip, format_plan_chip,
+    format_remind_chip, format_spent_label, group_tasks_by_plan_day, is_today_member,
+    milliseconds_diff_to_remind_option, now_ms, parse_quick_capture, planner_day_columns,
+    select_planner_tasks, select_today_tasks, settle_timer_segment, shift_remind_at, start_of_week,
+    task_has_children, task_is_overdue, task_repeat_label, weekday_cn_short,
 };
+
+/// 整页共用的「父任务 → (已完成子任务数, 子任务总数)」索引。
+type ChildCounts<'a> = HashMap<&'a str, (usize, usize)>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProjectDialogKind {
@@ -992,7 +996,7 @@ impl TasksPane {
         self.ensure_task_cache();
         let blocked = self.state.with(|s| {
             let timing_this = s.active_timer.as_ref().is_some_and(|(tid, _)| tid == id);
-            !timing_this && task_child_counts(&self.task_cache, id).1 > 0
+            !timing_this && task_has_children(&self.task_cache, id)
         });
         if blocked {
             return;
@@ -1118,19 +1122,18 @@ impl TasksPane {
                     .collect(),
             };
             let include_done_kids = nav == AppNav::Done;
-            let mut list = Vec::new();
+            // 子任务归组只扫一次，避免每个根任务都把全部任务扫一遍（旧实现 O(根数 × 任务数)）。
+            let kids_by_parent = child_index(all);
+            let mut list = Vec::with_capacity(roots.len() + roots.len() / 2);
             for root in roots {
                 let rid = root.id.clone();
                 list.push((root, 0usize));
-                let mut kids: Vec<_> = all
-                    .iter()
-                    .filter(|t| t.parent_id.as_deref() == Some(rid.as_str()))
-                    .filter(|t| include_done_kids || !t.is_done)
-                    .cloned()
-                    .collect();
-                kids.sort_by_key(|t| t.created_at);
-                for k in kids {
-                    list.push((k, 1));
+                if let Some(kids) = kids_by_parent.get(rid.as_str()) {
+                    list.extend(
+                        kids.iter()
+                            .filter(|t| include_done_kids || !t.is_done)
+                            .map(|t| ((*t).clone(), 1usize)),
+                    );
                 }
             }
             let title = if nav == AppNav::Projects {
@@ -1155,7 +1158,7 @@ impl TasksPane {
     #[allow(clippy::too_many_arguments)]
     fn render_task_row(
         task: Task,
-        all_tasks: &[Task],
+        child_counts: &ChildCounts<'_>,
         entity: WeakEntity<Self>,
         radius: Pixels,
         muted: Hsla,
@@ -1172,7 +1175,8 @@ impl TasksPane {
         let done = task.is_done;
         let title = task.title.clone();
         let is_root = task.parent_id.is_none();
-        let (child_done, child_total) = task_child_counts(all_tasks, &id);
+        // 子任务进度由整页预计算的索引取出，不再逐行扫描全部任务。
+        let (child_done, child_total) = child_counts.get(id.as_str()).copied().unwrap_or((0, 0));
         let overdue = task_is_overdue(&task, today);
         let plan = format_plan_chip(&task, today).unwrap_or_default();
         let deadline = format_deadline_chip(&task, today).unwrap_or_default();
@@ -1735,6 +1739,9 @@ impl Render for TasksPane {
             )
         });
         let suggestions: Vec<Task> = if proactive && nav == AppNav::Today {
+            // 已展示的 id 先入集合：旧写法对每个候选都把整页行扫一遍。
+            let shown_ids: std::collections::HashSet<&str> =
+                tasks.iter().map(|(shown, _)| shown.id.as_str()).collect();
             self.task_cache
                 .iter()
                 .filter(|t| {
@@ -1742,7 +1749,7 @@ impl Render for TasksPane {
                         && !t.is_done
                         && t.due_day.is_none()
                         && t.due_with_time.is_none()
-                        && !tasks.iter().any(|(shown, _)| shown.id == t.id)
+                        && !shown_ids.contains(t.id.as_str())
                 })
                 .take(5)
                 .cloned()
@@ -1777,6 +1784,8 @@ impl Render for TasksPane {
         let body = if nav == AppNav::Tags {
             self.render_tag_list(radius, muted, border, accent, cx)
         } else {
+            // 整页共用的子任务进度：每帧 O(n) 算一次，取代每行 O(n) 的全量扫描。
+            let child_counts = child_counts_by_parent(&self.task_cache);
             match self.mode {
                 TasksMode::List => {
                     let is_planner = self.state.with(|s| s.nav == AppNav::Planner);
@@ -1827,7 +1836,7 @@ impl Render for TasksPane {
                                                 == Some(task.id.as_str());
                                             Self::render_task_row(
                                                 task,
-                                                &self.task_cache,
+                                                &child_counts,
                                                 entity.clone(),
                                                 radius,
                                                 muted,
@@ -1895,7 +1904,7 @@ impl Render for TasksPane {
                                     self.pending_delete_id.as_deref() == Some(task.id.as_str());
                                 Self::render_task_row(
                                     task,
-                                    &self.task_cache,
+                                    &child_counts,
                                     entity.clone(),
                                     radius,
                                     muted,
@@ -1963,7 +1972,7 @@ impl Render for TasksPane {
                                     self.pending_delete_id.as_deref() == Some(task.id.as_str());
                                 Self::render_task_row(
                                     task,
-                                    &self.task_cache,
+                                    &child_counts,
                                     entity.clone(),
                                     radius,
                                     muted,

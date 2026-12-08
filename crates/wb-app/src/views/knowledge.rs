@@ -22,7 +22,9 @@ use wb_domain::{
     FindFlags, body_links_to, extract_wikilinks, find_spans, is_image_extension, resolve_wikilink,
     split_wikilink_target,
 };
-use wb_host::{create_markdown, list_files_recursive, read_text, search_kb_content, write_text};
+use wb_host::{
+    create_markdown, list_files_recursive, read_text, search_kb_content_cancellable, write_text,
+};
 
 actions!(knowledge, [FindNote, CloseFind]);
 
@@ -55,6 +57,8 @@ pub struct KnowledgePane {
     /// Last background content search, keyed by the trimmed query.
     filter_query: String,
     filter_hits: Vec<(String, String, Option<String>)>,
+    /// 搜索代次。新一次输入把它加一，旧扫描看到代次变了就提前收工。
+    search_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Current note whose backlinks were last computed.
     backlink_for: Option<String>,
     backlink_hits: Vec<(String, String)>,
@@ -118,6 +122,7 @@ impl KnowledgePane {
             filter,
             filter_query: String::new(),
             filter_hits: Vec::new(),
+            search_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             backlink_for: None,
             backlink_hits: Vec::new(),
             mode: KbMode::Live,
@@ -210,11 +215,20 @@ impl KnowledgePane {
             return;
         };
         let query_for_search = query.clone();
+        // 每次输入递增代次：被取代的扫描在下一个文件前退出，不再把整库扫完。
+        let generation = self
+            .search_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        let gen_watch = self.search_gen.clone();
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    search_kb_content(&root, &query_for_search, 800, 80).unwrap_or_default()
+                    search_kb_content_cancellable(&root, &query_for_search, 800, 80, || {
+                        gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation
+                    })
+                    .unwrap_or_default()
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -298,19 +312,41 @@ impl KnowledgePane {
 
     fn spawn_live_scroll_sync(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
+            // 实时联动只在知识库页面的「实时」模式里有用。看不到时放慢到
+            // 400ms，避免常驻 32ms 轮询白白唤醒 UI 线程。
+            let mut wait_ms = 32u64;
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(32))
+                    .timer(Duration::from_millis(wait_ms))
                     .await;
-                if this
-                    .update(cx, |pane, cx| pane.tick_live_scroll(cx))
-                    .is_err()
-                {
-                    break;
+                match this.update(cx, |pane, cx| pane.live_scroll_step(cx)) {
+                    Ok(wanted) => wait_ms = if wanted { 32 } else { 400 },
+                    Err(_) => break,
                 }
             }
         })
         .detach();
+    }
+
+    /// 当前是否真需要做编辑区 ↔ 预览的实时联动。
+    fn live_scroll_wanted(&self) -> bool {
+        if self.mode != KbMode::Live || self.current.is_none() {
+            return false;
+        }
+        self.state.with(|s| {
+            s.nav == crate::state::AppNav::Knowledge
+                || (s.nav == crate::state::AppNav::Settings
+                    && s.nav_before_settings == crate::state::AppNav::Knowledge)
+        })
+    }
+
+    /// 返回是否仍需密集轮询。
+    fn live_scroll_step(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.live_scroll_wanted() {
+            return false;
+        }
+        self.tick_live_scroll(cx);
+        true
     }
 
     fn tick_live_scroll(&mut self, cx: &mut Context<Self>) {

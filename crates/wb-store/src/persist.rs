@@ -130,17 +130,43 @@ fn load_theme_file_mode() -> Option<ThemeModePref> {
 }
 
 fn save_theme_file(mode: ThemeModePref) -> Result<()> {
-    let path = theme_path()?;
-    let mode = match mode {
-        ThemeModePref::Dark => "dark",
-        ThemeModePref::Light => "light",
-        ThemeModePref::System => "system",
-    };
-    let json = serde_json::to_string_pretty(&ThemeFile {
-        mode: Some(mode.into()),
-        theme: None,
-    })?;
-    write_text_atomic(&path, &json)
+    // theme.json 只是 prefs 的镜像。记住上次写过的模式（首次从磁盘回填），
+    // 值没变就不必再落盘：导航、选中任务都会顺手保存 prefs。
+    static CACHE: OnceLock<Mutex<ThemeWriteCache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(ThemeWriteCache {
+            loaded: false,
+            mode: None,
+        })
+    });
+    {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.loaded {
+            guard.mode = load_theme_file_mode();
+            guard.loaded = true;
+        }
+        if guard.mode == Some(mode) {
+            return Ok(());
+        }
+        let path = theme_path()?;
+        let mode_str = match mode {
+            ThemeModePref::Dark => "dark",
+            ThemeModePref::Light => "light",
+            ThemeModePref::System => "system",
+        };
+        let json = serde_json::to_string_pretty(&ThemeFile {
+            mode: Some(mode_str.into()),
+            theme: None,
+        })?;
+        write_text_atomic(&path, &json)?;
+        guard.mode = Some(mode);
+        Ok(())
+    }
+}
+
+struct ThemeWriteCache {
+    loaded: bool,
+    mode: Option<ThemeModePref>,
 }
 
 fn load_prefs_unlocked() -> Result<AppPrefs> {
@@ -174,9 +200,13 @@ fn save_prefs_unlocked(prefs: &AppPrefs) -> Result<()> {
 fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, contents).with_context(|| format!("写入临时文件失败: {}", tmp.display()))?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
+    // `rename` already replaces the destination on Windows, so the old
+    // remove-then-rename order was two extra syscalls and left a window where
+    // neither file existed. Only fall back when a rename is refused.
+    if fs::rename(&tmp, path).is_ok() {
+        return Ok(());
     }
+    let _ = fs::remove_file(path);
     fs::rename(&tmp, path).or_else(|_| {
         fs::write(path, contents)?;
         let _ = fs::remove_file(&tmp);

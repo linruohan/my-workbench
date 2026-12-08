@@ -347,6 +347,19 @@ pub fn search_kb_content(
     max_files: usize,
     max_hits: usize,
 ) -> Result<Vec<KbSearchHit>> {
+    search_kb_content_cancellable(root, query, max_files, max_hits, || false)
+}
+
+/// Same as [`search_kb_content`], but stops early once `should_stop` turns true.
+/// Typing in the search box fires one scan per keystroke; superseded scans give up
+/// instead of walking and reading the whole vault to the end.
+pub fn search_kb_content_cancellable(
+    root: &Path,
+    query: &str,
+    max_files: usize,
+    max_hits: usize,
+    should_stop: impl Fn() -> bool,
+) -> Result<Vec<KbSearchHit>> {
     let q = query.trim();
     if q.is_empty() || max_hits == 0 {
         return Ok(Vec::new());
@@ -355,7 +368,7 @@ pub fn search_kb_content(
     let entries = list_files_recursive(root, max_files)?;
     let mut hits = Vec::with_capacity(max_hits.min(32));
     for entry in entries {
-        if hits.len() >= max_hits {
+        if hits.len() >= max_hits || should_stop() {
             break;
         }
         let path = Path::new(&entry.path);
