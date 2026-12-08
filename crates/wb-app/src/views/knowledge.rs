@@ -1060,38 +1060,38 @@ fn hsl_css(h: f32, s: f32, l: f32) -> Hsla {
     hsla(h / 360., s / 100., l / 100., 1.)
 }
 
-fn kb_preview_palette(dark: bool) -> KbPreviewPalette {
+fn kb_preview_palette(theme: &Theme) -> KbPreviewPalette {
+    KbPreviewPalette {
+        primary: theme.primary,
+        internal_link: theme.accent,
+        bold: theme.foreground,
+        italic: theme.foreground,
+        code_bg: theme.secondary,
+        code_border: theme.border,
+        hr: theme.border,
+        selection: theme.primary.opacity(0.3),
+        table_head: theme.secondary,
+        table_border: theme.border,
+        note: theme.success,
+        tip: theme.accent,
+        warning: theme.warning,
+        important: theme.primary,
+        caution: theme.danger,
+    }
+}
+
+fn kb_preview_palette_dark() -> KbPreviewPalette {
     KbPreviewPalette {
         primary: Hsla::from(rgb(0xf9826c)),
         internal_link: hsl_css(37., 100., 50.),
         bold: hsl_css(12., 65., 62.),
         italic: hsl_css(346., 64., 57.),
-        code_bg: if dark {
-            Hsla::from(rgb(0x161b22))
-        } else {
-            Hsla::from(rgb(0xf3f4f6))
-        },
-        code_border: if dark {
-            Hsla::from(rgb(0x21262d))
-        } else {
-            Hsla::from(rgb(0xd0d7de))
-        },
-        hr: if dark {
-            hsl_css(270., 60., 40.)
-        } else {
-            hsl_css(270., 20., 70.)
-        },
+        code_bg: Hsla::from(rgb(0x161b22)),
+        code_border: Hsla::from(rgb(0x21262d)),
+        hr: hsl_css(270., 60., 40.),
         selection: hsla(210. / 360., 0.37, 0.33, 0.45),
-        table_head: if dark {
-            Hsla::from(rgb(0x21262d))
-        } else {
-            Hsla::from(rgb(0xeaeef2))
-        },
-        table_border: if dark {
-            Hsla::from(rgb(0x21262d))
-        } else {
-            Hsla::from(rgb(0xd0d7de))
-        },
+        table_head: Hsla::from(rgb(0x21262d)),
+        table_border: Hsla::from(rgb(0x21262d)),
         note: hsl_css(175., 45., 50.),
         tip: hsl_css(80., 70., 32.),
         warning: hsl_css(37., 100., 50.),
@@ -1150,7 +1150,7 @@ fn kb_heading_size(level: u8, base: Pixels) -> Pixels {
 }
 
 fn kb_preview_style(theme: &Theme, zoom: f32) -> TextViewStyle {
-    let palette = kb_preview_palette(theme.is_dark());
+    let palette = kb_preview_palette(theme);
     let mut code = StyleRefinement::default()
         .p_3()
         .rounded(px(8.))
@@ -1254,7 +1254,7 @@ fn kb_markdown_extensions() -> MarkdownExtensions {
     static EXTENSIONS: std::sync::OnceLock<MarkdownExtensions> = std::sync::OnceLock::new();
     EXTENSIONS
         .get_or_init(|| {
-            let palette = kb_preview_palette(true);
+            let palette = kb_preview_palette_dark();
             MarkdownExtensions::default()
                 .frontmatter()
                 .plugin(FrontmatterPlugin::new())
@@ -2849,7 +2849,7 @@ fn markdown_scroll_outline(source: &str) -> ScrollOutline {
 mod tests {
     use super::{
         apply_preview_task_toggle, build_kb_tree, file_uri_to_path, highlights_for_preview,
-        kb_heading_accent, kb_heading_size, kb_preview_palette, markdown_heading_range,
+        kb_heading_accent, kb_heading_size, kb_preview_palette_dark, markdown_heading_range,
         markdown_scroll_outline, parse_wiki_href, preview_markdown_in, resolve_preview_image_path,
         wikilinks_for_preview_in,
     };
@@ -3068,7 +3068,7 @@ mod tests {
 
     #[test]
     fn preview_palette_keeps_snippet_accents() {
-        let palette = kb_preview_palette(true);
+        let palette = kb_preview_palette_dark();
         assert_eq!(palette.italic, super::hsl_css(346., 64., 57.));
         assert_eq!(palette.note, super::hsl_css(175., 45., 50.));
         assert_eq!(palette.warning, super::hsl_css(37., 100., 50.));

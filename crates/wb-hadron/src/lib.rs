@@ -24,6 +24,8 @@ pub mod sys;
 pub mod text;
 #[cfg(feature = "gui")]
 pub mod theme;
+#[cfg(feature = "gui")]
+pub mod theme_config;
 #[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub mod vcs;
 #[cfg(feature = "gui")]

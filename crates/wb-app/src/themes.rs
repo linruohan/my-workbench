@@ -1,28 +1,28 @@
-//! Theme registry loading and appearance persistence.
+//! Appearance: apply a Hadron `ThemePreset` and keep radius / font / scrollbar on top.
 //!
-//! Follows the story gallery: watch a themes directory, apply a named theme
-//! through [`ThemeRegistry`], and keep radius, font size and scrollbar mode
-//! on top of that theme.
+//! 单一主题源：主题来自 `wb_hadron::theme_config`（7 个 curated preset），
+//! 不再读写 `themes/*.json`，也不再使用 `gpui_kit::ThemeRegistry`。gpui 的
+//! `Theme` 只作为渲染载体被 `apply_config` 注入。
 
 use crate::appearance::{apply_theme_pref, apply_ui_font};
 use crate::state::AppState;
 use gpui_kit::component::scroll::ScrollbarMode;
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeRegistry};
-use gpui_kit::{App, SharedString, Window};
-use std::path::{Path, PathBuf};
+use gpui_kit::component::{ActiveTheme as _, Theme};
+use gpui_kit::{App, Window};
+use std::rc::Rc;
 use wb_domain::{AppPrefs, ThemeModePref};
+use wb_hadron::theme_config::{PRESET_NAMES, theme_config};
 
 pub fn init(cx: &mut App) {
-    let dir = resolve_themes_dir();
-    log::info!("主题目录: {}", dir.display());
-    if let Err(err) = ThemeRegistry::watch_dir(dir, cx, |cx| {
-        apply_saved_appearance(None, cx);
-    }) {
-        log::error!("监听主题目录失败: {err}");
-    }
+    apply_saved_appearance(None, cx);
 }
 
-/// Apply the prefs file: named theme, light/dark/system, then local overrides.
+/// 可供选择的主题名（7 个 curated Hadron preset）。
+pub fn theme_names() -> Vec<&'static str> {
+    PRESET_NAMES.to_vec()
+}
+
+/// Apply the prefs file: named preset, light/dark, then local overrides.
 pub fn apply_saved_appearance(window: Option<&mut Window>, cx: &mut App) {
     let prefs = wb_store::load_prefs().unwrap_or_else(|err| {
         log::warn!("读取外观设置失败: {err}");
@@ -32,16 +32,18 @@ pub fn apply_saved_appearance(window: Option<&mut Window>, cx: &mut App) {
         .theme_name
         .as_deref()
         .map(str::trim)
-        .filter(|name| !name.is_empty());
-    if !apply_named_theme(named.or(Some("Obsidian")), cx) {
-        apply_named_theme(Some("Obsidian"), cx);
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Obsidian");
+    if !apply_named_theme(named, cx) {
+        log::warn!("未找到主题 {named}，回退 Obsidian");
+        apply_named_theme("Obsidian", cx);
     }
     apply_theme_pref(prefs.theme_mode, window, cx);
     apply_overrides_from(&prefs, cx);
 }
 
 pub fn select_theme(name: &str, state: &AppState, cx: &mut App) {
-    if !apply_named_theme(Some(name), cx) {
+    if !apply_named_theme(name, cx) {
         log::warn!("未找到主题: {name}");
         return;
     }
@@ -94,14 +96,11 @@ pub fn reapply_overrides(state: &AppState, cx: &mut App) {
     apply_overrides_from(&prefs, cx);
 }
 
-fn apply_named_theme(name: Option<&str>, cx: &mut App) -> bool {
-    let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
+fn apply_named_theme(name: &str, cx: &mut App) -> bool {
+    let Some(config) = theme_config(name) else {
         return false;
     };
-    let key = SharedString::from(name.to_string());
-    let Some(config) = ThemeRegistry::global(cx).themes().get(&key).cloned() else {
-        return false;
-    };
+    let config = Rc::new(config);
     Theme::update(cx, |theme| theme.apply_config(&config));
     true
 }
@@ -151,55 +150,6 @@ fn parse_scrollbar(raw: &str) -> Option<ScrollbarMode> {
     }
 }
 
-fn resolve_themes_dir() -> PathBuf {
-    if let Ok(raw) = std::env::var("WB_THEMES_DIR") {
-        let path = PathBuf::from(raw.trim());
-        if dir_has_themes(&path) {
-            return path;
-        }
-    }
-
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("themes"));
-        }
-    }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes"));
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("themes"));
-        candidates.push(cwd.join("../gpui-kit/themes"));
-    }
-    if let Ok(data) = wb_store::resolve_data_dir() {
-        candidates.push(data.join("themes"));
-    }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../gpui-kit/themes"));
-
-    for path in &candidates {
-        if dir_has_themes(path) {
-            return path.clone();
-        }
-    }
-
-    candidates
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| PathBuf::from("themes"))
-}
-
-fn dir_has_themes(path: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return false;
-    };
-    entries.filter_map(|entry| entry.ok()).any(|entry| {
-        entry
-            .path()
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,39 +164,5 @@ mod tests {
             assert_eq!(parse_scrollbar(scrollbar_id(mode)), Some(mode));
         }
         assert_eq!(parse_scrollbar("nope"), None);
-    }
-
-    /// 用 gpui-kit 真实的 `ThemeSet` schema 解析仓库里的所有主题文件。
-    /// 任何一个键写错或 JSON 损坏都会在这里直接失败，而不是等到运行时静默回退。
-    #[test]
-    fn all_theme_files_parse_against_real_schema() {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes");
-        let obsidian_raw = std::fs::read_to_string(dir.join("obsidian.json")).unwrap();
-        let obsidian: gpui_kit::component::ThemeSet = serde_json::from_str(&obsidian_raw).unwrap();
-        let dark = obsidian
-            .themes
-            .iter()
-            .find(|theme| theme.name.as_ref() == "Obsidian")
-            .expect("Obsidian 深色主题必须存在");
-        assert!(dark.is_default, "Obsidian 应为默认主题");
-        assert_eq!(dark.colors.background.as_deref(), Some("#0f0f0f"));
-        assert_eq!(dark.colors.border.as_deref(), Some("#2e2e2e"));
-        assert_eq!(dark.colors.primary.as_deref(), Some("#a87ffb"));
-        assert_eq!(dark.shadow, Some(false), "Hadron 风格不启用模糊阴影");
-
-        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-                continue;
-            }
-            let raw = std::fs::read_to_string(&path).unwrap();
-            let set: gpui_kit::component::ThemeSet = serde_json::from_str(&raw)
-                .unwrap_or_else(|err| panic!("{} 解析失败: {err}", path.display()));
-            assert!(
-                !set.themes.is_empty(),
-                "{} 至少需要一个主题",
-                path.display()
-            );
-        }
     }
 }

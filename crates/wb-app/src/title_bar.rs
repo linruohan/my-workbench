@@ -256,17 +256,15 @@ fn numbered_menu(
 
 fn theme_submenu(
     menu: PopupMenu,
-    cx: &mut Context<PopupMenu>,
+    _cx: &mut Context<PopupMenu>,
     state: &AppState,
     host: &WeakEntity<WorkbenchApp>,
     active_theme: &SharedString,
-    dark: bool,
+    _dark: bool,
 ) -> PopupMenu {
-    let names: Vec<SharedString> = ThemeRegistry::global(cx)
-        .sorted_themes()
+    let names: Vec<SharedString> = themes::theme_names()
         .into_iter()
-        .filter(|theme| theme.mode.is_dark() == dark)
-        .map(|theme| theme.name.clone())
+        .map(|name| SharedString::from(name.to_string()))
         .collect();
 
     let mut menu = menu
