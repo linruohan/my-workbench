@@ -9,7 +9,6 @@ cargo build -p wb-app -p wb-asr --release
 产物（Windows）：
 
 - `target/release/my-workbench.exe` — 主程序
-- `themes/` — 主题 JSON。发版压缩包根目录为 `my-workbench.exe` 与同级 `themes/`，程序优先从 exe 所在目录加载
 - `target/release/wb-gluon.exe` — 守护进程（与主程序同目录）
 - `target/release/hadron-forge-mcp.exe` — MCP 启动壳（与主程序同目录）
 - `target/release/wb-asr.exe` — SenseVoice 转写助手（与主程序同目录分发）
@@ -19,7 +18,7 @@ cargo build -p wb-app -p wb-asr --release
   - `onnxruntime.dll`
   - `onnxruntime_providers_shared.dll`
 
-发版压缩包 `my-workbench-windows.zip` 解压后，上述 exe、DLL 与 `themes/` 全部位于同一层目录；CI 打包步骤会校验 `wb-asr.exe`、`sherpa-onnx-c-api.dll`、`onnxruntime.dll` 存在，缺失即失败。
+发版压缩包 `my-workbench-windows.zip` 解压后，上述 exe 与 DLL 全部位于同一层目录；CI 打包步骤会校验 `wb-asr.exe`、`sherpa-onnx-c-api.dll`、`onnxruntime.dll` 存在，缺失即失败。主题不随包分发：7 个 Hadron preset 内置于二进制，用户自定义主题仍存放在用户数据目录 `~/.hadron/themes/`。
 
 可选后续：用 WiX / NSIS / cargo-packager 包装安装器；发版流程见 [`release.md`](release.md)。
 

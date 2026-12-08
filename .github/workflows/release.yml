@@ -59,7 +59,7 @@ jobs:
       - name: Build release
         run: cargo build -p wb-app -p wb-asr --release
 
-      - name: Package binaries and themes next to the executable
+      - name: Package binaries next to the executable
         shell: pwsh
         run: |
           $stage = Join-Path $env:GITHUB_WORKSPACE "my-workbench/dist/my-workbench"
@@ -75,7 +75,6 @@ jobs:
           foreach ($name in @("wb-asr.exe", "sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
             if (-not (Test-Path (Join-Path $stage $name))) { throw "缺少发布文件：$name" }
           }
-          Copy-Item -Recurse "themes" (Join-Path $stage "themes")
           $zip = Join-Path $env:GITHUB_WORKSPACE "my-workbench/dist/my-workbench-windows.zip"
           if (Test-Path $zip) { Remove-Item $zip }
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip
