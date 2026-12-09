@@ -7,6 +7,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::status_bar::StatusBar;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::text::{
     FrontmatterPlugin, Link, MarkdownExtensions, TaskToggleEvent, TextView, TextViewState,
     TextViewStyle,
@@ -15,26 +16,74 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, *};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use wb_domain::{
-    FindFlags, body_links_to, extract_wikilinks, find_spans, is_image_extension, resolve_wikilink,
-    split_wikilink_target,
+    FindFlags, body_links_to, extract_wikilinks, find_spans, format_local_stamp,
+    is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
 };
 use wb_host::{
     create_markdown, list_files_recursive, read_text, search_kb_content_cancellable, write_text,
 };
 
-actions!(knowledge, [FindNote, CloseFind]);
+actions!(
+    knowledge,
+    [
+        FindNote,
+        CloseFind,
+        SaveNote,
+        SetModeLive,
+        SetModeSource,
+        SetModePreview,
+        CycleMode,
+        LocateSource
+    ]
+);
+
+/// 编辑后多久刷新预览。太短会在连续输入时反复重排整篇文档。
+const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(150);
+/// 编辑后多久自动落盘。
+const AUTOSAVE_DELAY: Duration = Duration::from_millis(700);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum KbMode {
-    /// 实时编辑（与源码同编辑器，保留三态入口）
+    /// 分栏：左边源码可编辑，右边预览实时跟随。对齐 winc 的 `Split`。
     #[default]
     Live,
+    /// 只显示源码。对齐 winc 的 `Source`。
     Source,
+    /// 只显示预览（暂时只读）。对齐 winc 的 `Preview`。
     Preview,
+}
+
+impl KbMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::Source => "source",
+            Self::Preview => "preview",
+        }
+    }
+
+    /// 认得历史值；未知或为空时回落到分栏，和旧版本行为一致。
+    /// 历史上出现过 `fuse`（可编辑预览）与 `edit`，已取消，同样回落到分栏。
+    fn from_pref(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "source" => Self::Source,
+            "preview" => Self::Preview,
+            _ => Self::Live,
+        }
+    }
+
+    /// 下一态：Ctrl+E 在三者之间循环。
+    fn next(self) -> Self {
+        match self {
+            Self::Live => Self::Source,
+            Self::Source => Self::Preview,
+            Self::Preview => Self::Live,
+        }
+    }
 }
 
 pub struct KnowledgePane {
@@ -77,6 +126,28 @@ pub struct KnowledgePane {
     outgoing_dirty: bool,
     last_editor_scroll_y: f32,
     last_preview_px: f32,
+    /// 编辑器内容与磁盘不一致。自动保存与 Ctrl+S 都看它。
+    dirty: bool,
+    /// 最近一次读/写成功的磁盘内容，用来发现被外部应用改过。
+    saved_text: String,
+    /// 预览需要重渲染（编辑后置位，去抖后消费）。
+    preview_dirty: bool,
+    /// 已有一个预览去抖任务在等，避免每次按键都 spawn 一个。
+    preview_pending: bool,
+    /// 预览预处理的代次：输入快于转换时，旧任务的结果直接丢掉，只落最新一版
+    /// （winc 后台解析同样只保留最新版本）。
+    preview_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// 切到预览后要把滚动对到光标所在位置，等预览排版完成再做。
+    align_to_cursor: bool,
+    /// 已有一个自动保存任务在等。
+    save_pending: bool,
+    /// 底栏保存状态：`已保存` / `未保存` / 冲突提示。
+    save_status: String,
+    /// 滚动联动用的「源码行 ↔ 预览条目」映射。文档没变就复用，不必每帧重算。
+    outline: ScrollOutline,
+    outline_dirty: bool,
+    /// 各笔记上次的预览滚动位置（像素）。切走再切回不回到顶部（winc 同样按文档记）。
+    scrolls: HashMap<String, f32>,
     _subs: Vec<Subscription>,
 }
 
@@ -139,13 +210,34 @@ impl KnowledgePane {
             outgoing_dirty: false,
             last_editor_scroll_y: 0.0,
             last_preview_px: 0.0,
+            dirty: false,
+            saved_text: String::new(),
+            preview_dirty: false,
+            preview_pending: false,
+            preview_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            align_to_cursor: false,
+            save_pending: false,
+            save_status: String::new(),
+            outline: ScrollOutline::default(),
+            outline_dirty: true,
+            scrolls: HashMap::new(),
             _subs: Vec::new(),
         };
         this.spawn_live_scroll_sync(cx);
         cx.bind_keys([
             KeyBinding::new("ctrl-f", FindNote, None),
+            KeyBinding::new("ctrl-s", SaveNote, None),
+            KeyBinding::new("ctrl-1", SetModeLive, None),
+            KeyBinding::new("ctrl-2", SetModeSource, None),
+            KeyBinding::new("ctrl-3", SetModePreview, None),
+            KeyBinding::new("ctrl-e", CycleMode, None),
+            KeyBinding::new("ctrl-shift-e", LocateSource, None),
             KeyBinding::new("escape", CloseFind, None),
         ]);
+        // 上次用的显示方式（对齐 winc：每类文件记住自己的三态）。
+        this.mode = this
+            .state
+            .with(|s| KbMode::from_pref(&s.prefs.general.kb_mode));
         this.reload_files(cx);
         let last_note = this.state.with(|s| {
             if s.prefs.general.remember_last_note {
@@ -162,6 +254,7 @@ impl KnowledgePane {
                 if matches!(event, InputEvent::Change) {
                     let text = input.read(cx).value().to_string();
                     this.refresh_doc_cache(&text);
+                    this.mark_edited(cx);
                 }
                 cx.notify();
             }));
@@ -191,7 +284,7 @@ impl KnowledgePane {
             cx.subscribe_in(&editor, window, |this, input, event, _window, cx| {
                 if matches!(event, InputEvent::Blur) {
                     let text = input.read(cx).value().to_string();
-                    this.save_current(&text);
+                    this.commit_text(&text, cx);
                 }
             }),
         );
@@ -302,12 +395,268 @@ impl KnowledgePane {
             .unwrap_or_else(|| "添加库".into())
     }
 
+    /// 立即按当前编辑器内容重建预览。切模式、打开文件时用，保证同一个版本。
     fn sync_preview(&mut self, cx: &mut Context<Self>) {
         let source = self.editor.read(cx).value();
         let rendered = self.preview_source(source.as_str());
         self.preview.update(cx, |state, cx| {
             state.set_text(&rendered, cx);
         });
+        self.preview_dirty = false;
+        self.outline_dirty = true;
+    }
+
+    /// 在后台重建预览，只保留最新一版。
+    ///
+    /// 参考 winc：解析与排版不在界面线程，输入快于解析时旧任务的结果直接丢掉。
+    /// 以前这个转换（frontmatter、`[[链接]]`、图片路径）跑在 UI 线程，长笔记
+    /// 连续输入会占满一帧的预算。
+    fn rebuild_preview_async(&mut self, cx: &mut Context<Self>) {
+        use std::sync::atomic::Ordering;
+        let text = self.editor.read(cx).value().to_string();
+        let files = self.files.clone();
+        let generation = self.preview_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let watch = self.preview_gen.clone();
+        cx.spawn(async move |this, cx| {
+            let rendered = cx
+                .background_executor()
+                .spawn(async move { preview_markdown_in(&text, &files) })
+                .await;
+            // 已经有更新的版本在跑，这一版作废，不覆盖用户刚写的内容。
+            if watch.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                this.preview
+                    .update(cx, |state, cx| state.set_text(&rendered, cx));
+                this.preview_dirty = false;
+                this.outline_dirty = true;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 三态统一切换入口：先落盘，再复用同一份预览，最后记住选择。
+    ///
+    /// 对应 winc 的 `choose_preview_mode`：切换显示方式不重新解析，并把
+    /// 选择记到下次启动。
+    fn set_mode(&mut self, mode: KbMode, cx: &mut Context<Self>) {
+        if self.mode == mode {
+            return;
+        }
+        let text = self.editor.read(cx).value().to_string();
+        if self.dirty {
+            self.commit_text(&text, cx);
+        }
+        // 进分栏或预览前先刷新一次，避免看到上一版内容；切回源码则不必。
+        if mode != KbMode::Source {
+            self.sync_preview(cx);
+        }
+        self.mode = mode;
+        self.state.with_mut(|s| {
+            s.prefs.general.kb_mode = mode.as_str().to_string();
+        });
+        self.state.persist_prefs();
+        if mode == KbMode::Preview {
+            // 等预览排版完成再对准光标（winc 的 `align`）。
+            self.align_to_cursor = true;
+            self.request_align_preview(cx);
+            // 块高要等第一帧量完才准，再补一次落到同一位置。
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if this.mode == KbMode::Preview {
+                        this.align_preview_to_cursor(cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// 切到预览后等列表排完，再把滚动对到光标行。
+    fn request_align_preview(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            for _ in 0..40 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let Ok(done) = this.update(cx, |this, cx| {
+                    if !this.align_to_cursor {
+                        return true;
+                    }
+                    if this.preview.read(cx).list_state().item_count() == 0 {
+                        return false;
+                    }
+                    this.align_preview_to_cursor(cx);
+                    this.align_to_cursor = false;
+                    true
+                }) else {
+                    return;
+                };
+                if done {
+                    return;
+                }
+            }
+            // 一直没排完（例如超长文档）：放弃对齐，不再轮询。
+            this.update(cx, |this, _| this.align_to_cursor = false).ok();
+        })
+        .detach();
+    }
+
+    /// 把预览滚到编辑器光标所在的块。
+    fn align_preview_to_cursor(&mut self, cx: &mut Context<Self>) {
+        let line = self.editor.read(cx).cursor_position().line as f32;
+        let source = self.editor.read(cx).value().to_string();
+        if self.outline_dirty {
+            self.outline = markdown_scroll_outline(&source);
+            self.outline_dirty = false;
+        }
+        let item = self.outline.item_for_line(line);
+        self.scroll_preview_to_item(item, cx);
+    }
+
+    /// 预览里选中一段文字后，把源码光标移到它对应的地方（winc 的
+    /// source one click away）。
+    ///
+    /// 预览源与原文只做了同行的改写（`[[链接]]`、行内高亮），行号一一对应，
+    /// 所以按字节偏移换算行号是可靠的。
+    fn locate_source_from_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(range) = self.preview.read(cx).selected_source_range() else {
+            self.save_status = "先在预览里选中一段文字".into();
+            cx.notify();
+            return;
+        };
+        let text = self.editor.read(cx).value().to_string();
+        if range.start > text.len() {
+            self.save_status.clear();
+            cx.notify();
+            return;
+        }
+        let line = text[..range.start].bytes().filter(|b| *b == b'\n').count();
+        // 只看预览时切回分栏，否则用户看不见光标落在哪里。
+        if self.mode == KbMode::Preview {
+            self.mode = KbMode::Live;
+            self.state.with_mut(|s| {
+                s.prefs.general.kb_mode = KbMode::Live.as_str().to_string();
+            });
+            self.state.persist_prefs();
+        }
+        self.editor.update(cx, |editor, cx| {
+            editor.set_selected_range(range.start..range.start, cx);
+        });
+        self.save_status = format!("已定位到第 {} 行", line + 1);
+        cx.notify();
+    }
+
+    /// 编辑后标记脏数据：预览与磁盘都等静默一段再动手。
+    ///
+    /// 以前这两个动作都挂在 `render()` 里，滚动、光标闪烁、动画都会让整篇
+    /// Markdown 重新转换 + 重新排版一次。
+    fn mark_edited(&mut self, cx: &mut Context<Self>) {
+        self.dirty = true;
+        self.preview_dirty = true;
+        self.save_status = "未保存".into();
+        if !self.preview_pending {
+            self.preview_pending = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PREVIEW_DEBOUNCE).await;
+                this.update(cx, |this, cx| {
+                    this.preview_pending = false;
+                    if this.preview_dirty {
+                        this.rebuild_preview_async(cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        if !self.save_pending {
+            self.save_pending = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(AUTOSAVE_DELAY).await;
+                this.update(cx, |this, cx| {
+                    this.save_pending = false;
+                    if this.dirty {
+                        let text = this.editor.read(cx).value().to_string();
+                        this.commit_text(&text, cx);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    /// 把编辑器内容写入当前笔记。磁盘内容被外部改过时不覆盖，而是把手上的
+    /// 这版另存为 `*.conflict-<时间戳>.md` 并切过去继续编辑。
+    ///
+    /// 返回是否真的发生了写入。
+    fn commit_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(path) = self.current.clone() else {
+            self.dirty = false;
+            return false;
+        };
+        if text == self.saved_text {
+            self.dirty = false;
+            self.save_status = "已保存".into();
+            return false;
+        }
+        if let Ok(on_disk) = read_text(std::path::Path::new(&path))
+            && on_disk != self.saved_text
+            && on_disk != text
+        {
+            let conflict = conflict_path(std::path::Path::new(&path));
+            if let Err(e) = write_text(&conflict, text) {
+                log::warn!("写冲突副本失败: {e}");
+                self.save_status = format!("保存失败：{e}");
+                return false;
+            }
+            let name = conflict
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "冲突副本".into());
+            let target = conflict.to_string_lossy().to_string();
+            self.current = Some(target.clone());
+            self.saved_text = text.to_string();
+            self.dirty = false;
+            self.save_status = format!("文件被外部修改，本版已另存为 {name}");
+            self.state.with_mut(|s| s.kb_current_file = Some(target));
+            self.reload_files(cx);
+            cx.notify();
+            return true;
+        }
+        match write_text(std::path::Path::new(&path), text) {
+            Ok(()) => {
+                self.saved_text = text.to_string();
+                self.dirty = false;
+                self.save_status = "已保存".into();
+                true
+            }
+            Err(e) => {
+                log::warn!("保存失败: {e}");
+                self.save_status = format!("保存失败：{e}");
+                false
+            }
+        }
+    }
+
+    /// 关闭窗口 / 切页前把所有未落盘的编辑写掉。
+    pub fn flush_pending(&mut self, cx: &mut Context<Self>) {
+        if self.current.is_none() {
+            return;
+        }
+        let text = self.editor.read(cx).value().to_string();
+        if self.dirty || text != self.saved_text {
+            self.commit_text(&text, cx);
+        }
     }
 
     fn spawn_live_scroll_sync(&self, cx: &mut Context<Self>) {
@@ -385,6 +734,11 @@ impl KnowledgePane {
         if source.is_empty() {
             return;
         }
+        // 大纲只在文档变化后重建一次；滚动时直接查缓存。
+        if self.outline_dirty {
+            self.outline = markdown_scroll_outline(&source);
+            self.outline_dirty = false;
+        }
 
         const END_PX: f32 = 4.0;
         let editor_at_end = editor_min < -1.0 && editor_y <= editor_min + END_PX;
@@ -395,7 +749,7 @@ impl KnowledgePane {
                 self.scroll_preview_to_px(preview_max, cx);
             } else {
                 let editor_line = (-editor_y / line_h).max(0.0);
-                let item = markdown_scroll_outline(&source).item_for_line(editor_line);
+                let item = self.outline.item_for_line(editor_line);
                 self.scroll_preview_to_item(item, cx);
             }
             self.last_editor_scroll_y = editor_y;
@@ -410,7 +764,7 @@ impl KnowledgePane {
             let preview_top = self.preview.read(cx).list_state().logical_scroll_top();
             let preview_item = preview_top.item_ix as f32
                 + f32::from(preview_top.offset_in_item) / line_h.max(1.0);
-            let line = markdown_scroll_outline(&source).line_for_item(preview_item);
+            let line = self.outline.line_for_item(preview_item);
             let y = (-(line * line_h)).clamp(editor_min, 0.0);
             self.editor.update(cx, |editor, cx| {
                 editor.set_scroll_y_f64(y as f64, cx);
@@ -697,6 +1051,14 @@ impl KnowledgePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // 切文件前先把上一篇没落盘的修改写掉，否则直接丢失；顺手记住它的预览位置。
+        if self.current.as_deref() != Some(path) {
+            self.flush_pending(cx);
+            if let Some(prev) = self.current.clone() {
+                let px = self.preview_scroll_px(cx);
+                self.scrolls.insert(prev, px);
+            }
+        }
         match read_text(std::path::Path::new(path)) {
             Ok(text) => {
                 self.current = Some(path.to_string());
@@ -713,6 +1075,9 @@ impl KnowledgePane {
                 self.editor.update(cx, |input, cx| {
                     input.set_value(text.clone(), window, cx);
                 });
+                self.dirty = false;
+                self.saved_text = text.clone();
+                self.save_status = "已保存".into();
                 self.refresh_doc_cache(&text);
                 self.preview.update(cx, |state, cx| {
                     state.set_text(&self.preview_source(&text), cx);
@@ -720,6 +1085,21 @@ impl KnowledgePane {
                 self.replace_status.clear();
                 if let Some(heading) = heading {
                     self.reveal_preview_heading(heading, cx);
+                } else if let Some(px_down) = self.scrolls.get(path).copied().filter(|p| *p > 1.0) {
+                    // 回到这篇上次看到的位置；块高要等一帧量完，稍等再滚。
+                    let target = path.to_string();
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(80))
+                            .await;
+                        this.update(cx, |this, cx| {
+                            if this.current.as_deref() == Some(target.as_str()) {
+                                this.scroll_preview_to_px(px_down, cx);
+                            }
+                        })
+                        .ok();
+                    })
+                    .detach();
                 }
                 cx.notify();
             }
@@ -753,13 +1133,8 @@ impl KnowledgePane {
         .detach();
     }
 
-    fn save_current(&mut self, text: &str) {
-        let Some(path) = self.current.clone() else {
-            return;
-        };
-        if let Err(e) = write_text(std::path::Path::new(&path), text) {
-            log::warn!("保存失败: {e}");
-        }
+    fn save_current(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.commit_text(text, cx);
     }
 
     fn new_md(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -873,7 +1248,7 @@ impl KnowledgePane {
                     input.set_value(&next, window, cx);
                     input.set_selected_range(caret..caret, cx);
                 });
-                self.save_current(&next);
+                self.save_current(&next, cx);
                 self.replace_status = "已替换 1 处".into();
                 cx.notify();
             }
@@ -911,7 +1286,7 @@ impl KnowledgePane {
                 self.editor.update(cx, |input, cx| {
                     input.set_value(&next, window, cx);
                 });
-                self.save_current(&next);
+                self.save_current(&next, cx);
                 self.replace_status = format!("已全部替换 {count} 处");
                 cx.notify();
             }
@@ -1761,10 +2136,26 @@ fn kb_toggle_task(
         this.editor.update(cx, |input, cx| {
             input.set_value(&next, window, cx);
         });
-        this.save_current(&next);
+        this.save_current(&next, cx);
         this.sync_preview(cx);
         cx.notify();
     });
+}
+
+/// 外部改过同一文件时，把手上这版存成同目录的 `*.conflict-<时间戳>.md`，
+/// 不直接覆盖别人的修改。
+fn conflict_path(path: &Path) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "note".into());
+    let ext = path
+        .extension()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|e| !e.is_empty())
+        .unwrap_or_else(|| "md".into());
+    let stamp = format_local_stamp(now_ms());
+    path.with_file_name(format!("{stem}.conflict-{stamp}.{ext}"))
 }
 
 fn markdown_image_dest(target: &str) -> String {
@@ -2203,6 +2594,7 @@ impl Render for KnowledgePane {
         }
         let line_count = self.doc_lines;
         let char_count = self.doc_chars;
+        let save_status = self.save_status.clone();
         let mode = self.mode;
         let replace_status = self.replace_status.clone();
         let preview_zoom = self.preview_zoom;
@@ -2220,6 +2612,23 @@ impl Render for KnowledgePane {
             .size_full()
             .on_action(cx.listener(|this, _: &FindNote, window, cx| this.open_find(window, cx)))
             .on_action(cx.listener(|this, _: &CloseFind, _, cx| this.close_find(cx)))
+            .on_action(cx.listener(|this, _: &SaveNote, _, cx| this.flush_pending(cx)))
+            .on_action(cx.listener(|this, _: &SetModeLive, _, cx| {
+                this.set_mode(KbMode::Live, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SetModeSource, _, cx| {
+                this.set_mode(KbMode::Source, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SetModePreview, _, cx| {
+                this.set_mode(KbMode::Preview, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CycleMode, _, cx| {
+                let next = this.mode.next();
+                this.set_mode(next, cx)
+            }))
+            .on_action(cx.listener(|this, _: &LocateSource, _, cx| {
+                this.locate_source_from_preview(cx)
+            }))
             .child(
         h_flex()
             .size_full()
@@ -2259,7 +2668,7 @@ impl Render for KnowledgePane {
                                     menu = menu.item(
                                         PopupMenuItem::new(name)
                                             .checked(active.as_deref() == Some(path.as_str()))
-                                            .on_click(move |_, _, app| {
+                                            .on_click(move |_, _window, app| {
                                                 if let Some(view) = pane.upgrade() {
                                                     let path = path.clone();
                                                     view.update(app, |this, cx| {
@@ -2271,7 +2680,7 @@ impl Render for KnowledgePane {
                                 }
                                 let pane_add = pane.clone();
                                 menu.separator().item(
-                                    PopupMenuItem::new("添加库…").on_click(move |_, _, app| {
+                                    PopupMenuItem::new("添加库…").on_click(move |_, _window, app| {
                                         if let Some(view) = pane_add.upgrade() {
                                             view.update(app, |this, cx| this.add_root(cx));
                                         }
@@ -2309,6 +2718,27 @@ impl Render for KnowledgePane {
                             .items_center()
                             .justify_end()
                             .child(
+                                // 三段切换，对应 winc 标签栏右端的 Source / Split / Preview。
+                                TabBar::new("kb-mode-switch")
+                                    .segmented()
+                                    .selected_index(match mode {
+                                        KbMode::Live => 0,
+                                        KbMode::Source => 1,
+                                        KbMode::Preview => 2,
+                                    })
+                                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                        let mode = match *ix {
+                                            0 => KbMode::Live,
+                                            1 => KbMode::Source,
+                                            _ => KbMode::Preview,
+                                        };
+                                        this.set_mode(mode, cx);
+                                    }))
+                                    .child(Tab::new().label("分栏"))
+                                    .child(Tab::new().label("源码"))
+                                    .child(Tab::new().label("预览")),
+                            )
+                            .child(
                                 Button::new("kb-find-toggle")
                                     .small()
                                     .ghost()
@@ -2339,39 +2769,34 @@ impl Render for KnowledgePane {
                                         let reveal_path = path.clone();
                                         let can_create = current_root.is_some();
                                         menu.item(
-                                            PopupMenuItem::new("实时模式")
+                                            PopupMenuItem::new("分栏预览 (Ctrl+1)")
                                                 .checked(mode == KbMode::Live)
-                                                .on_click(move |_, _, app| {
+                                                .on_click(move |_, _window, app| {
                                                     if let Some(view) = pane_live.upgrade() {
                                                         view.update(app, |this, cx| {
-                                                            this.mode = KbMode::Live;
-                                                            cx.notify();
+                                                            this.set_mode(KbMode::Live, cx);
                                                         });
                                                     }
                                                 }),
                                         )
                                         .item(
-                                            PopupMenuItem::new("源码模式")
+                                            PopupMenuItem::new("仅源码 (Ctrl+2)")
                                                 .checked(mode == KbMode::Source)
-                                                .on_click(move |_, _, app| {
+                                                .on_click(move |_, _window, app| {
                                                     if let Some(view) = pane_source.upgrade() {
                                                         view.update(app, |this, cx| {
-                                                            this.mode = KbMode::Source;
-                                                            cx.notify();
+                                                            this.set_mode(KbMode::Source, cx);
                                                         });
                                                     }
                                                 }),
                                         )
                                         .item(
-                                            PopupMenuItem::new("预览模式")
+                                            PopupMenuItem::new("仅预览 (Ctrl+3)")
                                                 .checked(mode == KbMode::Preview)
-                                                .on_click(move |_, _, app| {
+                                                .on_click(move |_, _window, app| {
                                                     if let Some(view) = pane_preview.upgrade() {
                                                         view.update(app, |this, cx| {
-                                                            let text = this.editor.read(cx).value().to_string();
-                                                            this.save_current(&text);
-                                                            this.mode = KbMode::Preview;
-                                                            cx.notify();
+                                                            this.set_mode(KbMode::Preview, cx);
                                                         });
                                                     }
                                                 }),
@@ -2448,7 +2873,6 @@ impl Render for KnowledgePane {
                             let entity = entity.clone();
                             let editor = match mode {
                                 KbMode::Live => {
-                                    self.sync_preview(cx);
                                     h_resizable("kb-live")
                                         .child(resizable_panel().child(kb_surface(
                                             cx,
@@ -2470,17 +2894,14 @@ impl Render for KnowledgePane {
                                         self.kb_source_editor(cx),
                                     ))
                                     .into_any_element(),
-                                KbMode::Preview => {
-                                    self.sync_preview(cx);
-                                    div()
-                                        .size_full()
-                                        .child(kb_surface(
-                                            cx,
-                                            "渲染预览",
-                                            self.kb_preview(&entity, cx),
-                                        ))
-                                        .into_any_element()
-                                }
+                                KbMode::Preview => div()
+                                    .size_full()
+                                    .child(kb_surface(
+                                        cx,
+                                        "渲染预览",
+                                        self.kb_preview(&entity, cx),
+                                    ))
+                                    .into_any_element()
                             };
                             div()
                                 .flex_1()
@@ -2633,6 +3054,20 @@ impl Render for KnowledgePane {
                                                 "{line_count} 行 · {char_count} 字 · 出链 {out_n} · 反向 {back_n}"
                                             )),
                                         )
+                                        .when(!save_status.is_empty(), |row| {
+                                            row.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(if save_status.starts_with("已保存") {
+                                                        muted
+                                                    } else {
+                                                        cx.theme().warning
+                                                    })
+                                                    .child(save_status.clone()),
+                                            )
+                                        })
+
+
                                         .children(outgoing.into_iter().enumerate().map(|(i, (label, path))| {
                                             let entity = entity.clone();
                                             let resolved = path.clone();
@@ -2675,6 +3110,16 @@ impl Render for KnowledgePane {
                                             .on_click(cx.listener(|this, _, _, cx| this.cycle_preview_zoom(cx))),
                                     )
                                     .right(
+                                        Button::new("kb-locate")
+                                            .ghost()
+                                            .xsmall()
+                                            .label("定位源码")
+                                            .tooltip("把预览里选中的位置对应到源码 (Ctrl+Shift+E)")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.locate_source_from_preview(cx)
+                                            })),
+                                    )
+                                    .right(
                                         Button::new("kb-table")
                                             .ghost()
                                             .xsmall()
@@ -2691,20 +3136,26 @@ impl Render for KnowledgePane {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct ScrollOutline {
     /// Pairs of (source line, preview list item), including document start/end.
     anchors: Vec<(f32, f32)>,
+    /// `anchors` 的转置，反向查表用。滚动时每帧现算会白白分配一个 Vec。
+    reverse: Vec<(f32, f32)>,
 }
 
 impl ScrollOutline {
+    fn new(anchors: Vec<(f32, f32)>) -> Self {
+        let reverse = anchors.iter().map(|(line, item)| (*item, *line)).collect();
+        Self { anchors, reverse }
+    }
+
     fn item_for_line(&self, line: f32) -> f32 {
         map_axis(line, &self.anchors)
     }
 
     fn line_for_item(&self, item: f32) -> f32 {
-        let swapped: Vec<(f32, f32)> = self.anchors.iter().map(|(l, i)| (*i, *l)).collect();
-        map_axis(item, &swapped)
+        map_axis(item, &self.reverse)
     }
 }
 
@@ -2842,19 +3293,57 @@ fn markdown_scroll_outline(source: &str) -> ScrollOutline {
     if anchors.last() != Some(&end) {
         anchors.push(end);
     }
-    ScrollOutline { anchors }
+    ScrollOutline::new(anchors)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_preview_task_toggle, build_kb_tree, file_uri_to_path, highlights_for_preview,
+        KbMode, apply_preview_task_toggle, build_kb_tree, file_uri_to_path, highlights_for_preview,
         kb_heading_accent, kb_heading_size, kb_preview_palette_dark, markdown_heading_range,
         markdown_scroll_outline, parse_wiki_href, preview_markdown_in, resolve_preview_image_path,
         wikilinks_for_preview_in,
     };
     use gpui_kit::px;
     use std::path::PathBuf;
+
+    #[test]
+    fn kb_mode_round_trips_and_cycles() {
+        for mode in [KbMode::Live, KbMode::Source, KbMode::Preview] {
+            assert_eq!(KbMode::from_pref(mode.as_str()), mode);
+        }
+        // 历史值缺失或写坏时回到分栏，和旧版本行为一致。
+        assert_eq!(KbMode::from_pref(""), KbMode::Live);
+        assert_eq!(KbMode::from_pref(" PREVIEW "), KbMode::Preview);
+        // `fuse` / `edit` 是已取消的「就地编辑」，当作未知值回落到分栏。
+        assert_eq!(KbMode::from_pref("fuse"), KbMode::Live);
+        assert_eq!(KbMode::from_pref("edit"), KbMode::Live);
+        // Ctrl+E 在三态之间循环，一个都不会被跳过。
+        assert_eq!(KbMode::Live.next(), KbMode::Source);
+        assert_eq!(KbMode::Source.next(), KbMode::Preview);
+        assert_eq!(KbMode::Preview.next(), KbMode::Live);
+    }
+
+    #[test]
+    fn outline_reverse_lookup_matches_forward() {
+        let outline = markdown_scroll_outline(
+            "# A
+text
+
+## B
+more
+",
+        );
+        for line in [0.0f32, 1.0, 2.0] {
+            let item = outline.item_for_line(line);
+            let back = outline.line_for_item(item);
+            // 锚点之间线性插值，映射回去应落在同一行附近。
+            assert!(
+                (back - line).abs() < 1.5,
+                "line {line} -> item {item} -> {back}"
+            );
+        }
+    }
 
     #[test]
     fn wikilinks_become_preview_links() {

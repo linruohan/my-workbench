@@ -53,8 +53,53 @@ fn init_logging() {
     builder.init();
 }
 
+/// 命名互斥体实现的单实例锁。句柄故意泄漏：进程结束由系统回收。
+/// 取不到句柄时返回 `true`（宁可多开一次，也不要因为系统问题打不开应用）。
+#[cfg(windows)]
+fn acquire_single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = "Local\\my-workbench-single-instance\0"
+        .encode_utf16()
+        .collect();
+    // SAFETY: 名字是静态转来的、以 NUL 结尾的宽字符串，指针在调用期间有效。
+    unsafe {
+        let handle = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        if handle.is_null() {
+            return true;
+        }
+        GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
+#[cfg(windows)]
+fn show_already_running_notice() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+    let text: Vec<u16> = "my-workbench 已经在运行。\n\n为避免两个实例互相覆盖本地数据，本次启动已退出。\n如果看不到窗口，请在系统托盘里找一下。\0"
+        .encode_utf16()
+        .collect();
+    let caption: Vec<u16> = "my-workbench\0".encode_utf16().collect();
+    // SAFETY: 正文与标题都是以 NUL 结尾的宽字符串，调用期间均有效。
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
+
 fn main() {
     init_logging();
+
+    // 两个实例会各自持有一份内存快照并互相覆盖 `workbench.json`，直接堵住。
+    #[cfg(windows)]
+    if !acquire_single_instance() {
+        log::warn!("已有实例在运行，本次启动退出");
+        show_already_running_notice();
+        return;
+    }
 
     let app = gpui_kit::application().with_assets(AllAssets);
     app.run(move |cx| {

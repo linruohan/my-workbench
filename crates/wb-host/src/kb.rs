@@ -33,11 +33,24 @@ pub fn read_text(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("读取失败: {}", path.display()))
 }
 
+/// 原子写入：先写同目录临时文件再 rename。之前直接 `fs::write`，
+/// 写到一半崩溃/断电会留下半篇内容，把整篇笔记弄坏。
 pub fn write_text(path: &Path, contents: &str) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "note".into());
+    let tmp = parent.join(format!(".{name}.wb-tmp"));
+    fs::write(&tmp, contents).with_context(|| format!("写入临时文件失败: {}", tmp.display()))?;
+    if fs::rename(&tmp, path).is_ok() {
+        return Ok(());
     }
-    fs::write(path, contents).with_context(|| format!("写入失败: {}", path.display()))
+    // Windows 上目标被外部程序独占时 rename 会失败，回退到直接覆盖。
+    let result = fs::write(path, contents).with_context(|| format!("写入失败: {}", path.display()));
+    let _ = fs::remove_file(&tmp);
+    result
 }
 
 pub fn exists(path: &Path) -> bool {

@@ -174,8 +174,12 @@ pub fn try_advance_repeat(task: &mut Task, now: i64) -> bool {
         })
         .unwrap_or(now);
 
-    let next = compute_next_run_at(&schedule, from)
-        .filter(|n| *n > from)
+    // 晚完成时不能从「原来的计划日」往后推：推到的是仍在过去的下一次，
+    // 任务一勾完就变成逾期。锚点取计划日与现在中较晚的那个，早完成仍然
+    // 按原计划日往后推，语义不变。
+    let anchor = from.max(now);
+    let next = compute_next_run_at(&schedule, anchor)
+        .filter(|n| *n > now)
         .or_else(|| compute_next_run_at(&schedule, now))
         .filter(|n| *n > now);
     let Some(next) = next else {
@@ -577,6 +581,38 @@ mod tests {
         let next = t.due_with_time.unwrap();
         assert!(next > 1_700_000_000_000);
         assert_eq!(t.remind_at, Some(next - 10 * 60_000));
+    }
+
+    #[test]
+    fn late_completion_advances_past_today() {
+        // 计划日是一周前，今天才勾完：下一次必须落在未来，否则刚完成就变逾期。
+        let day = 24 * 60 * 60 * 1000i64;
+        let planned = 1_700_000_000_000i64;
+        let now = planned + 7 * day;
+        let mut t = create_task_draft("日报", None, None, Some(planned));
+        set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+        t.due_with_time = Some(planned);
+        assert!(try_advance_repeat(&mut t, now));
+        let next = t.due_with_time.expect("next occurrence");
+        assert!(next > now, "next={next} now={now}");
+        assert!(
+            next - now <= 2 * day,
+            "应该推到最近的一档，而不是只往后推一天"
+        );
+    }
+
+    #[test]
+    fn early_completion_keeps_schedule_anchor() {
+        // 提前勾完不该跳过下一次：锚点仍是原计划日。
+        let day = 24 * 60 * 60 * 1000i64;
+        let planned = 1_700_000_000_000i64;
+        let now = planned - 6 * 60 * 60 * 1000;
+        let mut t = create_task_draft("日报", None, None, Some(planned));
+        set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+        t.due_with_time = Some(planned);
+        assert!(try_advance_repeat(&mut t, now));
+        let next = t.due_with_time.expect("next occurrence");
+        assert!(next > planned && next - planned <= day + 1);
     }
 
     #[test]

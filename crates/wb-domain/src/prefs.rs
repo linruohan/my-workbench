@@ -135,6 +135,10 @@ pub struct GeneralPrefs {
     /// `auto` | `bash` | `cmd` | `powershell` | `pwsh` | `alacritty`.
     #[serde(default = "default_terminal_shell")]
     pub terminal_shell: String,
+    /// 知识库上次用的显示方式：`live`（左源码右预览）、`source`（只源码）、
+    /// `preview`（只预览）。对齐 winc 的 Source / Split / Preview 三态，下次启动沿用。
+    #[serde(default = "default_kb_mode")]
+    pub kb_mode: String,
 }
 
 fn default_display_name() -> String {
@@ -185,8 +189,13 @@ impl Default for GeneralPrefs {
             remember_last_note: true,
             last_note_path: None,
             terminal_shell: default_terminal_shell(),
+            kb_mode: default_kb_mode(),
         }
     }
+}
+
+fn default_kb_mode() -> String {
+    "live".into()
 }
 
 fn default_true() -> bool {

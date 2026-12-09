@@ -407,6 +407,8 @@ pub struct WorkbenchApp {
     pending_workspace_root: Option<std::path::PathBuf>,
     /// 当前打开的重命名弹窗（同一时间只允许一个）。
     rename: Option<Entity<crate::rename_dialog::RenameDialog>>,
+    /// 已排队一次 prefs 落盘（拖拽侧栏时每像素写一次盘纯属浪费）。
+    prefs_save_pending: bool,
     /// Kept alive so the OS tray icon is not dropped.
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -593,6 +595,7 @@ impl WorkbenchApp {
             active_session: None,
             pending_workspace_root: None,
             rename: None,
+            prefs_save_pending: false,
             _tray: tray_icon,
         };
         // 有工作区时把默认会话打开在前台；启动阶段不切页，保留用户上次所在页面。
@@ -627,6 +630,26 @@ impl WorkbenchApp {
         }
     }
 
+    /// 拖拽侧栏时只更新内存，停手 400ms 才落盘。
+    fn schedule_prefs_save(&mut self, cx: &mut Context<Self>) {
+        if self.prefs_save_pending {
+            return;
+        }
+        self.prefs_save_pending = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            this.update(cx, |this, cx| {
+                this.prefs_save_pending = false;
+                this.state.persist_prefs();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
         let width = clamp_sidebar_width(width);
         let changed = self.state.with_mut(|s| {
@@ -638,7 +661,7 @@ impl WorkbenchApp {
             }
         });
         if changed {
-            self.state.persist_prefs();
+            self.schedule_prefs_save(cx);
             cx.notify();
         }
     }
@@ -654,7 +677,7 @@ impl WorkbenchApp {
             }
         });
         if changed {
-            self.state.persist_prefs();
+            self.schedule_prefs_save(cx);
             cx.notify();
         }
     }
@@ -678,7 +701,9 @@ impl WorkbenchApp {
         });
     }
 
-    fn flush_persistent_state(&mut self, _cx: &mut Context<Self>) {
+    fn flush_persistent_state(&mut self, cx: &mut Context<Self>) {
+        // 先收编辑器里还没落盘的最后一段修改，再持久化仓储。
+        self.knowledge.update(cx, |pane, cx| pane.flush_pending(cx));
         self.checkpoint_timer();
         self.state.remember_session();
         self.state.persist_blocking();

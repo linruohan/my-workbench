@@ -247,10 +247,12 @@ wb-domain
 
 - 根目录：用户可添加多个本机文件夹，记录当前库、最近库与排序偏好（localStorage）。
 - 文件树：在当前目录新建 Markdown、重命名当前文件、移除库根、在资源管理器中显示；按名称过滤与排序。
-- 编辑：Markdown 实时预览（Typora 风格）、源码、纯预览三种模式；块级交互与跨块选择；预览区粘贴图片导入到笔记资源目录。
+- 编辑：三态对齐 winc 的 Source / Split / Preview：分栏（左源码右预览）、仅源码、仅预览；工具栏三段切换 + `Ctrl+1/2/3` 直达、`Ctrl+E` 循环，选择写入 `prefs.json` 的 `kbMode`，下次启动沿用。
+- 曾试过 winc 的「就地编辑」（Typora 式，光标所在块显示原文）：在 GPUI 上按它的排版模型重建了一版（顶层块切分 + 逐块渲染 + 活动块编辑器），实测后可用性不及分栏态（块间跳动需等待去抖重排，视觉连续性不如同屏双栏），已移除；`kbMode` 里的历史值 `fuse` / `edit` 会回落到分栏。若将来重拾，需先评估块级排版层。
+- 预览与源码互相定位：切成仅预览时滚动对齐到光标所在块；预览里选中一段后按「定位源码」（`Ctrl+Shift+E`）回到源码对应行。
+- 预览重渲染在后台线程完成，输入快于转换时只保留最新一版；同一篇文档记住预览滚动位置，切走再切回不回到顶部。
 - 查找替换、快速打开（`Ctrl+P`）、命令面板按文件名 / 路径检索、Git 分支显示。
-- 自动保存：编辑后延迟写盘，失败保留 dirty / error 状态；图片与二进制走 base64 读写。
-- 非 Tauri 预览态只能查看，不能写本机文件。
+- 自动保存：编辑后 700ms 写盘，临时文件 + rename 原子替换；磁盘被外部改过时另存 `*.conflict-<时间戳>.md`，失败保留 dirty / error 状态。
 
 ## 10. 外观与性能
 
@@ -298,3 +300,16 @@ wb-domain
 - 工具面细节：DeepSeek Harness `dsh-tool-*`，逐项见 [`tools.md`](tools.md)。
 - 本地优先：Ink & Switch, *Local-first software*；本应用进一步收紧为「无云端业务库」。
 - 桌面壳：Tauri 2；编辑器：markdown-it + highlight.js；本地推理：onnxruntime-web（OCR）与随包语音运行时。
+
+内容由AI生成
+
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: e95c7b28-3bce-4272-a52a-ac93343d88da:b2a66d78-937a-4e00-a137-84044341f4ef
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: e95c7b28-3bce-4272-a52a-ac93343d88da:b2a66d78-937a-4e00-a137-84044341f4ef
+  ReservedCode2: ""
+---

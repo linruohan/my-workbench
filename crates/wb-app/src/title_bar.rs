@@ -12,7 +12,7 @@ use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::sidebar::SidebarToggleButton;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use wb_domain::{NotificationStatus, ThemeModePref};
+use wb_domain::ThemeModePref;
 
 pub fn workbench_title_bar(
     state: AppState,
@@ -20,19 +20,8 @@ pub fn workbench_title_bar(
     sidebar_collapsed: bool,
     cx: &mut App,
 ) -> impl IntoElement {
-    let pending = state.with(|inner| {
-        inner
-            .repo
-            .list_notifications()
-            .into_iter()
-            .filter(|note| {
-                matches!(
-                    note.status,
-                    NotificationStatus::Pending | NotificationStatus::Delivered
-                )
-            })
-            .count()
-    });
+    // 只取计数：以前这里每帧把全部通知（含正文）clone 一遍。
+    let pending = state.with(|inner| inner.repo.unread_count());
     let save_ok = state.with(|inner| inner.save_status.ok);
     let bell_state = state.clone();
     let bell_host = host.clone();

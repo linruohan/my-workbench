@@ -489,6 +489,44 @@ impl MemoryWorkbenchRepository {
         self.notifications.clone()
     }
 
+    /// Count that the title-bar bell needs. Cloning every notification (with
+    /// body text) on each redraw was the whole cost of the header.
+    pub fn unread_count(&self) -> usize {
+        self.notifications
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n.status,
+                    NotificationStatus::Pending | NotificationStatus::Delivered
+                )
+            })
+            .count()
+    }
+
+    /// Hard cap so a long-lived install does not grow into tens of thousands of
+    /// notifications — every open of the panel then clones all of them.
+    pub fn trim_notifications(&mut self) {
+        const MAX: usize = 500;
+        if self.notifications.len() <= MAX {
+            return;
+        }
+        let mut excess = self.notifications.len() - MAX;
+        // 先收掉已关闭的（旧 → 新），从末尾往前扫。
+        let mut i = self.notifications.len();
+        while excess > 0 && i > 0 {
+            i -= 1;
+            if self.notifications[i].status == NotificationStatus::Dismissed {
+                self.notifications.remove(i);
+                excess -= 1;
+            }
+        }
+        while excess > 0 && !self.notifications.is_empty() {
+            self.notifications.pop();
+            excess -= 1;
+        }
+        self.touch();
+    }
+
     pub fn push_notification(
         &mut self,
         kind: NotificationKind,
@@ -511,6 +549,7 @@ impl MemoryWorkbenchRepository {
             updated_at: now,
         };
         self.notifications.insert(0, n.clone());
+        self.trim_notifications();
         self.touch();
         n
     }
@@ -890,6 +929,22 @@ impl MemoryWorkbenchRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notifications_are_capped_and_counted_without_cloning() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        for i in 0..600 {
+            repo.push_notification(NotificationKind::System, "t", &format!("body {i}"), None);
+        }
+        let all = repo.list_notifications();
+        assert_eq!(all.len(), 500, "通知列表应有上限");
+        // 新的在最前，裁掉的是最旧的。
+        assert_eq!(all[0].body, "body 599");
+        assert_eq!(repo.unread_count(), 500);
+        let id = all[0].id.clone();
+        repo.dismiss_notification(&id);
+        assert_eq!(repo.unread_count(), 499);
+    }
 
     #[test]
     fn snapshot_round_trip() {

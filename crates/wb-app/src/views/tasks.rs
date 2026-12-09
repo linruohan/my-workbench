@@ -1786,6 +1786,22 @@ impl Render for TasksPane {
         } else {
             // 整页共用的子任务进度：每帧 O(n) 算一次，取代每行 O(n) 的全量扫描。
             let child_counts = child_counts_by_parent(&self.task_cache);
+            // 每行的标签也一次算完：以前每行都要单独锁一次 AppState 再扫标签表。
+            let tag_index: HashMap<String, String> = self.state.with(|s| {
+                tasks
+                    .iter()
+                    .map(|(task, _)| {
+                        let label = s
+                            .repo
+                            .tags_for_task(&task.id)
+                            .into_iter()
+                            .map(|t| format!("#{}", t.title))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        (task.id.clone(), label)
+                    })
+                    .collect()
+            });
             match self.mode {
                 TasksMode::List => {
                     let is_planner = self.state.with(|s| s.nav == AppNav::Planner);
@@ -1824,14 +1840,10 @@ impl Render for TasksPane {
                                                 selected_id.as_deref() == Some(task.id.as_str());
                                             let timing = active_timer_id.as_deref()
                                                 == Some(task.id.as_str());
-                                            let tag_label = self.state.with(|s| {
-                                                s.repo
-                                                    .tags_for_task(&task.id)
-                                                    .into_iter()
-                                                    .map(|t| format!("#{}", t.title))
-                                                    .collect::<Vec<_>>()
-                                                    .join(" ")
-                                            });
+                                            let tag_label = tag_index
+                                                .get(&task.id)
+                                                .cloned()
+                                                .unwrap_or_default();
                                             let pending_delete = self.pending_delete_id.as_deref()
                                                 == Some(task.id.as_str());
                                             Self::render_task_row(
@@ -1892,14 +1904,8 @@ impl Render for TasksPane {
                             .map(|(task, indent)| {
                                 let selected = selected_id.as_deref() == Some(task.id.as_str());
                                 let timing = active_timer_id.as_deref() == Some(task.id.as_str());
-                                let tag_label = self.state.with(|s| {
-                                    s.repo
-                                        .tags_for_task(&task.id)
-                                        .into_iter()
-                                        .map(|t| format!("#{}", t.title))
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                });
+                                let tag_label =
+                                    tag_index.get(&task.id).cloned().unwrap_or_default();
                                 let pending_delete =
                                     self.pending_delete_id.as_deref() == Some(task.id.as_str());
                                 Self::render_task_row(
@@ -1960,14 +1966,8 @@ impl Render for TasksPane {
                             .map(|task| {
                                 let selected = selected_id.as_deref() == Some(task.id.as_str());
                                 let timing = active_timer_id.as_deref() == Some(task.id.as_str());
-                                let tag_label = self.state.with(|s| {
-                                    s.repo
-                                        .tags_for_task(&task.id)
-                                        .into_iter()
-                                        .map(|t| format!("#{}", t.title))
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                });
+                                let tag_label =
+                                    tag_index.get(&task.id).cloned().unwrap_or_default();
                                 let pending_delete =
                                     self.pending_delete_id.as_deref() == Some(task.id.as_str());
                                 Self::render_task_row(

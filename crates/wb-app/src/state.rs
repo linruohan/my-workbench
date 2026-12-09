@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use wb_domain::{AppPrefs, ThemeModePref, format_local_day, now_ms, settle_timer_segment};
 use wb_store::{
-    MemoryWorkbenchRepository, SaveStatus, WorkbenchSnapshot, load_prefs, load_store, save_prefs,
-    save_snapshot, save_store,
+    MemoryWorkbenchRepository, SaveStatus, WorkbenchSnapshot, load_prefs, load_store_detailed,
+    save_prefs, save_snapshot, save_store,
 };
 
 /// One queued save. Only the newest snapshot matters, so a burst of edits
@@ -48,6 +48,9 @@ fn ensure_save_writer() {
                         slot.take()
                     };
                     if let Some((snap, generation, state)) = job {
+                        // 输入爆发时把几次改动合成一次写盘：等一小段再确认
+                        // 没有更新的快照（槽里只留最新的那份）。
+                        std::thread::sleep(std::time::Duration::from_millis(200));
                         write_snapshot(state, snap, generation);
                     }
                 }
@@ -152,10 +155,23 @@ pub struct AppStateInner {
 
 impl AppState {
     pub fn load() -> Self {
-        let mut repo = load_store().unwrap_or_else(|e| {
-            log::warn!("加载快照失败，使用空库: {e}");
-            MemoryWorkbenchRepository::new()
-        });
+        // 损坏的快照不再静默变成空库：load_store_detailed 会把坏文件另存到
+        // workbench.corrupt-*.json，并尽量从滚动备份恢复。
+        let (mut repo, load_notice, read_failed) = load_store_detailed();
+        if let Some(notice) = &load_notice {
+            log::warn!("{notice}");
+            // 提示写进通知中心：用户下次打开通知就能看到数据发生了什么。
+            // 读不出来时以只读方式提示：别让这条提示把空库写回磁盘。
+            repo.push_notification(
+                wb_domain::NotificationKind::System,
+                "数据恢复提示",
+                notice,
+                None,
+            );
+            if read_failed {
+                repo.clear_dirty();
+            }
+        }
         let mut prefs = load_prefs().unwrap_or_default();
         let now = now_ms();
         let nav = prefs
@@ -248,11 +264,13 @@ impl AppState {
     }
 
     pub fn with<R>(&self, f: impl FnOnce(&AppStateInner) -> R) -> R {
-        f(&self.inner.lock().unwrap())
+        // 中毒也继续用：数据还在，只是之前某个回调 panic 过。直接 unwrap 会
+        // 让此后每一次读写都 panic，整个应用卡死在一个已经坏掉的锁上。
+        f(&self.inner.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn with_mut<R>(&self, f: impl FnOnce(&mut AppStateInner) -> R) -> R {
-        f(&mut self.inner.lock().unwrap())
+        f(&mut self.inner.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// Export under the state lock, then serialize and write on a background thread.

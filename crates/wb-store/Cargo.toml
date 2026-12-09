@@ -9,6 +9,7 @@ description = "In-memory workbench repository with JSON persistence"
 [dependencies]
 wb-domain.workspace = true
 anyhow.workspace = true
+log.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true

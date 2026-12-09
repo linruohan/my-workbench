@@ -3065,10 +3065,12 @@ fn spawn_subagent(repo: &mut MemoryWorkbenchRepository, args: &Value) -> Result<
             .name("wb-subagent".into())
             .spawn(move || {
                 std::thread::sleep(Duration::from_millis(400));
-                let Ok(mut repo) = wb_store::load_store() else {
+                // 整回合可能在私有副本上跑很久（模型调用 + 工具），不持锁；
+                // 跑完只把子会话自己的新消息合并回当前存储。
+                let Ok(mut local) = wb_store::load_store() else {
                     return;
                 };
-                let Some(thread) = repo
+                let Some(thread) = local
                     .list_agent_threads()
                     .into_iter()
                     .find(|t| t.id == child_id_bg)
@@ -3080,35 +3082,62 @@ fn spawn_subagent(repo: &mut MemoryWorkbenchRepository, args: &Value) -> Result<
                 {
                     return;
                 }
-                let has_asst = repo
+                let has_asst = local
                     .messages_for_thread(&child_id_bg)
                     .iter()
                     .any(|m| matches!(m.role, AgentRole::Assistant));
                 if has_asst {
                     return;
                 }
-                match resume_thread_turn_blocking(&mut repo, &thread, proxy_bg.as_deref()) {
-                    Ok(out) => {
-                        let reply = out.assistant.content.clone();
-                        let _ = finish_managed_agent(&child_id_bg, &reply);
-                        repo.push_notification(
-                            NotificationKind::Agent,
-                            &format!("子智能体 {name_bg} 完成"),
-                            &reply.chars().take(200).collect::<String>(),
-                            Some(&parent_bg),
-                        );
-                        let _ = wb_store::save_store(&mut repo);
+                let outcome = resume_thread_turn_blocking(&mut local, &thread, proxy_bg.as_deref())
+                    .map(|out| out.assistant.content.clone())
+                    .map_err(|e| e.to_string());
+
+                let (reply_for_agent, body, ok) = match &outcome {
+                    Ok(reply) => (
+                        reply.clone(),
+                        reply.chars().take(200).collect::<String>(),
+                        true,
+                    ),
+                    Err(e) => (format!("失败：{e}"), e.clone(), false),
+                };
+                let _ = finish_managed_agent(&child_id_bg, &reply_for_agent);
+
+                // 合并而不是覆盖：只 upsert 子会话的线程与消息，保留 UI
+                // 期间对任务/项目/其他会话的改动。
+                let child_messages = local.messages_for_thread(&child_id_bg);
+                let child_thread = local.get_agent_thread(&child_id_bg).cloned();
+                // 回合里挂起的待审批请求也要带回去，否则后台会话会卡在
+                // 「等审批」上，而界面上看不到任何入口。
+                let child_approvals: Vec<_> = local
+                    .list_agent_approvals()
+                    .into_iter()
+                    .filter(|a| a.thread_id == child_id_bg)
+                    .collect();
+                let title = if ok {
+                    format!("子智能体 {name_bg} 完成")
+                } else {
+                    format!("子智能体 {name_bg} 失败")
+                };
+                let merged = wb_store::update_store(|repo| {
+                    if let Some(thread) = child_thread {
+                        repo.upsert_agent_thread(thread);
                     }
-                    Err(e) => {
-                        let _ = finish_managed_agent(&child_id_bg, &format!("失败：{e}"));
-                        repo.push_notification(
-                            NotificationKind::Agent,
-                            &format!("子智能体 {name_bg} 失败"),
-                            &e.to_string(),
-                            Some(&parent_bg),
-                        );
-                        let _ = wb_store::save_store(&mut repo);
+                    for m in child_messages {
+                        repo.upsert_agent_message(m);
                     }
+                    for approval in child_approvals {
+                        repo.upsert_agent_approval(approval);
+                    }
+                    repo.push_notification(
+                        NotificationKind::Agent,
+                        &title,
+                        &body,
+                        Some(&parent_bg),
+                    );
+                });
+                if let Err(e) = merged {
+                    log::error!("子智能体结果写回失败: {e:#}");
                 }
             });
         Ok(format!(

@@ -16,6 +16,15 @@ fn prefs_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
+/// Serializes whole-store read-modify-write from independent threads. The UI
+/// thread's debounced writer and a background sub-agent both touch
+/// `workbench.json`; without this they can interleave and one snapshot drops
+/// the other's edits.
+fn store_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
 pub const MAX_ROLLING_BACKUPS: usize = 7;
 
 #[derive(Debug, Clone)]
@@ -40,28 +49,193 @@ impl Default for SaveStatus {
 }
 
 pub fn load_store() -> Result<MemoryWorkbenchRepository> {
-    let path = store_path()?;
-    let mut repo = MemoryWorkbenchRepository::new();
-    if path.exists() {
-        let text = fs::read_to_string(&path)
-            .with_context(|| format!("读取快照失败: {}", path.display()))?;
-        if !text.trim().is_empty() {
-            let snap: WorkbenchSnapshot =
-                serde_json::from_str(&text).context("解析 workbench.json 失败")?;
-            repo.import_snapshot(snap);
-        }
+    let (repo, notice, _) = load_store_detailed();
+    if let Some(notice) = notice {
+        log::warn!("workbench.json 载入异常: {notice}");
     }
     Ok(repo)
 }
 
+/// Load the snapshot, isolating a corrupt `workbench.json` instead of silently
+/// starting from an empty repository (which the next save would then persist,
+/// destroying the user's data).
+///
+/// Order: parse the file → on failure move it aside as
+/// `workbench.corrupt-<stamp>.json` → restore the newest parseable
+/// `workbench.bak.*.json` and write it back → otherwise start empty with the
+/// corrupt file still preserved on disk.
+///
+/// Returns the repository, a human-readable notice when anything out of the
+/// ordinary happened, and whether the file could not even be *read* (in which
+/// case the caller must not write the empty repository back).
+pub fn load_store_detailed() -> (MemoryWorkbenchRepository, Option<String>, bool) {
+    match store_path() {
+        Ok(path) => load_store_at(&path),
+        Err(e) => (
+            MemoryWorkbenchRepository::new(),
+            Some(format!("无法定位数据目录：{e}")),
+            true,
+        ),
+    }
+}
+
+fn load_store_at(path: &Path) -> (MemoryWorkbenchRepository, Option<String>, bool) {
+    let mut repo = MemoryWorkbenchRepository::new();
+    if !path.exists() {
+        return (repo, None, false);
+    }
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => {
+            return (
+                repo,
+                Some(format!(
+                    "读取 workbench.json 失败：{e}。本次以空库启动，磁盘上的文件未被改动。"
+                )),
+                true,
+            );
+        }
+    };
+    if text.trim().is_empty() {
+        return (repo, None, false);
+    }
+    match serde_json::from_str::<WorkbenchSnapshot>(&text) {
+        Ok(snap) => {
+            repo.import_snapshot(snap);
+            (repo, None, false)
+        }
+        Err(err) => {
+            let dir = path.parent().unwrap_or_else(|| Path::new("."));
+            let quarantined = quarantine_corrupt(path, dir);
+            let isolated = match &quarantined {
+                Ok(dest) => format!("已另存为 {}", dest.display()),
+                Err(e) => format!("另存损坏文件失败（{e}），原文件保持不动"),
+            };
+            let restored = restore_from_backups(&mut repo, dir);
+            let notice = match restored {
+                Some(bak) => {
+                    // 把恢复出的快照写回主文件，避免下次启动再走一遍恢复。
+                    let rewritten = serde_json::to_string(&repo.export_snapshot())
+                        .ok()
+                        .is_some_and(|json| write_text_atomic(path, &json).is_ok());
+                    format!(
+                        "workbench.json 解析失败（{err}），{isolated}；已从备份 {} 恢复{}。",
+                        bak.display(),
+                        if rewritten {
+                            ""
+                        } else {
+                            "到内存（写回失败，请手动检查磁盘）"
+                        }
+                    )
+                }
+                None => format!(
+                    "workbench.json 解析失败（{err}），{isolated}；没有可用的滚动备份，本次以空库启动。"
+                ),
+            };
+            (repo, Some(notice), false)
+        }
+    }
+}
+
+fn quarantine_corrupt(path: &Path, dir: &Path) -> Result<PathBuf> {
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let mut dest = dir.join(format!("workbench.corrupt-{stamp}.json"));
+    let mut n = 1usize;
+    while dest.exists() {
+        dest = dir.join(format!("workbench.corrupt-{stamp}-{n}.json"));
+        n += 1;
+    }
+    fs::rename(path, &dest).with_context(|| format!("隔离损坏快照失败: {}", path.display()))?;
+    prune_corrupt(dir);
+    Ok(dest)
+}
+
+/// Keep the most recent few quarantined files; older ones only cost disk.
+fn prune_corrupt(dir: &Path) {
+    const KEEP: usize = 5;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("workbench.corrupt-") && n.ends_with(".json"))
+                .unwrap_or(false)
+        })
+        .collect();
+    files.sort();
+    while files.len() > KEEP {
+        let _ = fs::remove_file(files.remove(0));
+    }
+}
+
+/// Newest-first walk over `workbench.bak.*.json`, returning the first snapshot
+/// that parses.
+fn restore_from_backups(repo: &mut MemoryWorkbenchRepository, dir: &Path) -> Option<PathBuf> {
+    for path in list_backups(dir).into_iter().rev() {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        if let Ok(snap) = serde_json::from_str::<WorkbenchSnapshot>(&text) {
+            repo.import_snapshot(snap);
+            return Some(path);
+        }
+    }
+    None
+}
+
 pub fn save_store(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
-    let status = save_snapshot(&repo.export_snapshot())?;
+    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    save_store_unlocked(repo)
+}
+
+fn save_store_unlocked(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
+    let status = save_snapshot_unlocked(&repo.export_snapshot())?;
     repo.clear_dirty();
     Ok(status)
 }
 
+/// Read-modify-write the on-disk store under a process-wide lock.
+///
+/// Background workers (sub-agents, MCP tools) must use this instead of
+/// `load_store()` + `save_store()`: writing back a whole snapshot taken minutes
+/// earlier silently discards everything the UI changed in the meantime.
+///
+/// Keep `f` short — it runs while the store lock is held. Long work belongs on a
+/// private copy, merging only its own rows back here afterwards.
+pub fn update_store<F, T>(f: F) -> Result<T>
+where
+    F: FnOnce(&mut MemoryWorkbenchRepository) -> T,
+{
+    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let (mut repo, notice, read_failed) = load_store_detailed();
+    if let Some(notice) = notice {
+        log::warn!("更新快照前载入异常: {notice}");
+    }
+    if read_failed {
+        // 读不到就不再写：用空库盖掉一份暂时读不了的文件是纯损失。
+        anyhow::bail!("workbench.json 当前不可读，已跳过写入");
+    }
+    let out = f(&mut repo);
+    if repo.is_dirty() {
+        save_store_unlocked(&mut repo)?;
+    }
+    Ok(out)
+}
+
 /// Serialize and write a snapshot without touching the in-memory dirty flag.
 pub fn save_snapshot(snap: &WorkbenchSnapshot) -> Result<SaveStatus> {
+    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    save_snapshot_unlocked(snap)
+}
+
+fn save_snapshot_unlocked(snap: &WorkbenchSnapshot) -> Result<SaveStatus> {
     let path = store_path()?;
     maybe_rolling_backup(&path)?;
     let json = serde_json::to_string(snap).context("序列化快照失败")?;
@@ -357,8 +531,11 @@ fn maybe_rolling_backup(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prune_backups(dir: &Path) -> Result<()> {
-    let mut backups: Vec<PathBuf> = fs::read_dir(dir)?
+fn list_backups(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut backups: Vec<PathBuf> = entries
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| {
@@ -369,6 +546,11 @@ fn prune_backups(dir: &Path) -> Result<()> {
         })
         .collect();
     backups.sort();
+    backups
+}
+
+fn prune_backups(dir: &Path) -> Result<()> {
+    let mut backups = list_backups(dir);
     while backups.len() > MAX_ROLLING_BACKUPS {
         if let Some(old) = backups.first().cloned() {
             let _ = fs::remove_file(&old);
@@ -464,5 +646,85 @@ mod tests {
         fs::create_dir_all(&stamp_dest).unwrap();
         fs::copy(src.join(STORE_FILE), stamp_dest.join(STORE_FILE)).unwrap();
         assert!(stamp_dest.join(STORE_FILE).is_file());
+    }
+
+    #[test]
+    fn corrupt_store_is_quarantined_not_erased() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        fs::write(&path, "{ this is not json").unwrap();
+
+        let (repo, notice, _) = load_store_at(&path);
+        let notice = notice.expect("corrupt file must report a notice");
+        assert!(notice.contains("workbench.corrupt-"), "{notice}");
+        assert!(repo.list_tasks().is_empty());
+        // 原文件被移走（内容保留），原位置不再留着坏文件让下次启动继续失败。
+        assert!(!path.exists());
+        let kept: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("workbench.corrupt-")
+            })
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(
+            fs::read_to_string(kept[0].path()).unwrap(),
+            "{ this is not json"
+        );
+    }
+
+    #[test]
+    fn corrupt_store_recovers_from_latest_parseable_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        // 较新的备份也是坏的：恢复要跳过它，继续往旧里找。
+        fs::write(dir.path().join("workbench.bak.2026-12-08.json"), "{broken").unwrap();
+        fs::write(
+            dir.path().join("workbench.bak.2026-12-07.json"),
+            serde_json::to_string(&WorkbenchSnapshot::default()).unwrap(),
+        )
+        .unwrap();
+        fs::write(&path, "{ also broken").unwrap();
+
+        let (_repo, notice, _) = load_store_at(&path);
+        let notice = notice.expect("must report recovery");
+        assert!(notice.contains("workbench.bak.2026-12-07.json"), "{notice}");
+        // 恢复后主文件被重写成合法快照，下次启动不再报错。
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(serde_json::from_str::<WorkbenchSnapshot>(&text).is_ok());
+    }
+
+    #[test]
+    fn valid_store_loads_without_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        fs::write(
+            &path,
+            serde_json::to_string(&WorkbenchSnapshot::default()).unwrap(),
+        )
+        .unwrap();
+        let (_repo, notice, _) = load_store_at(&path);
+        assert!(notice.is_none());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn prune_backups_keeps_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        for day in 1..=10 {
+            fs::write(
+                dir.path()
+                    .join(format!("workbench.bak.2026-12-{day:02}.json")),
+                "{}",
+            )
+            .unwrap();
+        }
+        prune_backups(dir.path()).unwrap();
+        let left = list_backups(dir.path());
+        assert_eq!(left.len(), MAX_ROLLING_BACKUPS);
+        assert!(left.iter().all(|p| !p.to_string_lossy().contains("12-01")));
     }
 }
