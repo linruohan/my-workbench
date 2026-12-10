@@ -421,6 +421,8 @@ pub struct WorkbenchApp {
     rename: Option<Entity<crate::rename_dialog::RenameDialog>>,
     /// 已排队一次 prefs 落盘（拖拽侧栏时每像素写一次盘纯属浪费）。
     prefs_save_pending: bool,
+    /// 通知面板的类型筛选（None = 全部）。
+    notification_filter: Option<wb_domain::NotificationKind>,
     /// Kept alive so the OS tray icon is not dropped.
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -608,6 +610,7 @@ impl WorkbenchApp {
             pending_workspace_root: None,
             rename: None,
             prefs_save_pending: false,
+            notification_filter: None,
             _tray: tray_icon,
         };
         // 有工作区时把默认会话打开在前台；启动阶段不切页，保留用户上次所在页面。
@@ -780,8 +783,10 @@ impl WorkbenchApp {
             }
         }
         self.state.remember_session();
+        // 通知面板只需要「最近 + 未处理」的，旧条目定期清掉，否则快照只会越来越胖。
+        let pruned = self.state.with_mut(|s| s.repo.prune_notifications(now));
         self.state.persist_if_dirty();
-        if timing || has_due {
+        if timing || has_due || pruned > 0 {
             cx.notify();
         }
     }
@@ -1372,6 +1377,18 @@ fn notification_kind_label(kind: wb_domain::NotificationKind) -> &'static str {
         K::TaskRemind => "任务提醒",
         K::DeadlineRemind => "截止提醒",
         K::EventRemind => "日程提醒",
+        K::Agent => "Agent",
+        K::System => "系统",
+    }
+}
+
+/// 通知面板筛选条上用的短标签（窄面板里放得下）。
+fn notification_kind_short(kind: wb_domain::NotificationKind) -> &'static str {
+    use wb_domain::NotificationKind as K;
+    match kind {
+        K::TaskRemind => "任务",
+        K::DeadlineRemind => "截止",
+        K::EventRemind => "日程",
         K::Agent => "Agent",
         K::System => "系统",
     }
@@ -2009,7 +2026,9 @@ impl Render for WorkbenchApp {
             })
             .when(notifications_open, |root| {
                 let entity = entity.clone();
-                let visible: Vec<_> = notes
+                // 先按状态收一遍（只有未处理的算待办），再按类型筛。筛选条只列出
+                // 当前真有通知的几种类型，窄面板里不会挤成两行。
+                let open_notes: Vec<_> = notes
                     .into_iter()
                     .filter(|n| {
                         matches!(
@@ -2017,8 +2036,66 @@ impl Render for WorkbenchApp {
                             NotificationStatus::Pending | NotificationStatus::Delivered
                         )
                     })
-                    .take(20)
                     .collect();
+                let filter = self.notification_filter;
+                let visible: Vec<_> = open_notes
+                    .iter()
+                    .filter(|n| filter.is_none_or(|kind| n.kind == kind))
+                    .take(20)
+                    .cloned()
+                    .collect();
+                let mut kinds_present: Vec<wb_domain::NotificationKind> = Vec::new();
+                for note in &open_notes {
+                    if !kinds_present.contains(&note.kind) {
+                        kinds_present.push(note.kind);
+                    }
+                }
+                let filter_row = h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .mb_2()
+                    .when(!open_notes.is_empty(), |row| {
+                        let entity = entity.clone();
+                        row.child(
+                            Button::new("notif-filter-all")
+                                .xsmall()
+                                .label("全部")
+                                .selected(filter.is_none())
+                                .on_click(move |_, _, app| {
+                                    if let Some(e) = entity.upgrade() {
+                                        e.update(app, |this, cx| {
+                                            this.notification_filter = None;
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
+                        )
+                    })
+                    .children(kinds_present.into_iter().map(|kind| {
+                        let entity = entity.clone();
+                        Button::new(SharedString::from(format!(
+                            "notif-filter-{}",
+                            notification_kind_short(kind)
+                        )))
+                        .xsmall()
+                        .label(notification_kind_short(kind))
+                        .selected(filter == Some(kind))
+                        .on_click(move |_, _, app| {
+                            if let Some(e) = entity.upgrade() {
+                                e.update(app, |this, cx| {
+                                    // 再点一下已选类型就取消筛选，回到全部。
+                                    this.notification_filter =
+                                        if this.notification_filter == Some(kind) {
+                                            None
+                                        } else {
+                                            Some(kind)
+                                        };
+                                    cx.notify();
+                                });
+                            }
+                        })
+                    }));
                 root.child(
                     div()
                         .absolute()
@@ -2065,11 +2142,16 @@ impl Render for WorkbenchApp {
                                     )
                                 }),
                         )
+                        .child(filter_row)
                         .child(if visible.is_empty() {
                             div()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("暂无通知")
+                                .child(if filter.is_some() {
+                                    "没有这一类通知"
+                                } else {
+                                    "暂无通知"
+                                })
                                 .into_any_element()
                         } else {
                             v_flex()

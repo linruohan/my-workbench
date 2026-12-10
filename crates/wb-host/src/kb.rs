@@ -1,8 +1,11 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 use walkdir::WalkDir;
 use wb_domain::{is_kb_extension, is_text_extension};
 
@@ -45,11 +48,14 @@ pub fn write_text(path: &Path, contents: &str) -> Result<()> {
     let tmp = parent.join(format!(".{name}.wb-tmp"));
     fs::write(&tmp, contents).with_context(|| format!("写入临时文件失败: {}", tmp.display()))?;
     if fs::rename(&tmp, path).is_ok() {
+        // 搜索缓存里还是旧内容：立刻作废，免得刚保存的笔记搜不到。
+        invalidate_cached_body(path);
         return Ok(());
     }
     // Windows 上目标被外部程序独占时 rename 会失败，回退到直接覆盖。
     let result = fs::write(path, contents).with_context(|| format!("写入失败: {}", path.display()));
     let _ = fs::remove_file(&tmp);
+    invalidate_cached_body(path);
     result
 }
 
@@ -371,7 +377,7 @@ pub fn search_kb_content_cancellable(
     query: &str,
     max_files: usize,
     max_hits: usize,
-    should_stop: impl Fn() -> bool,
+    should_stop: impl Fn() -> bool + Sync,
 ) -> Result<Vec<KbSearchHit>> {
     let entries = list_files_recursive(root, max_files)?;
     let pairs: Vec<(String, String)> = entries
@@ -386,82 +392,227 @@ pub fn search_kb_content_cancellable(
     ))
 }
 
+/// One cached file body, validated against the `(len, mtime)` it was read at.
+struct CachedBody {
+    len: u64,
+    mtime: Option<SystemTime>,
+    text: Arc<str>,
+    /// Monotonic stamp of the last hit/insert, used for eviction.
+    used: u64,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct TextCache {
+    map: HashMap<PathBuf, CachedBody>,
+    bytes: usize,
+    tick: u64,
+}
+
+/// 16MB / 2048 files is far more than a personal vault of notes needs, and
+/// bounds what the search cache can cost in RAM on a huge directory.
+const TEXT_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
+const TEXT_CACHE_MAX_FILES: usize = 2048;
+
+fn text_cache() -> &'static Mutex<TextCache> {
+    static CACHE: OnceLock<Mutex<TextCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(TextCache::default()))
+}
+
+fn cached_body(path: &Path, len: u64, mtime: Option<SystemTime>) -> Option<Arc<str>> {
+    let mut guard = text_cache().lock().unwrap_or_else(|e| e.into_inner());
+    guard.tick = guard.tick.wrapping_add(1);
+    let tick = guard.tick;
+    if guard
+        .map
+        .get(path)
+        .is_some_and(|body| body.len == len && body.mtime == mtime)
+    {
+        if let Some(body) = guard.map.get_mut(path) {
+            body.used = tick;
+            return Some(body.text.clone());
+        }
+    }
+    // 内容变了（或时间戳精度骗过了我们）：旧副本立刻扔掉，别跟着新内容一起攒内存。
+    if let Some(stale) = guard.map.remove(path) {
+        guard.bytes = guard.bytes.saturating_sub(stale.bytes);
+    }
+    None
+}
+
+fn store_body(path: &Path, len: u64, mtime: Option<SystemTime>, text: Arc<str>) {
+    let mut guard = text_cache().lock().unwrap_or_else(|e| e.into_inner());
+    guard.tick = guard.tick.wrapping_add(1);
+    let tick = guard.tick;
+    if let Some(stale) = guard.map.remove(path) {
+        guard.bytes = guard.bytes.saturating_sub(stale.bytes);
+    }
+    guard.bytes += text.len();
+    guard.map.insert(
+        path.to_path_buf(),
+        CachedBody {
+            len,
+            mtime,
+            bytes: text.len(),
+            text,
+            used: tick,
+        },
+    );
+    while guard.map.len() > TEXT_CACHE_MAX_FILES || guard.bytes > TEXT_CACHE_MAX_BYTES {
+        let Some(oldest) = guard
+            .map
+            .iter()
+            .min_by_key(|(_, body)| body.used)
+            .map(|(key, _)| key.clone())
+        else {
+            break;
+        };
+        if let Some(dropped) = guard.map.remove(&oldest) {
+            guard.bytes = guard.bytes.saturating_sub(dropped.bytes);
+        }
+    }
+}
+
+/// Forget one file's cached body. `write_text` calls this after saving, so the
+/// next search sees the new content instead of waiting for the mtime to change.
+pub fn invalidate_cached_body(path: &Path) {
+    let mut guard = text_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(dropped) = guard.map.remove(path) {
+        guard.bytes = guard.bytes.saturating_sub(dropped.bytes);
+    }
+}
+
+/// Read a file through the cache: a keystroke-per-query search then costs one
+/// disk read per file instead of one per keystroke.
+fn cached_text(path: &Path, meta: &fs::Metadata) -> Option<Arc<str>> {
+    let len = meta.len();
+    let mtime = meta.modified().ok();
+    if let Some(hit) = cached_body(path, len, mtime) {
+        return Some(hit);
+    }
+    let text = read_text(path).ok()?;
+    let body: Arc<str> = Arc::from(text.as_str());
+    store_body(path, len, mtime, body.clone());
+    Some(body)
+}
+
+/// One file's hit, or `None`. Body hits win over name-only hits, matching the
+/// sequential scan this replaced.
+fn match_entry(entry_path: &str, entry_relative: &str, q_lower: &str) -> Option<KbSearchHit> {
+    let path = Path::new(entry_path);
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if !is_text_extension(ext) {
+        return None;
+    }
+    let rel_l = entry_relative.to_lowercase();
+    let name_hit = rel_l.contains(q_lower);
+    let name_only = || KbSearchHit {
+        path: entry_path.to_string(),
+        relative: entry_relative.to_string(),
+        line: 0,
+        snippet: entry_relative.to_string(),
+    };
+    let Ok(meta) = path.metadata() else {
+        return name_hit.then(name_only);
+    };
+    if meta.len() > MAX_SEARCH_BYTES {
+        return name_hit.then(name_only);
+    }
+    let Some(text) = cached_text(path, &meta) else {
+        return name_hit.then(name_only);
+    };
+    for (idx, line) in text.lines().enumerate() {
+        if contains_ignore_case(line, q_lower) {
+            return Some(KbSearchHit {
+                path: entry_path.to_string(),
+                relative: entry_relative.to_string(),
+                line: idx + 1,
+                snippet: trim_snippet(line, 80),
+            });
+        }
+    }
+    name_hit.then(name_only)
+}
+
+/// Small vaults gain nothing from threads (spawn cost ≈ read cost), and the
+/// worker count is capped so a search never competes with the UI's own pools.
+fn search_workers(len: usize) -> usize {
+    if len < 64 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 3)
+        .min(len)
+}
+
 /// Same scan as [`search_kb_content_cancellable`], but over a file list the
 /// caller already has — the knowledge panel keeps one for wikilinks, so typing
 /// in its search box no longer walks the whole vault once per keystroke.
 /// Entries are `(absolute path, path relative to the vault root)`.
+///
+/// Files are matched in parallel once the list is large enough, and every body
+/// goes through the process-wide cache, so successive queries only touch disk
+/// for files that actually changed.
 pub fn search_kb_entries_cancellable(
     entries: &[(String, String)],
     query: &str,
     max_hits: usize,
-    should_stop: impl Fn() -> bool,
+    should_stop: impl Fn() -> bool + Sync,
 ) -> Vec<KbSearchHit> {
     let q = query.trim();
     if q.is_empty() || max_hits == 0 {
         return Vec::new();
     }
     let q_lower = q.to_lowercase();
-    let mut hits = Vec::with_capacity(max_hits.min(32));
-    for (entry_path, entry_relative) in entries {
-        if hits.len() >= max_hits || should_stop() {
-            break;
-        }
-        let path = Path::new(entry_path);
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if !is_text_extension(ext) {
-            continue;
-        }
-        let rel_l = entry_relative.to_lowercase();
-        let name_hit = rel_l.contains(&q_lower);
-        if path
-            .metadata()
-            .is_ok_and(|meta| meta.len() > MAX_SEARCH_BYTES)
-        {
-            if name_hit {
-                hits.push(KbSearchHit {
-                    path: entry_path.clone(),
-                    relative: entry_relative.clone(),
-                    line: 0,
-                    snippet: entry_relative.clone(),
-                });
-            }
-            continue;
-        }
-        let Ok(text) = read_text(path) else {
-            if name_hit {
-                hits.push(KbSearchHit {
-                    path: entry_path.clone(),
-                    relative: entry_relative.clone(),
-                    line: 0,
-                    snippet: entry_relative.clone(),
-                });
-            }
-            continue;
-        };
-        let mut body_hit = None;
-        for (idx, line) in text.lines().enumerate() {
-            if contains_ignore_case(line, &q_lower) {
-                body_hit = Some(KbSearchHit {
-                    path: entry_path.clone(),
-                    relative: entry_relative.clone(),
-                    line: idx + 1,
-                    snippet: trim_snippet(line, 80),
-                });
+    let workers = search_workers(entries.len());
+    if workers <= 1 {
+        let mut hits = Vec::with_capacity(max_hits.min(32));
+        for (entry_path, entry_relative) in entries {
+            if hits.len() >= max_hits || should_stop() {
                 break;
             }
+            if let Some(hit) = match_entry(entry_path, entry_relative, &q_lower) {
+                hits.push(hit);
+            }
         }
-        if let Some(hit) = body_hit {
-            hits.push(hit);
-        } else if name_hit {
-            hits.push(KbSearchHit {
-                path: entry_path.clone(),
-                relative: entry_relative.clone(),
-                line: 0,
-                snippet: entry_relative.clone(),
-            });
-        }
+        return hits;
     }
-    hits
+    let chunk = entries.len().div_ceil(workers);
+    let stop = &should_stop;
+    let needle = &q_lower;
+    let mut found: Vec<(usize, KbSearchHit)> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for (index, slice) in entries.chunks(chunk).enumerate() {
+            let base = index * chunk;
+            handles.push(scope.spawn(move || {
+                let mut local: Vec<(usize, KbSearchHit)> = Vec::new();
+                for (offset, (entry_path, entry_relative)) in slice.iter().enumerate() {
+                    if stop() || local.len() >= max_hits {
+                        break;
+                    }
+                    if let Some(hit) = match_entry(entry_path, entry_relative, needle) {
+                        local.push((base + offset, hit));
+                    }
+                }
+                local
+            }));
+        }
+        for handle in handles {
+            if let Ok(local) = handle.join() {
+                found.extend(local);
+            }
+        }
+    });
+    // 恢复成文件列表顺序：命中上限截断之后，结果才和顺序扫描一致。
+    found.sort_by_key(|(index, _)| *index);
+    found
+        .into_iter()
+        .take(max_hits)
+        .map(|(_, hit)| hit)
+        .collect()
 }
 
 #[cfg(test)]
@@ -488,6 +639,59 @@ mod search_tests {
                 .any(|h| h.relative == "unique-token.md" && h.line == 0)
         );
         assert!(named.iter().any(|h| h.relative == "a.md" && h.line == 2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cached_bodies_follow_saves_and_external_edits() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-cache-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let note = dir.join("note.md");
+        write_text(&note, "第一版 alpha\n").unwrap();
+        assert_eq!(search_kb_content(&dir, "alpha", 50, 10).unwrap().len(), 1);
+
+        // 走 write_text 的保存要立刻让缓存失效，否则刚写的内容搜不到。
+        write_text(&note, "第二版 beta\n").unwrap();
+        assert!(search_kb_content(&dir, "alpha", 50, 10).unwrap().is_empty());
+        assert_eq!(search_kb_content(&dir, "beta", 50, 10).unwrap().len(), 1);
+
+        // 外部编辑器改文件（没经过 write_text）：尺寸变了就要重读。
+        fs::write(&note, "第三版 gamma，变长了\n").unwrap();
+        assert_eq!(search_kb_content(&dir, "gamma", 50, 10).unwrap().len(), 1);
+        assert_eq!(search_kb_content(&dir, "gamma", 50, 10).unwrap()[0].line, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parallel_scan_keeps_file_order_and_hit_cap() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-par-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut entries: Vec<(String, String)> = Vec::new();
+        for i in 0..150 {
+            let name = format!("n{i:03}.md");
+            let body = if i % 3 == 0 {
+                format!("line one\nneedle {i}\n")
+            } else {
+                format!("nothing here {i}\n")
+            };
+            fs::write(dir.join(&name), body).unwrap();
+            entries.push((dir.join(&name).to_string_lossy().to_string(), name));
+        }
+        let hits = search_kb_entries_cancellable(&entries, "needle", 100, || false);
+        assert_eq!(hits.len(), 50);
+        // 结果按文件列表顺序返回，和顺序扫描一致。
+        let expected: Vec<String> = (0..150)
+            .filter(|i| i % 3 == 0)
+            .map(|i| format!("n{i:03}.md"))
+            .collect();
+        let got: Vec<String> = hits.iter().map(|hit| hit.relative.clone()).collect();
+        assert_eq!(got, expected);
+        // 命数上限依然生效。
+        let capped = search_kb_entries_cancellable(&entries, "needle", 7, || false);
+        assert_eq!(capped.len(), 7);
+        assert_eq!(capped[0].line, 2);
         let _ = fs::remove_dir_all(&dir);
     }
 

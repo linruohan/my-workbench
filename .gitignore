@@ -20,3 +20,5 @@ node_modules/
 .hadron/
 .wb/
 dist/
+.loomy-skill-learned-*/
+build_env.cmd

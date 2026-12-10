@@ -17,7 +17,7 @@ cargo fmt
 cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 ```
 
-> `wb-hadron` 的门禁单独放宽：它的 clippy 全关（见 `crates/wb-hadron/Cargo.toml`），且 `--lib` 有依赖上游运行环境的测试，不随 workspace 一起跑。
+> `wb-hadron` 的门禁单独放宽：`all` 仍是 `allow`（保持上游风格），只打开 `correctness` / `suspicious` / `perf` 三组为 warn（见 `crates/wb-hadron/Cargo.toml`）；`--lib` 有依赖上游运行环境的测试，不随 workspace 一起跑。跨度改动时建议先单独 `cargo clippy -p wb-hadron --all-targets`，一次只看一组告警。
 >
 > **Git Bash 注意**：直接在 Git Bash 里 `cargo test/clippy` 会命中 `/usr/bin/link`（coreutils）而不是 MSVC 链接器，报 `link: missing operand`。请用 “x64 Native Tools Command Prompt” 打开，或先 `call vcvars64.bat` 再跑；只跑 `cargo fmt --check` 不受影响。
 
@@ -30,6 +30,16 @@ cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 | `wb-host` | `wb-domain`、`wb-store`、系统 API | gpui UI 组件 |
 | `wb-agent` | domain / store / host | gpui |
 | `wb-app` | 以上全部 + `gpui-kit` | — |
+
+## `wb-hadron` 的改动边界
+
+`wb-hadron` 是从上游 Hadron 的 GPUI 界面移植来的（8.9 万行，单文件最大 `app/actions.rs` 近 6000 行），属于有意的移植债，不追求「改干净」，只求改得可回溯：
+
+- 上游镜像文件（`app/render/**`、`app/settings/**`、`theme/**` 等界面壳）：保持上游写法，只为编译、皮肤、门禁做最小改动；改之前先确认是不是上游本来就这样。
+- 本地补丁：贴着工作台需求的新增能力（窗口可见性驱动退避、内嵌 Chamber、`render_sidebar_surface` 这类宿主接口）。改动点请就地写一行注释说明「为什么不是上游的写法」，并在 `docs/design.md` 第 6 节登记归属。
+- 同步上游时按文件 `git diff` 迁移本地补丁，不要整目录覆盖。
+- `gpui-kit` 必须钉死同一 rev（tree-sitter 0.26 / 0.27 冲突）；升级 `hadron-*` 依赖时要连带重验 `wb-hadron` 与 `gpui-kit` 三方版本。
+- CI 侧（`.github/workflows/release.yml`）把构建超时放宽，避免 `wb-hadron` 编译拖垮整体门禁。
 
 ## 数据
 

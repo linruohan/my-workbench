@@ -319,6 +319,14 @@ impl KnowledgePane {
             + 1;
         let gen_watch = self.search_gen.clone();
         cx.spawn(async move |this, cx| {
+            // 打字时不要一字一扫：停手 150ms 才真的开始扫，中间被取代的代次
+            // 直接退出，连一次走盘都不做。
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(150))
+                .await;
+            if gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation {
+                return;
+            }
             let found = cx
                 .background_executor()
                 .spawn(async move {

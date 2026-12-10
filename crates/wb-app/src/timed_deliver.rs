@@ -2,7 +2,7 @@
 
 use crate::state::AppState;
 use gpui_kit::*;
-use wb_agent::{begin_user_turn, create_thread, finish_user_turn, resolve_turn_reply};
+use wb_agent::{ModelReply, begin_user_turn, create_thread, finish_user_turn, resolve_turn_reply};
 use wb_domain::{
     NotificationKind, TimedRunOutcome, TimedRunRecord, TimedTask, build_timed_task_prompt,
     create_id, mark_timed_task_ran, now_ms,
@@ -46,13 +46,25 @@ pub fn fire_timed_task<T: 'static>(
     }
 
     let proxy = state.with(|s| s.prefs.http_proxy.clone());
-    let thread = state.with_mut(|s| {
-        let ws = s
-            .repo
+    // 没有工作区就没有会话可建：宁可留一条能看懂的通知，也不要在这条路径上
+    // panic（持锁 panic 会毒化 AppState，之后整个界面点不动）。
+    let Some(workspace_id) = state.with(|s| {
+        s.repo
             .list_agent_workspaces()
             .into_iter()
             .next()
-            .expect("default workspace");
+            .map(|ws| ws.id)
+    }) else {
+        state.push_notification(
+            NotificationKind::System,
+            &format!("定时任务：{}", task.title),
+            "还没有工作区，这次定时投递没有交给 Agent；先新建一个工作区即可。",
+            Some(&task.id),
+        );
+        state.persist_if_dirty();
+        return;
+    };
+    let thread = state.with_mut(|s| {
         let title = format!("定时：{}", task.title);
         // Reuse an open thread with the same title if present; else create.
         if let Some(existing) = s
@@ -64,7 +76,11 @@ pub fn fire_timed_task<T: 'static>(
             s.active_thread_id = Some(existing.id.clone());
             existing
         } else {
-            let thread = create_thread(&ws.id, &title, s.prefs.agent.default_model_ref.as_deref());
+            let thread = create_thread(
+                &workspace_id,
+                &title,
+                s.prefs.agent.default_model_ref.as_deref(),
+            );
             let id = thread.id.clone();
             s.repo.upsert_agent_thread(thread.clone());
             s.active_thread_id = Some(id);
@@ -85,8 +101,14 @@ pub fn fire_timed_task<T: 'static>(
             .spawn(async move {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
-                    .build()
-                    .expect("tokio runtime");
+                    .build();
+                // 建不出 runtime 时回一段能看懂的错误，不要拖垮整个进程。
+                let Ok(rt) = rt else {
+                    return ModelReply {
+                        content: "定时任务执行失败：无法初始化异步运行时".into(),
+                        ..ModelReply::default()
+                    };
+                };
                 rt.block_on(resolve_turn_reply(&pending2, proxy2.as_deref()))
             })
             .await;

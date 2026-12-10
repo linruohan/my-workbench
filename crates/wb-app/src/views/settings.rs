@@ -1500,6 +1500,20 @@ fn notify_page(state: AppState, entity: WeakEntity<SettingsPane>) -> SettingPage
                 .description("任务提醒和定时投递会尝试弹出系统 Toast。"),
             ),
         )
+        .group(
+            SettingGroup::new().title("边界").item(
+                SettingItem::new(
+                    "提醒只在应用运行时触发",
+                    SettingField::render(|_, _, _| {
+                        div()
+                            .text_sm()
+                            .child("到点提醒每 15 秒检查一次：窗口收到托盘还在跑，完全退出后到点的那一次不会补发；\
+关机 / 休眠期间也不会提醒，重启后逾期的提醒会一次性出现在通知面板。")
+                    }),
+                )
+                .description("提醒精度与关机行为的产品边界。"),
+            ),
+        )
 }
 
 /// Placeholder device id meaning "follow the system default".

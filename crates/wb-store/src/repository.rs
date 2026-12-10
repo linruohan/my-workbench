@@ -597,6 +597,33 @@ impl MemoryWorkbenchRepository {
         self.touch();
     }
 
+    /// Drop notifications that no longer earn their place: closed ones older
+    /// than a week, and anything delivered more than a month ago.
+    ///
+    /// The count cap alone only bounds how many rows exist; a long-lived
+    /// install still carried every dismissed notice forever, and each panel
+    /// open cloned them. Returns how many rows were dropped so the caller can
+    /// decide whether a redraw is needed.
+    pub fn prune_notifications(&mut self, now: i64) -> usize {
+        const DISMISSED_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+        const ANY_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+        let before = self.notifications.len();
+        self.notifications.retain(|n| {
+            // 旧数据没有 updated_at 时退回 created_at，避免被当成「很久以前」。
+            let stamp = n.updated_at.max(n.created_at);
+            let age = now.saturating_sub(stamp);
+            match n.status {
+                NotificationStatus::Dismissed | NotificationStatus::Acted => age < DISMISSED_TTL_MS,
+                _ => age < ANY_TTL_MS,
+            }
+        });
+        let removed = before - self.notifications.len();
+        if removed > 0 {
+            self.touch();
+        }
+        removed
+    }
+
     pub fn push_notification(
         &mut self,
         kind: NotificationKind,
@@ -1036,6 +1063,51 @@ mod tests {
         let id = all[0].id.clone();
         repo.dismiss_notification(&id);
         assert_eq!(repo.unread_count(), 499);
+    }
+
+    #[test]
+    fn pruned_notifications_drop_only_stale_rows() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        let now = now_ms();
+        let day = 24 * 60 * 60 * 1000i64;
+        let mut push = |title: &str, age_days: i64, dismissed: bool| {
+            let n = repo.push_notification(NotificationKind::System, title, "b", None);
+            let stamp = now - age_days * day;
+            if let Some(row) = repo.notifications.iter_mut().find(|r| r.id == n.id) {
+                row.created_at = stamp;
+                row.updated_at = stamp;
+                if dismissed {
+                    row.status = NotificationStatus::Dismissed;
+                }
+            }
+            n.id
+        };
+        push("old-dismissed", 10, true);
+        let fresh_dismissed = push("fresh-dismissed", 1, true);
+        push("old-open", 20, false);
+        let very_old_open = push("very-old-open", 40, false);
+
+        assert_eq!(repo.prune_notifications(now), 2);
+        let left: Vec<String> = repo
+            .list_notifications()
+            .into_iter()
+            .map(|n| n.title)
+            .collect();
+        assert!(left.iter().any(|title| title == "fresh-dismissed"));
+        assert!(left.iter().any(|title| title == "old-open"));
+        assert!(!left.iter().any(|title| title == "old-dismissed"));
+        assert!(
+            repo.list_notifications()
+                .iter()
+                .all(|n| n.id != very_old_open)
+        );
+        assert!(
+            repo.list_notifications()
+                .iter()
+                .any(|n| n.id == fresh_dismissed)
+        );
+        // 第二次跑没有可扔的了。
+        assert_eq!(repo.prune_notifications(now), 0);
     }
 
     #[test]
