@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use wb_domain::{
-    INBOX_PROJECT_ID, PLANNER_CALENDAR_COLUMNS, ReminderOptionId, SchedulePatch, Task,
+    INBOX_PROJECT_ID, PLANNER_CALENDAR_COLUMNS, ReminderOptionId, SchedulePatch, Task, TaskStats,
     add_local_days, apply_schedule_patch, at_local_time, bucket_tasks_for_calendar,
     bucket_tasks_for_day_schedule, child_counts_by_parent, child_index, clear_plan_fields,
     compute_task_stats, create_task_draft, filter_tasks, format_deadline_chip, format_plan_chip,
@@ -25,7 +25,10 @@ use wb_domain::{
 };
 
 /// 整页共用的「父任务 → (已完成子任务数, 子任务总数)」索引。
-type ChildCounts<'a> = HashMap<&'a str, (usize, usize)>;
+///
+/// Key 是拥有所有权的 `String`：它和 `task_stats` 一起缓存在 `TasksPane` 里，
+/// 每帧只借用，不再重新扫描任务表。
+type ChildCounts = Rc<HashMap<String, (usize, usize)>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProjectDialogKind {
@@ -63,6 +66,14 @@ pub struct TasksPane {
     pending_delete_tag_id: Option<String>,
     task_cache_rev: u64,
     task_cache: Vec<Task>,
+    /// 派生数据跟着 `task_cache_rev`（加上今天的日期）一起失效，
+    /// 渲染时直接借用，不再每帧全量重算。
+    task_derived_rev: u64,
+    task_stats_today: String,
+    task_stats: TaskStats,
+    child_counts: ChildCounts,
+    /// 任务 id → 预拼好的「#工作 #紧急」，同样按 revision 重算。
+    tags_by_task: Rc<HashMap<String, String>>,
     _subs: Vec<Subscription>,
 }
 
@@ -168,6 +179,11 @@ impl TasksPane {
             pending_delete_tag_id: None,
             task_cache_rev: u64::MAX,
             task_cache: Vec::new(),
+            task_derived_rev: u64::MAX,
+            task_stats_today: String::new(),
+            task_stats: TaskStats::default(),
+            child_counts: Rc::new(HashMap::new()),
+            tags_by_task: Rc::new(HashMap::new()),
             _subs: Vec::new(),
         };
         this._subs.push(
@@ -1053,6 +1069,36 @@ impl TasksPane {
             self.task_cache = self.state.with(|s| s.repo.list_tasks());
             self.task_cache_rev = rev;
         }
+        let today = self.state.today();
+        if self.task_derived_rev != rev || self.task_stats_today != today {
+            self.child_counts = Rc::new(
+                child_counts_by_parent(&self.task_cache)
+                    .into_iter()
+                    .map(|(parent, counts)| (parent.to_string(), counts))
+                    .collect::<HashMap<_, _>>(),
+            );
+            self.task_stats = compute_task_stats(&self.task_cache, &today);
+            self.task_stats_today = today;
+            // 标签也一次算完：否则每帧都要为每个可见任务重新拼一遍。
+            let state = self.state.clone();
+            let tasks = &self.task_cache;
+            self.tags_by_task = Rc::new(state.with(|s| {
+                tasks
+                    .iter()
+                    .map(|task| {
+                        let label = s
+                            .repo
+                            .tags_for_task(&task.id)
+                            .into_iter()
+                            .map(|t| format!("#{}", t.title))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        (task.id.clone(), label)
+                    })
+                    .collect()
+            }));
+            self.task_derived_rev = rev;
+        }
     }
 
     fn filtered_tasks(&mut self) -> (String, Vec<(Task, usize)>) {
@@ -1158,7 +1204,7 @@ impl TasksPane {
     #[allow(clippy::too_many_arguments)]
     fn render_task_row(
         task: Task,
-        child_counts: &ChildCounts<'_>,
+        child_counts: &ChildCounts,
         entity: WeakEntity<Self>,
         radius: Pixels,
         muted: Hsla,
@@ -1186,8 +1232,10 @@ impl TasksPane {
             let label = task_repeat_label(&task);
             if label == "不重复" {
                 String::new()
-            } else {
+            } else if task.completion_log.is_empty() {
                 label
+            } else {
+                format!("{label} · 已做 {} 次", task.completion_log.len())
             }
         };
         let has_notes = !task.notes.trim().is_empty();
@@ -1642,7 +1690,8 @@ impl TasksPane {
         }
 
         let visible_count = tasks.iter().filter(|(_, depth)| *depth == 0).count();
-        let overdue = compute_task_stats(&self.task_cache, &self.state.today()).overdue;
+        self.ensure_task_cache();
+        let overdue = self.task_stats.overdue;
         h_flex()
             .flex_1()
             .min_w_0()
@@ -1725,7 +1774,7 @@ impl Render for TasksPane {
         let (_, tasks) = self.filtered_tasks();
         let entity = cx.weak_entity();
         let today = self.state.today();
-        let stats = compute_task_stats(&self.task_cache, &today);
+        let stats = self.task_stats.clone();
         let projects = self.state.with(|s| s.repo.list_projects());
         let radius = style::card_radius(cx);
         let border = style::hairline(cx);
@@ -1784,24 +1833,10 @@ impl Render for TasksPane {
         let body = if nav == AppNav::Tags {
             self.render_tag_list(radius, muted, border, accent, cx)
         } else {
-            // 整页共用的子任务进度：每帧 O(n) 算一次，取代每行 O(n) 的全量扫描。
-            let child_counts = child_counts_by_parent(&self.task_cache);
+            // 整页共用的子任务进度：与任务缓存一起按 revision 算好，每帧只借用。
+            let child_counts = self.child_counts.clone();
             // 每行的标签也一次算完：以前每行都要单独锁一次 AppState 再扫标签表。
-            let tag_index: HashMap<String, String> = self.state.with(|s| {
-                tasks
-                    .iter()
-                    .map(|(task, _)| {
-                        let label = s
-                            .repo
-                            .tags_for_task(&task.id)
-                            .into_iter()
-                            .map(|t| format!("#{}", t.title))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        (task.id.clone(), label)
-                    })
-                    .collect()
-            });
+            let tag_index = self.tags_by_task.clone();
             match self.mode {
                 TasksMode::List => {
                     let is_planner = self.state.with(|s| s.nav == AppNav::Planner);

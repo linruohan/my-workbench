@@ -34,6 +34,11 @@ pub struct CommandPalette {
     catalog_gen: u64,
     body_hits: Vec<PaletteItem>,
     body_for: String,
+    /// 历史会话命中（会话标题 + 片段），同一次搜索里和正文一起刷新。
+    thread_hits: Vec<PaletteItem>,
+    thread_for: String,
+    /// 每次输入递增：去抖后只有最后一版会真正扫库/扫会话。
+    search_gen: u64,
     _subs: Vec<Subscription>,
 }
 
@@ -55,6 +60,9 @@ impl CommandPalette {
             catalog_gen: 0,
             body_hits: Vec::new(),
             body_for: String::new(),
+            thread_hits: Vec::new(),
+            thread_for: String::new(),
+            search_gen: 0,
             _subs: Vec::new(),
         };
         this.refresh_catalog(cx);
@@ -341,9 +349,13 @@ impl CommandPalette {
     fn schedule_body_search(&mut self, cx: &mut Context<Self>) {
         let raw = self.query.read(cx).value().to_string();
         let query = raw.trim().to_string();
+        self.search_gen = self.search_gen.wrapping_add(1);
+        let generation = self.search_gen;
         if query.chars().count() < 2 {
             self.body_for.clear();
             self.body_hits.clear();
+            self.thread_for.clear();
+            self.thread_hits.clear();
             return;
         }
         let root = self.state.with(|s| {
@@ -352,29 +364,62 @@ impl CommandPalette {
                 .clone()
                 .or_else(|| s.prefs.knowledge_roots.first().cloned())
         });
-        let Some(root) = root else {
-            self.body_hits.clear();
-            return;
-        };
         let query_for_search = query.clone();
+        let state = self.state.clone();
         cx.spawn(async move |this, cx| {
-            let hits = cx
+            // 200ms 去抖：连续敲键只让最后一版落到磁盘扫描上。
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let still_current = this
+                .update(cx, |this, _| this.search_gen == generation)
+                .unwrap_or(false);
+            if !still_current {
+                return;
+            }
+            let (hits, threads) = cx
                 .background_executor()
                 .spawn(async move {
-                    wb_host::search_kb_content(
-                        std::path::Path::new(&root),
-                        &query_for_search,
-                        400,
-                        12,
-                    )
-                    .unwrap_or_default()
+                    let hits = match root {
+                        Some(root) => wb_host::search_kb_content(
+                            std::path::Path::new(&root),
+                            &query_for_search,
+                            400,
+                            12,
+                        )
+                        .unwrap_or_default(),
+                        None => Vec::new(),
+                    };
+                    // 会话历史：命中线程取标题 + 片段，上限 6 条。
+                    let threads: Vec<(String, String)> = state.with(|s| {
+                        let mut out: Vec<(String, String)> = s
+                            .repo
+                            .agent_thread_ids_matching(&query_for_search)
+                            .into_iter()
+                            .filter_map(|id| {
+                                let title = s.repo.get_agent_thread(&id)?.title.clone();
+                                let excerpt = s
+                                    .repo
+                                    .agent_message_excerpt(&id, &query_for_search)
+                                    .unwrap_or_default();
+                                Some((id, format!("{title} · {excerpt}")))
+                            })
+                            .collect();
+                        out.sort_by(|a, b| a.1.cmp(&b.1));
+                        out.truncate(6);
+                        out
+                    });
+                    (hits, threads)
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if this.search_gen != generation {
+                    return;
+                }
                 if this.query.read(cx).value().trim() != query {
                     return;
                 }
-                this.body_for = query;
+                this.body_for = query.clone();
                 this.body_hits = hits
                     .into_iter()
                     .map(|hit| {
@@ -393,6 +438,20 @@ impl CommandPalette {
                             note_id: None,
                             kb_path: Some(hit.path),
                         }
+                    })
+                    .collect();
+                this.thread_for = query;
+                this.thread_hits = threads
+                    .into_iter()
+                    .map(|(id, label)| PaletteItem {
+                        id: format!("thread-{id}"),
+                        label,
+                        kind: "会话",
+                        nav: Some(AppNav::Agent),
+                        task_id: None,
+                        thread_id: Some(id),
+                        note_id: None,
+                        kb_path: None,
                     })
                     .collect();
                 cx.notify();
@@ -428,6 +487,20 @@ impl CommandPalette {
                         item.kind = "正文";
                         item.label = hit.label.clone();
                     }
+                    continue;
+                }
+                items.push(hit.clone());
+            }
+        }
+        if q.chars().count() >= 2 && self.thread_for.eq_ignore_ascii_case(raw.trim()) {
+            let existing: std::collections::HashSet<String> =
+                items.iter().filter_map(|i| i.thread_id.clone()).collect();
+            for hit in &self.thread_hits {
+                if hit
+                    .thread_id
+                    .as_ref()
+                    .is_some_and(|id| existing.contains(id))
+                {
                     continue;
                 }
                 items.push(hit.clone());

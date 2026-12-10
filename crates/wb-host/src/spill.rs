@@ -25,7 +25,9 @@ pub fn write_spill(workspace_root: &Path, kind: &str, content: &str) -> Result<(
     {
         let mut f = fs::File::create(&path)?;
         f.write_all(content.as_bytes())?;
-        f.sync_all()?;
+        // 不在每次落盘时 fsync：spill 是可重建的中间产物，几十 KB 的同步刷盘
+        // 只会拖慢工具调用；真正重要的数据在 workbench.json 那边。
+        f.flush()?;
     }
     let preview = preview_text(content, SPILL_PREVIEW_HEAD, SPILL_PREVIEW_TAIL);
     Ok((

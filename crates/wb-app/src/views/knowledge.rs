@@ -24,7 +24,8 @@ use wb_domain::{
     is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
 };
 use wb_host::{
-    create_markdown, list_files_recursive, read_text, search_kb_content_cancellable, write_text,
+    create_markdown, list_files_recursive, read_text, search_kb_content_cancellable,
+    search_kb_entries_cancellable, write_text,
 };
 
 actions!(
@@ -308,6 +309,9 @@ impl KnowledgePane {
             return;
         };
         let query_for_search = query.clone();
+        // 面板已经为 wikilink 维护了一份文件列表，搜索直接复用；只有列表还没
+        // 加载好时才回退到走盘扫描。
+        let cached_files = self.files.clone();
         // 每次输入递增代次：被取代的扫描在下一个文件前退出，不再把整库扫完。
         let generation = self
             .search_gen
@@ -318,10 +322,16 @@ impl KnowledgePane {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    search_kb_content_cancellable(&root, &query_for_search, 800, 80, || {
-                        gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation
-                    })
-                    .unwrap_or_default()
+                    if cached_files.is_empty() {
+                        search_kb_content_cancellable(&root, &query_for_search, 800, 80, || {
+                            gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation
+                        })
+                        .unwrap_or_default()
+                    } else {
+                        search_kb_entries_cancellable(&cached_files, &query_for_search, 80, || {
+                            gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation
+                        })
+                    }
                 })
                 .await;
             this.update(cx, |this, cx| {

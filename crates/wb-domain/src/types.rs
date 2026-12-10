@@ -118,8 +118,24 @@ pub struct Task {
     pub time_spent_on_day: HashMap<String, i64>,
     #[serde(default)]
     pub repeat_cfg_id: Option<String>,
+    /// 重复任务的完成痕迹：任务本身会滚到下一次，每次勾完在这里留一条
+    /// （日期 + 当时的用时）。旧数据没有这个字段，默认空。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub completion_log: Vec<TaskCompletion>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// One past completion of a repeating task.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskCompletion {
+    pub done_at: i64,
+    #[serde(default)]
+    pub day: String,
+    /// 截至这次完成时的累计用时（毫秒），由界面自行做差值。
+    #[serde(default)]
+    pub time_spent: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

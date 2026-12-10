@@ -744,6 +744,23 @@ impl SettingsPane {
         });
     }
 
+    fn restore_data_pick(&mut self, cx: &mut Context<Self>) {
+        super::prompt_directory(cx, |this, backup, cx| {
+            this.data_msg = match backup {
+                Some(dir) => match wb_store::stage_restore_from(&dir) {
+                    Ok(report) => format!(
+                        "已校验并暂存 {} 个文件（备份于 {}）；重启应用后生效，当前数据会另存为 pre-restore-*。",
+                        report.files,
+                        wb_domain::format_local_stamp(report.created_at)
+                    ),
+                    Err(e) => format!("恢复失败：{e}"),
+                },
+                None => "已取消选择备份目录".into(),
+            };
+            cx.notify();
+        });
+    }
+
     fn migrate_data_pick(&mut self, cx: &mut Context<Self>) {
         super::prompt_directory(cx, |this, dest, cx| {
             this.data_msg = match dest {
@@ -2835,6 +2852,7 @@ fn data_page(state: AppState, entity: WeakEntity<SettingsPane>, data_msg: String
     let close_entity = entity.clone();
     let backup = entity.clone();
     let backup_pick = entity.clone();
+    let restore_pick = entity.clone();
     let migrate = entity.clone();
     let restore = entity;
     SettingPage::new("数据")
@@ -2879,13 +2897,14 @@ fn data_page(state: AppState, entity: WeakEntity<SettingsPane>, data_msg: String
                 .in_nav(false)
                 .description(format!("数据目录：{data_dir}{loc_hint}"))
                 .footer(|_, _| {
-                    "备份包含工作台、偏好、主题和密钥，不含语音与 OCR 模型。迁移会留下重定向，原目录保留。"
+                    "备份包含工作台、偏好、主题和密钥，不含语音与 OCR 模型；备份包带 sha256 清单，恢复前会校验并在重启后生效。迁移会留下重定向，原目录保留。"
                 })
                 .item(
                     SettingItem::render(move |_, _, cx| {
                         let muted = cx.theme().muted_foreground;
                         let backup = backup.clone();
                         let backup_pick = backup_pick.clone();
+                        let restore_pick = restore_pick.clone();
                         let migrate = migrate.clone();
                         let restore = restore.clone();
                         let data_msg = data_msg.clone();
@@ -2936,6 +2955,18 @@ fn data_page(state: AppState, entity: WeakEntity<SettingsPane>, data_msg: String
                                                 migrate
                                                     .update(cx, |this, cx| {
                                                         this.migrate_data_pick(cx)
+                                                    })
+                                                    .ok();
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("restore-backup")
+                                            .small()
+                                            .label("从备份恢复…")
+                                            .on_click(move |_, _, cx| {
+                                                restore_pick
+                                                    .update(cx, |this, cx| {
+                                                        this.restore_data_pick(cx)
                                                     })
                                                     .ok();
                                             }),

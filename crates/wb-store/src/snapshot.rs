@@ -32,7 +32,9 @@ pub struct WorkbenchSnapshot {
     pub agent_workspaces: Vec<AgentWorkspace>,
     #[serde(default)]
     pub agent_threads: Vec<AgentThread>,
-    #[serde(default)]
+    /// Legacy location for transcripts. New snapshots leave this empty and the
+    /// messages live in `agent_messages.json`; the loader merges both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_messages: Vec<AgentMessage>,
     #[serde(default)]
     pub agent_approvals: Vec<AgentApproval>,

@@ -98,7 +98,12 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 
 ### 5.1 运行时存储
 
-界面使用 `@wb/db/memory` 的 `MemoryWorkbenchRepository`：内存映射 + JSON 快照。Tauri 下写入 `%APPDATA%\my-workbench\workbench.json`，同时保留 `localStorage` 备份；浏览器预览只写 `wb.local.v1`。
+运行时使用 `wb-store` 的 `MemoryWorkbenchRepository`：内存映射 + JSON 快照，界面在 `wb-app`（Rust + GPUI），没有 WebView/localStorage 参与。
+
+- 主快照 `workbench.json`：任务 / 项目 / 标签 / 笔记 / 通知 / 定时任务 / Agent 工作区与会话索引，每次改动去抖后由单后台线程整份写入（临时文件 + rename）。
+- 会话正文 `agent_messages.json`：按「会话内容版本号」单独写，任务勾选、计时结算不会重写几 MB 的聊天记录；旧版放在快照里的 `agentMessages` 在启动时合并迁移。
+- 每天首次写入前留一份 `workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各 7 天）；解析失败的文件改名 `*.corrupt-<stamp>.json` 留档，再尝试最新一份备份。
+- 手工备份写到 `exports/my-workbench-backup-<stamp>/`，带 `manifest.json`（每个文件的 sha256）；设置页恢复先校验再暂存，下次启动落地，旧文件移入 `pre-restore-<stamp>/`。
 
 快照键：
 
@@ -117,7 +122,7 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 
 ### 5.2 任务
 
-`Task` 关键字段：`projectId`、`parentId`、`title`、`notes`、`isDone` / `doneOn`、`dueDay` / `dueWithTime`、`deadlineDay` / `deadlineWithTime`、`remindAt` / `deadlineRemindAt`、`timeEstimate`、`timeSpent` / `timeSpentOnDay`、`repeatCfgId`。
+`Task` 关键字段：`projectId`、`parentId`、`title`、`notes`、`isDone` / `doneOn`、`dueDay` / `dueWithTime`、`deadlineDay` / `deadlineWithTime`、`remindAt` / `deadlineRemindAt`、`timeEstimate`、`timeSpent` / `timeSpentOnDay`、`repeatCfgId`；重复任务每次勾完会往 `completionLog` 追加一条（完成时间 + 当日 + 累计用时，保留 50 条），任务本身滚到下一次。
 
 不变量放在 `@wb/domain`：
 
@@ -132,7 +137,7 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 知识库正文不进入工作台快照，而是直接读写用户选择的本地目录：
 
 - 支持的扩展：Markdown、常见图片、以及代码 / 配置 / 文本类文件（`kb.ts` 白名单）。
-- 多个库根目录与最近使用记录保存在 WebView `localStorage`，不是业务快照。
+- 多个库根目录与最近使用记录保存在 `prefs.json`，不是业务快照。
 - 应用内 `notes` 仍可存在，用于「最近笔记」等轻量记录。
 
 ### 5.4 配置与密钥
@@ -141,8 +146,8 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 | --- | --- |
 | 常规设置、Agent 个性化、记忆、钩子、子智能体、命令、MCP、技能开关、插件目录 | `prefs.json` |
 | 主题 | `theme.json` |
-| Provider 列表与默认模型 | `wb.providers.v1`（localStorage） |
-| API Key | `wb.credentials.v1`（localStorage，仅随请求发送给对应 Provider） |
+| Provider 列表与默认模型 | `providers.json` |
+| API Key | `credentials.json`（仅随请求发送给对应 Provider） |
 | 本地模型 | `%APPDATA%\my-workbench\models\*` |
 | Agent 超长输出 | 工作区 `.hadron\spill\*`（30 天启动清理） |
 
@@ -245,7 +250,7 @@ wb-domain
 
 ## 9. 知识库
 
-- 根目录：用户可添加多个本机文件夹，记录当前库、最近库与排序偏好（localStorage）。
+- 根目录：用户可添加多个本机文件夹，记录当前库、最近库与排序偏好（`prefs.json`）。
 - 文件树：在当前目录新建 Markdown、重命名当前文件、移除库根、在资源管理器中显示；按名称过滤与排序。
 - 编辑：三态对齐 winc 的 Source / Split / Preview：分栏（左源码右预览）、仅源码、仅预览；工具栏三段切换 + `Ctrl+1/2/3` 直达、`Ctrl+E` 循环，选择写入 `prefs.json` 的 `kbMode`，下次启动沿用。
 - 曾试过 winc 的「就地编辑」（Typora 式，光标所在块显示原文）：在 GPUI 上按它的排版模型重建了一版（顶层块切分 + 逐块渲染 + 活动块编辑器），实测后可用性不及分栏态（块间跳动需等待去抖重排，视觉连续性不如同屏双栏），已移除；`kbMode` 里的历史值 `fuse` / `edit` 会回落到分栏。若将来重拾，需先评估块级排版层。
@@ -268,13 +273,19 @@ wb-domain
 - **保存调度**：单后台写线程，仅保留最新快照，连续编辑合并为一次落盘；退出时同步写一次内存最新状态，规避后台快照与落盘之间的竞态。
 - **原子写入**：`wb-store` 用单次 rename 替换目标文件；`theme.json` 内容未变化时不重复落盘。
 - **后台唤醒**：托盘不可用时不启动轮询；知识库实时联动仅在知识库页面启用，空闲唤醒间隔 32ms → 400ms。
-- **知识库搜索**：按代次取消过期扫描，`wb-host` 支持中途停止，连续输入不会叠加全库扫描。
+- **知识库搜索**：按代次取消过期扫描，`wb-host` 支持中途停止，连续输入不会叠加全库扫描；面板内搜索直接复用已缓存的文件列表，不再每次输入重走整库。
+- **知识库预览**：不再在 `render()` 里同步重排；编辑后 150ms 去抖、后台线程转换、代次只让最新一版落地，滚动联动的大纲按内容哈希缓存。
+- **任务页派生数据**：`stats` / `child_counts` / `tags_by_task` 与 `data_revision` 绑定缓存，渲染只借用；标签不再逐行加锁。
+- **通知**：保留最近 500 条，标题栏只读 `unread_count()`，不再每帧克隆通知正文。
+- **保存**：单写线程 + 200ms 合并；会话正文独立文件并按版本号跳过重写，改动任务时不再克隆、序列化整份聊天记录。
+- **Agent 台账**：`agent_events` / `timed_runs` 按线程 / 任务分桶 `VecDeque`，追加与裁剪都是 O(1)。
+- **后台轮询**：`wb-hadron` 连续空转后轮询从 400ms 退到 2s / 5s，工作区与进程树扫描同步降频；任何 field 变化或 push 立刻恢复。
 
 实测基准与改动清单见 [`开发报告.md`](../开发报告.md) 第 11 节。
 
 ## 11. 已落地与未落地
 
-已落地：任务全主路径、看板与统计、计划时间线、计划日历 15 列与跳过周末、按小时时间表、重复、计时、提醒与通知中心、定时任务、标签导航与按标签筛选、知识库本机目录与三态编辑、`[[双向链接]]` 与反向链接、知识库正文扫描检索（侧栏 / 命令面板）、Agent 会话与工作区、模型 Provider、免费模型通道、工具面、权限审批、技能 / 记忆 / 钩子 / 命令 / 子智能体 / 插件 / MCP、终端与后台任务、网页会话、图片附件与内置 OCR ONNX、语音 PTT 与 `wb-asr` SenseVoice、系统字体、浅色/深色/跟随系统主题、系统 Toast、系统托盘（关闭最小化 / 托盘退出）、一键备份核心 JSON、数据目录迁移（重定向 / `WB_DATA_DIR`）。
+已落地：任务全主路径、看板与统计、计划时间线、计划日历 15 列与跳过周末、按小时时间表、重复、计时、提醒与通知中心、定时任务、标签导航与按标签筛选、知识库本机目录与三态编辑、`[[双向链接]]` 与反向链接、知识库正文扫描检索（侧栏 / 命令面板）、Agent 会话与工作区、模型 Provider、免费模型通道、工具面、权限审批、技能 / 记忆 / 钩子 / 命令 / 子智能体 / 插件 / MCP、终端与后台任务、网页会话、图片附件与内置 OCR ONNX、语音 PTT 与 `wb-asr` SenseVoice、系统字体、浅色/深色/跟随系统主题、系统 Toast、系统托盘（关闭最小化 / 托盘退出）、一键备份核心 JSON（带 sha256 清单）、从备份校验恢复、数据目录迁移（重定向 / `WB_DATA_DIR`）。
 
 未落地：SQLite FTS5 索引、嵌入检索、SQLite 生产库、Windows ACL 沙箱、PTC `run_code`、workflow / ralph / Cordis、第二设备同步、插件远程市场。
 
@@ -285,7 +296,7 @@ wb-domain
 | 今日被做成标签或状态 | 领域层禁止 `TODAY` 标签；今日只看计划字段 |
 | 计划日与时刻同时有值 | 写入时互斥；读取时时刻优先 |
 | 提醒依赖应用进程 | 当前接受该边界；文档与验收不承诺退出后提醒 |
-| 快照文件损坏 | 同时保留 localStorage 备份；复制数据目录可备份 |
+| 快照文件损坏 | 坏文件改名留档 + 从滚动备份恢复；手工备份带 sha256 清单，恢复前校验 |
 | 密钥进入快照 / 日志 | Provider 密钥单独存 localStorage，按请求附加 |
 | Agent 绕过领域不变量 | 工具只调领域函数与仓储方法，不直接改快照 |
 | 工作区工具越界 | 路径 jail 在工作区 `rootPath`；shell / job 进程树硬杀 |

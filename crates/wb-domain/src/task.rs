@@ -3,7 +3,8 @@ use crate::date::{add_local_days, format_local_day, local_hour_minute, now_ms};
 use crate::id::create_id;
 use crate::timed::{compute_next_run_at, make_preset_schedule, timed_schedule_label};
 use crate::types::{
-    INBOX_PROJECT_ID, Project, SchedulePatch, Task, TimedSchedule, TimedSchedulePreset,
+    INBOX_PROJECT_ID, Project, SchedulePatch, Task, TaskCompletion, TimedSchedule,
+    TimedSchedulePreset,
 };
 use std::collections::HashMap;
 
@@ -44,6 +45,7 @@ pub fn create_task_draft(
         time_spent: 0,
         time_spent_on_day: HashMap::new(),
         repeat_cfg_id: None,
+        completion_log: Vec::new(),
         created_at: now,
         updated_at: now,
     }
@@ -188,6 +190,18 @@ pub fn try_advance_repeat(task: &mut Task, now: i64) -> bool {
 
     let previous_due = task.due_with_time;
     let previous_remind = task.remind_at;
+    // 滚到下一次之前，把这次完成记进历史：任务本身被复用，不记就永远看不到
+    // 「已完成」页里的重复任务痕迹。
+    const MAX_COMPLETION_LOG: usize = 50;
+    task.completion_log.push(TaskCompletion {
+        done_at: now,
+        day: format_local_day(now),
+        time_spent: task.time_spent,
+    });
+    let overflow = task.completion_log.len().saturating_sub(MAX_COMPLETION_LOG);
+    if overflow > 0 {
+        task.completion_log.drain(0..overflow);
+    }
     mark_task_incomplete(task, now);
     let (h, m) = local_hour_minute(next);
     if h == 0 && m == 0 {
@@ -599,6 +613,8 @@ mod tests {
             next - now <= 2 * day,
             "应该推到最近的一档，而不是只往后推一天"
         );
+        assert_eq!(t.completion_log.len(), 1, "重复任务完成要留痕");
+        assert_eq!(t.completion_log[0].done_at, now);
     }
 
     #[test]

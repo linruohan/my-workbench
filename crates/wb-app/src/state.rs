@@ -3,12 +3,19 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use wb_domain::{AppPrefs, ThemeModePref, format_local_day, now_ms, settle_timer_segment};
 use wb_store::{
     MemoryWorkbenchRepository, SaveStatus, WorkbenchSnapshot, load_prefs, load_store_detailed,
-    save_prefs, save_snapshot, save_store,
+    messages_serial_on_disk, save_prefs, save_snapshot, save_store,
 };
 
 /// One queued save. Only the newest snapshot matters, so a burst of edits
 /// replaces the pending job instead of spawning a thread per mutation.
-type SaveJob = (WorkbenchSnapshot, u64, AppState);
+/// `messages_serial` travels with the snapshot so the writer knows whether
+/// `agent_messages.json` has to be rewritten too.
+struct SaveJob {
+    snapshot: WorkbenchSnapshot,
+    messages_serial: u64,
+    generation: u64,
+    state: AppState,
+}
 
 fn save_slot() -> &'static Mutex<Option<SaveJob>> {
     static SLOT: OnceLock<Mutex<Option<SaveJob>>> = OnceLock::new();
@@ -47,11 +54,11 @@ fn ensure_save_writer() {
                         }
                         slot.take()
                     };
-                    if let Some((snap, generation, state)) = job {
+                    if let Some(job) = job {
                         // 输入爆发时把几次改动合成一次写盘：等一小段再确认
                         // 没有更新的快照（槽里只留最新的那份）。
                         std::thread::sleep(std::time::Duration::from_millis(200));
-                        write_snapshot(state, snap, generation);
+                        write_snapshot(job);
                     }
                 }
             });
@@ -155,9 +162,15 @@ pub struct AppStateInner {
 
 impl AppState {
     pub fn load() -> Self {
+        // 暂存恢复包只在启动时落地：后台子智能体重读仓库时不能换文件。
+        let restore_notice = wb_store::apply_pending_restore_on_startup();
         // 损坏的快照不再静默变成空库：load_store_detailed 会把坏文件另存到
         // workbench.corrupt-*.json，并尽量从滚动备份恢复。
         let (mut repo, load_notice, read_failed) = load_store_detailed();
+        let load_notice = match (restore_notice, load_notice) {
+            (Some(a), Some(b)) => Some(format!("{a} {b}")),
+            (a, b) => a.or(b),
+        };
         if let Some(notice) = &load_notice {
             log::warn!("{notice}");
             // 提示写进通知中心：用户下次打开通知就能看到数据发生了什么。
@@ -276,7 +289,7 @@ impl AppState {
     /// Export under the state lock, then serialize and write on a background thread.
     /// A newer export supersedes an older in-flight write.
     pub fn persist_if_dirty(&self) {
-        let Some(snap) = self.take_dirty_snapshot() else {
+        let Some((snapshot, messages_serial)) = self.take_dirty_snapshot() else {
             return;
         };
         ensure_save_writer();
@@ -284,7 +297,12 @@ impl AppState {
         {
             let mut slot = save_slot().lock().unwrap_or_else(|e| e.into_inner());
             // Keep only the newest snapshot: older queued jobs are dropped unwritten.
-            *slot = Some((snap, generation, self.clone()));
+            *slot = Some(SaveJob {
+                snapshot,
+                messages_serial,
+                generation,
+                state: self.clone(),
+            });
         }
         save_signal().notify_one();
     }
@@ -317,14 +335,20 @@ impl AppState {
         });
     }
 
-    fn take_dirty_snapshot(&self) -> Option<WorkbenchSnapshot> {
+    fn take_dirty_snapshot(&self) -> Option<(WorkbenchSnapshot, u64)> {
         self.with_mut(|s| {
             if !s.repo.is_dirty() {
                 return None;
             }
-            let snap = s.repo.export_snapshot();
+            let messages_serial = s.repo.agent_messages_serial();
+            // 会话侧文件已是最新时，导出连消息体一起克隆毫无意义。
+            let snap = if messages_serial == messages_serial_on_disk() {
+                s.repo.export_snapshot_index_only()
+            } else {
+                s.repo.export_snapshot()
+            };
             s.repo.clear_dirty();
-            Some(snap)
+            Some((snap, messages_serial))
         })
     }
 
@@ -394,12 +418,18 @@ impl AppState {
     }
 }
 
-fn write_snapshot(state: AppState, snap: WorkbenchSnapshot, generation: u64) {
+fn write_snapshot(job: SaveJob) {
+    let SaveJob {
+        snapshot,
+        messages_serial,
+        generation,
+        state,
+    } = job;
     let _guard = save_write_lock().lock().unwrap_or_else(|e| e.into_inner());
     if save_latest().load(Ordering::SeqCst) != generation {
         return;
     }
-    match save_snapshot(&snap) {
+    match save_snapshot(snapshot, messages_serial) {
         Ok(status) => state.with_mut(|s| s.save_status = status),
         Err(e) => {
             log::warn!("保存快照失败: {e}");

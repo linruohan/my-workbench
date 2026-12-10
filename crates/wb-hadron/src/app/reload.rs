@@ -348,6 +348,22 @@ pub(super) fn should_sync_polled_events(
 /// Cadence of the timer-driven `FieldPoll`: the whole live tail when no
 /// `daemon/subscribe` stream is up, and the heavy-scan cadence when one is.
 pub(super) const FIELD_POLL_INTERVAL: Duration = Duration::from_millis(400);
+/// Turns of `field_epoch` staying flat before the timer slows to 2 s / 5 s.
+/// A hidden or unattended window should not keep running `git status` and a
+/// full file-tree walk every 400 ms for hours.
+pub(super) const IDLE_LIGHT_AFTER: u32 = 15;
+const IDLE_SLOW_AFTER: u32 = 45;
+
+/// Poll cadence for a given run of unchanged polls (0 = just changed).
+pub(super) fn poll_interval_for_idle(idle_streak: u32) -> Duration {
+    if idle_streak >= IDLE_SLOW_AFTER {
+        Duration::from_secs(5)
+    } else if idle_streak >= IDLE_LIGHT_AFTER {
+        Duration::from_secs(2)
+    } else {
+        FIELD_POLL_INTERVAL
+    }
+}
 /// Floor between push-woken polls, so a burst of `LiveUpdated` pushes during a turn
 /// collapses into one re-read per gap instead of back-to-back field reads.
 pub(super) const PUSH_POLL_MIN_GAP: Duration = Duration::from_millis(100);

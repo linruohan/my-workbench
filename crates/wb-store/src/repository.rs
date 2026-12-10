@@ -1,5 +1,5 @@
 use crate::snapshot::WorkbenchSnapshot;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use wb_domain::{
     AgentApproval, AgentEvent, AgentMessage, AgentThread, AgentWorkspace, AppNotification,
     DEFAULT_AGENT_WORKSPACE_TITLE, INBOX_PROJECT_ID, Note, NotificationKind, NotificationStatus,
@@ -18,14 +18,20 @@ pub struct MemoryWorkbenchRepository {
     notes: HashMap<String, Note>,
     notifications: Vec<AppNotification>,
     timed_tasks: HashMap<String, TimedTask>,
-    timed_runs: Vec<TimedRunRecord>,
+    /// Run history bucketed by task: append/pop_front is O(1) per tick instead
+    /// of a linear scan plus remove over every run ever recorded.
+    timed_runs: HashMap<String, VecDeque<TimedRunRecord>>,
     agent_workspaces: HashMap<String, AgentWorkspace>,
     agent_threads: HashMap<String, AgentThread>,
     agent_messages: HashMap<String, AgentMessage>,
     /// Message ids grouped by thread, so a transcript does not scan every message.
     messages_by_thread: HashMap<String, Vec<String>>,
     agent_approvals: HashMap<String, AgentApproval>,
-    agent_events: Vec<AgentEvent>,
+    /// Session ledger bucketed by thread, capped with `pop_front`.
+    agent_events: HashMap<String, VecDeque<AgentEvent>>,
+    /// Bumps only when transcripts change, so a save can skip rewriting
+    /// `agent_messages.json` for task/timer edits.
+    agent_messages_serial: u64,
     dirty: bool,
     /// Bumps on every mutation so views can reuse a sorted task list.
     revision: u64,
@@ -64,13 +70,14 @@ impl MemoryWorkbenchRepository {
             notes: HashMap::new(),
             notifications: Vec::new(),
             timed_tasks: HashMap::new(),
-            timed_runs: Vec::new(),
+            timed_runs: HashMap::new(),
             agent_workspaces,
             agent_threads: HashMap::new(),
             agent_messages: HashMap::new(),
             messages_by_thread: HashMap::new(),
             agent_approvals: HashMap::new(),
-            agent_events: Vec::new(),
+            agent_events: HashMap::new(),
+            agent_messages_serial: 0,
             dirty: false,
             revision: 0,
         }
@@ -79,6 +86,22 @@ impl MemoryWorkbenchRepository {
     fn touch(&mut self) {
         self.dirty = true;
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn touch_agent_messages(&mut self) {
+        self.agent_messages_serial = self.agent_messages_serial.wrapping_add(1);
+        self.touch();
+    }
+
+    /// Version of the transcript contents; monotonic within a process.
+    pub fn agent_messages_serial(&self) -> u64 {
+        self.agent_messages_serial
+    }
+
+    /// Force the next save to rewrite `agent_messages.json` (used after a
+    /// migration merged legacy transcripts into the sidecar file).
+    pub fn mark_agent_messages_dirty(&mut self) {
+        self.touch_agent_messages();
     }
 
     pub fn data_revision(&self) -> u64 {
@@ -98,6 +121,17 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn export_snapshot(&self) -> WorkbenchSnapshot {
+        self.export_snapshot_with(true)
+    }
+
+    /// Export without transcripts. The save path uses this when
+    /// `agent_messages.json` on disk is already current: cloning every message
+    /// body for a task-only edit is pure waste.
+    pub fn export_snapshot_index_only(&self) -> WorkbenchSnapshot {
+        self.export_snapshot_with(false)
+    }
+
+    fn export_snapshot_with(&self, include_messages: bool) -> WorkbenchSnapshot {
         WorkbenchSnapshot {
             tasks: self.list_tasks(),
             projects: self.list_projects(),
@@ -116,12 +150,16 @@ impl MemoryWorkbenchRepository {
             notes: self.list_notes(),
             notifications: self.notifications.clone(),
             timed_tasks: self.list_timed_tasks(),
-            timed_runs: self.timed_runs.clone(),
+            timed_runs: self.flatten_timed_runs(),
             agent_workspaces: self.list_agent_workspaces(),
             agent_threads: self.list_agent_threads(),
-            agent_messages: self.list_agent_messages(),
+            agent_messages: if include_messages {
+                self.list_agent_messages()
+            } else {
+                Vec::new()
+            },
             agent_approvals: self.list_agent_approvals(),
-            agent_events: self.agent_events.clone(),
+            agent_events: self.flatten_agent_events(),
         }
     }
 
@@ -151,7 +189,7 @@ impl MemoryWorkbenchRepository {
             .into_iter()
             .map(|t| (t.id.clone(), t))
             .collect();
-        self.timed_runs = snap.timed_runs;
+        self.timed_runs = snapshot_timed_runs(snap.timed_runs);
         self.agent_workspaces = snap
             .agent_workspaces
             .into_iter()
@@ -187,7 +225,9 @@ impl MemoryWorkbenchRepository {
             .into_iter()
             .map(|a| (a.id.clone(), a))
             .collect();
-        self.agent_events = snap.agent_events;
+        self.agent_events = snapshot_agent_events(snap.agent_events);
+        // 刚载入的内容与磁盘一致，除非之后真的改了消息，否则不必重写侧文件。
+        self.agent_messages_serial = crate::persist::messages_serial_on_disk();
         self.dirty = false;
         self.revision = self.revision.wrapping_add(1);
     }
@@ -540,7 +580,9 @@ impl MemoryWorkbenchRepository {
             kind,
             title: title.into(),
             body: body.into(),
-            ref_type: None,
+            // 目前只有任务提醒会带关联 id；把它标成 `task`，面板就能只对
+            // 真正可打开的通知显示「打开」，Agent/系统通知不会误跳任务。
+            ref_type: ref_id.map(|_| "task".to_string()),
             ref_id: ref_id.map(|s| s.to_string()),
             fire_at: now,
             status: NotificationStatus::Delivered,
@@ -620,7 +662,7 @@ impl MemoryWorkbenchRepository {
 
     pub fn delete_timed_task(&mut self, id: &str) {
         self.timed_tasks.remove(id);
-        self.timed_runs.retain(|run| run.task_id != id);
+        self.timed_runs.remove(id);
         self.touch();
     }
 
@@ -629,23 +671,12 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn append_timed_run(&mut self, record: TimedRunRecord) {
+        const CAP: usize = 200;
         let task_id = record.task_id.clone();
-        self.timed_runs.push(record);
-        let mut extra = self
-            .timed_runs
-            .iter()
-            .filter(|run| run.task_id == task_id)
-            .count()
-            .saturating_sub(200);
-        while extra > 0 {
-            if let Some(index) = self
-                .timed_runs
-                .iter()
-                .position(|run| run.task_id == task_id)
-            {
-                self.timed_runs.remove(index);
-            }
-            extra -= 1;
+        let runs = self.timed_runs.entry(task_id).or_default();
+        runs.push_back(record);
+        while runs.len() > CAP {
+            runs.pop_front();
         }
         self.touch();
     }
@@ -653,11 +684,17 @@ impl MemoryWorkbenchRepository {
     pub fn list_timed_runs(&self, task_id: &str) -> Vec<TimedRunRecord> {
         let mut runs: Vec<_> = self
             .timed_runs
-            .iter()
-            .filter(|run| run.task_id == task_id)
-            .cloned()
-            .collect();
+            .get(task_id)
+            .map(|runs| runs.iter().cloned().collect())
+            .unwrap_or_default();
         runs.sort_by_key(|run| std::cmp::Reverse(run.ran_at));
+        runs
+    }
+
+    /// Stable order for snapshots so an untouched file does not churn.
+    fn flatten_timed_runs(&self) -> Vec<TimedRunRecord> {
+        let mut runs: Vec<_> = self.timed_runs.values().flatten().cloned().collect();
+        runs.sort_by(|a, b| (a.ran_at, &a.id).cmp(&(b.ran_at, &b.id)));
         runs
     }
 
@@ -733,8 +770,8 @@ impl MemoryWorkbenchRepository {
         self.agent_threads.remove(id);
         self.agent_messages.retain(|_, m| m.thread_id != id);
         self.messages_by_thread.remove(id);
-        self.agent_events.retain(|e| e.thread_id != id);
-        self.touch();
+        self.agent_events.remove(id);
+        self.touch_agent_messages();
     }
 
     pub fn upsert_agent_workspace(&mut self, ws: AgentWorkspace) {
@@ -826,19 +863,19 @@ impl MemoryWorkbenchRepository {
             bucket.push(msg.id.clone());
         }
         self.agent_messages.insert(msg.id.clone(), msg);
-        self.touch();
+        self.touch_agent_messages();
     }
 
     pub fn clear_agent_messages(&mut self, thread_id: &str) {
         self.agent_messages.retain(|_, m| m.thread_id != thread_id);
         self.messages_by_thread.remove(thread_id);
         self.agent_approvals.retain(|_, a| a.thread_id != thread_id);
-        self.agent_events.retain(|e| e.thread_id != thread_id);
+        self.agent_events.remove(thread_id);
         if let Some(thread) = self.agent_threads.get_mut(thread_id) {
             thread.queue_json = None;
             thread.updated_at = now_ms();
         }
-        self.touch();
+        self.touch_agent_messages();
     }
 
     /// Insert `summary` and drop the messages whose ids are listed in `replaced`.
@@ -861,7 +898,7 @@ impl MemoryWorkbenchRepository {
         if let Some(thread) = self.agent_threads.get_mut(thread_id) {
             thread.updated_at = now_ms();
         }
-        self.touch();
+        self.touch_agent_messages();
     }
 
     /// Drop messages in `thread_id` created at or after `created_at` (inclusive).
@@ -871,47 +908,42 @@ impl MemoryWorkbenchRepository {
         self.rebuild_message_index();
         self.agent_approvals
             .retain(|_, a| a.thread_id != thread_id || a.created_at < created_at);
+        if let Some(events) = self.agent_events.get_mut(thread_id) {
+            events.retain(|event| event.created_at < created_at);
+        }
         if let Some(thread) = self.agent_threads.get_mut(thread_id) {
             thread.updated_at = now_ms();
         }
-        self.touch();
+        self.touch_agent_messages();
     }
 
     const AGENT_EVENT_CAP: usize = 400;
 
     /// Append a session ledger line and keep the newest 400 events for that thread.
     pub fn append_agent_event(&mut self, event: AgentEvent) {
-        let thread_id = event.thread_id.clone();
-        self.agent_events.push(event);
-        let extra = self
+        let events = self
             .agent_events
-            .iter()
-            .filter(|event| event.thread_id == thread_id)
-            .count()
-            .saturating_sub(Self::AGENT_EVENT_CAP);
-        if extra > 0 {
-            let mut drop_left = extra;
-            self.agent_events.retain(|event| {
-                if event.thread_id != thread_id {
-                    return true;
-                }
-                if drop_left > 0 {
-                    drop_left -= 1;
-                    false
-                } else {
-                    true
-                }
-            });
+            .entry(event.thread_id.clone())
+            .or_default();
+        events.push_back(event);
+        while events.len() > Self::AGENT_EVENT_CAP {
+            events.pop_front();
         }
         self.touch();
     }
 
     pub fn agent_events_for_thread(&self, thread_id: &str) -> Vec<AgentEvent> {
         self.agent_events
-            .iter()
-            .filter(|e| e.thread_id == thread_id)
-            .cloned()
-            .collect()
+            .get(thread_id)
+            .map(|events| events.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Stable order for snapshots so an untouched file does not churn.
+    fn flatten_agent_events(&self) -> Vec<AgentEvent> {
+        let mut events: Vec<_> = self.agent_events.values().flatten().cloned().collect();
+        events.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        events
     }
 
     pub fn list_agent_approvals(&self) -> Vec<AgentApproval> {
@@ -924,6 +956,36 @@ impl MemoryWorkbenchRepository {
         self.agent_approvals.insert(a.id.clone(), a);
         self.touch();
     }
+}
+
+/// Group a snapshot's flat run list into the per-task buckets used at runtime.
+fn snapshot_timed_runs(runs: Vec<TimedRunRecord>) -> HashMap<String, VecDeque<TimedRunRecord>> {
+    let mut map: HashMap<String, VecDeque<TimedRunRecord>> = HashMap::new();
+    for run in runs {
+        map.entry(run.task_id.clone()).or_default().push_back(run);
+    }
+    for bucket in map.values_mut() {
+        while bucket.len() > 200 {
+            bucket.pop_front();
+        }
+    }
+    map
+}
+
+/// Group a snapshot's flat event list into the per-thread buckets used at runtime.
+fn snapshot_agent_events(events: Vec<AgentEvent>) -> HashMap<String, VecDeque<AgentEvent>> {
+    let mut map: HashMap<String, VecDeque<AgentEvent>> = HashMap::new();
+    for event in events {
+        map.entry(event.thread_id.clone())
+            .or_default()
+            .push_back(event);
+    }
+    for bucket in map.values_mut() {
+        while bucket.len() > MemoryWorkbenchRepository::AGENT_EVENT_CAP {
+            bucket.pop_front();
+        }
+    }
+    map
 }
 
 #[cfg(test)]

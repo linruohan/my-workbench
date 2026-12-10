@@ -1,15 +1,18 @@
 use crate::paths::{
-    CREDENTIALS_FILE, EXPORTS_DIR, PREFS_FILE, PROVIDERS_FILE, STORE_FILE, THEME_FILE,
-    ensure_data_dir, prefs_path, resolve_data_dir, store_path, theme_path,
+    AGENT_MESSAGES_FILE, CREDENTIALS_FILE, EXPORTS_DIR, PREFS_FILE, PROVIDERS_FILE, STORE_FILE,
+    THEME_FILE, agent_messages_path, ensure_data_dir, prefs_path, resolve_data_dir, store_path,
+    theme_path,
 };
 use crate::repository::MemoryWorkbenchRepository;
 use crate::snapshot::WorkbenchSnapshot;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use wb_domain::{AppPrefs, ThemeModePref};
+use wb_domain::{AgentMessage, AppPrefs, ThemeModePref};
 
 fn prefs_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -26,6 +29,34 @@ fn store_lock() -> &'static Mutex<()> {
 }
 
 pub const MAX_ROLLING_BACKUPS: usize = 7;
+
+const MAIN_BACKUP_PREFIX: &str = "workbench.bak.";
+const AGENT_BACKUP_PREFIX: &str = "agent_messages.bak.";
+const BACKUP_PREFIXES: [&str; 2] = [MAIN_BACKUP_PREFIX, AGENT_BACKUP_PREFIX];
+
+/// Transcript payload of `agent_messages.json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentMessagesFile {
+    #[serde(default)]
+    messages: Vec<AgentMessage>,
+}
+
+/// Serial of the transcript contents the last successful write stored. Lets a
+/// task tick skip re-serializing megabytes of chat history.
+static LAST_WRITTEN_MESSAGES_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// Serial currently on disk (0 before the first write in this process).
+pub fn messages_serial_on_disk() -> u64 {
+    LAST_WRITTEN_MESSAGES_SERIAL.load(Ordering::SeqCst)
+}
+
+struct AgentMessagesLoad {
+    messages: Vec<AgentMessage>,
+    notice: Option<String>,
+    /// Sidecar missing/corrupt in a way that the next save should heal.
+    needs_write: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct SaveStatus {
@@ -79,6 +110,15 @@ pub fn load_store_detailed() -> (MemoryWorkbenchRepository, Option<String>, bool
     }
 }
 
+/// Apply a staged restore. Only the app-startup path calls this: a background
+/// sub-agent that re-reads the store mid-run must not swap files underneath
+/// the running window.
+pub fn apply_pending_restore_on_startup() -> Option<String> {
+    store_path()
+        .ok()
+        .and_then(|path| path.parent().and_then(apply_pending_restore))
+}
+
 fn load_store_at(path: &Path) -> (MemoryWorkbenchRepository, Option<String>, bool) {
     let mut repo = MemoryWorkbenchRepository::new();
     if !path.exists() {
@@ -100,9 +140,42 @@ fn load_store_at(path: &Path) -> (MemoryWorkbenchRepository, Option<String>, boo
         return (repo, None, false);
     }
     match serde_json::from_str::<WorkbenchSnapshot>(&text) {
-        Ok(snap) => {
+        Ok(mut snap) => {
+            let dir = path.parent().unwrap_or_else(|| Path::new("."));
+            let transcripts = load_agent_messages(dir);
+            // 旧格式把消息写在主文件里：两边合并（侧文件更新，同名覆盖），
+            // 然后立刻迁移到侧文件，主文件不再携带消息。
+            let legacy = std::mem::take(&mut snap.agent_messages);
+            let legacy_count = legacy.len();
+            let mut by_id: HashMap<String, AgentMessage> =
+                legacy.into_iter().map(|m| (m.id.clone(), m)).collect();
+            let mut sidecar_count = 0usize;
+            for message in transcripts.messages {
+                sidecar_count += 1;
+                by_id.insert(message.id.clone(), message);
+            }
+            snap.agent_messages = by_id.into_values().collect();
+            let needs_migration = legacy_count > 0 || transcripts.needs_write;
             repo.import_snapshot(snap);
-            (repo, None, false)
+            let mut notice = transcripts.notice;
+            if needs_migration {
+                log::info!(
+                    "会话迁移：主文件 {legacy_count} 条，侧文件 {sidecar_count} 条 → {AGENT_MESSAGES_FILE}"
+                );
+                repo.mark_agent_messages_dirty();
+                let serial = repo.agent_messages_serial();
+                match save_snapshot_unlocked(repo.export_snapshot(), serial) {
+                    Ok(_) => repo.clear_dirty(),
+                    Err(e) => {
+                        let line = format!("会话迁移写盘失败（{e}），下次保存会重试");
+                        notice = Some(match notice {
+                            Some(prev) => format!("{prev} {line}"),
+                            None => line,
+                        });
+                    }
+                }
+            }
+            (repo, notice, false)
         }
         Err(err) => {
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -152,7 +225,10 @@ fn quarantine_corrupt(path: &Path, dir: &Path) -> Result<PathBuf> {
 
 /// Keep the most recent few quarantined files; older ones only cost disk.
 fn prune_corrupt(dir: &Path) {
-    const KEEP: usize = 5;
+    prune_corrupt_with_prefix(dir, "workbench.corrupt-", 5);
+}
+
+fn prune_corrupt_with_prefix(dir: &Path, prefix: &str, keep: usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -162,12 +238,12 @@ fn prune_corrupt(dir: &Path) {
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("workbench.corrupt-") && n.ends_with(".json"))
+                .map(|n| n.starts_with(prefix) && n.ends_with(".json"))
                 .unwrap_or(false)
         })
         .collect();
     files.sort();
-    while files.len() > KEEP {
+    while files.len() > keep {
         let _ = fs::remove_file(files.remove(0));
     }
 }
@@ -190,13 +266,95 @@ fn restore_from_backups(repo: &mut MemoryWorkbenchRepository, dir: &Path) -> Opt
     None
 }
 
+/// Transcript sidecar: parsed messages, plus a notice when it had to be
+/// quarantined or restored.
+fn load_agent_messages(dir: &Path) -> AgentMessagesLoad {
+    let path = dir.join(AGENT_MESSAGES_FILE);
+    if !path.is_file() {
+        return AgentMessagesLoad {
+            messages: Vec::new(),
+            notice: None,
+            needs_write: false,
+        };
+    }
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) => {
+            return AgentMessagesLoad {
+                messages: Vec::new(),
+                notice: Some(format!(
+                    "读取 {AGENT_MESSAGES_FILE} 失败：{e}。本次会话记录不可用，磁盘文件未被改动。"
+                )),
+                // 读不到就别写：用空内容盖掉暂时读不了的文件是纯损失。
+                needs_write: false,
+            };
+        }
+    };
+    if text.trim().is_empty() {
+        return AgentMessagesLoad {
+            messages: Vec::new(),
+            notice: None,
+            needs_write: true,
+        };
+    }
+    match serde_json::from_str::<AgentMessagesFile>(&text) {
+        Ok(file) => AgentMessagesLoad {
+            messages: file.messages,
+            notice: None,
+            needs_write: false,
+        },
+        Err(err) => {
+            let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+            let mut dest = dir.join(format!("agent_messages.corrupt-{stamp}.json"));
+            let mut n = 1usize;
+            while dest.exists() {
+                dest = dir.join(format!("agent_messages.corrupt-{stamp}-{n}.json"));
+                n += 1;
+            }
+            let isolated = match fs::rename(&path, &dest) {
+                Ok(()) => {
+                    prune_corrupt_with_prefix(dir, "agent_messages.corrupt-", 5);
+                    format!("已另存为 {}", dest.display())
+                }
+                Err(e) => format!("另存损坏文件失败（{e}），原文件保持不动"),
+            };
+            let mut restored: Option<(PathBuf, Vec<AgentMessage>)> = None;
+            for backup in list_backups_for(dir, AGENT_BACKUP_PREFIX).into_iter().rev() {
+                let Ok(text) = fs::read_to_string(&backup) else {
+                    continue;
+                };
+                if let Ok(file) = serde_json::from_str::<AgentMessagesFile>(&text) {
+                    restored = Some((backup, file.messages));
+                    break;
+                }
+            }
+            let notice = match &restored {
+                Some((backup, messages)) => format!(
+                    "{AGENT_MESSAGES_FILE} 解析失败（{err}），{isolated}；已从 {} 恢复 {} 条会话记录。",
+                    backup.display(),
+                    messages.len()
+                ),
+                None => format!(
+                    "{AGENT_MESSAGES_FILE} 解析失败（{err}），{isolated}；没有可用的会话备份。"
+                ),
+            };
+            AgentMessagesLoad {
+                messages: restored.map(|(_, messages)| messages).unwrap_or_default(),
+                notice: Some(notice),
+                needs_write: true,
+            }
+        }
+    }
+}
+
 pub fn save_store(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
     let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
     save_store_unlocked(repo)
 }
 
 fn save_store_unlocked(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
-    let status = save_snapshot_unlocked(&repo.export_snapshot())?;
+    let serial = repo.agent_messages_serial();
+    let status = save_snapshot_unlocked(repo.export_snapshot(), serial)?;
     repo.clear_dirty();
     Ok(status)
 }
@@ -230,18 +388,37 @@ where
 }
 
 /// Serialize and write a snapshot without touching the in-memory dirty flag.
-pub fn save_snapshot(snap: &WorkbenchSnapshot) -> Result<SaveStatus> {
+///
+/// `agent_messages_serial` is [`MemoryWorkbenchRepository::agent_messages_serial`]
+/// of the repository the snapshot came from: the transcript file is rewritten
+/// only when it is newer than what is already on disk.
+pub fn save_snapshot(snap: WorkbenchSnapshot, agent_messages_serial: u64) -> Result<SaveStatus> {
     let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
-    save_snapshot_unlocked(snap)
+    save_snapshot_unlocked(snap, agent_messages_serial)
 }
 
-fn save_snapshot_unlocked(snap: &WorkbenchSnapshot) -> Result<SaveStatus> {
+fn save_snapshot_unlocked(mut snap: WorkbenchSnapshot, messages_serial: u64) -> Result<SaveStatus> {
     let path = store_path()?;
-    maybe_rolling_backup(&path)?;
-    let json = serde_json::to_string(snap).context("序列化快照失败")?;
+    let messages_path = agent_messages_path()?;
+    // 主快照永远不带消息；消息只走单独的侧文件。
+    let messages = std::mem::take(&mut snap.agent_messages);
+    let write_messages = messages_serial != messages_serial_on_disk() || !messages_path.is_file();
+    // 先写会话，再写主快照：主文件是“最新状态”的入口，最后落盘才能保证
+    // 崩溃时看到的是「旧会话 + 新索引」而不是「新索引 + 旧会话」。
+    let mut messages_bytes = 0usize;
+    if write_messages {
+        maybe_daily_backup(&messages_path, AGENT_BACKUP_PREFIX)?;
+        let json =
+            serde_json::to_string(&AgentMessagesFile { messages }).context("序列化会话消息失败")?;
+        messages_bytes = json.len();
+        write_text_atomic(&messages_path, &json)?;
+        LAST_WRITTEN_MESSAGES_SERIAL.store(messages_serial, Ordering::SeqCst);
+    }
+    maybe_daily_backup(&path, MAIN_BACKUP_PREFIX)?;
+    let json = serde_json::to_string(&snap).context("序列化快照失败")?;
     let bytes = json.len();
     write_text_atomic(&path, &json)?;
-    let warning = if bytes > 6 * 1024 * 1024 {
+    let warning = if bytes + messages_bytes > 6 * 1024 * 1024 {
         Some("快照体积偏大，建议整理历史会话或附件".into())
     } else {
         None
@@ -250,7 +427,7 @@ fn save_snapshot_unlocked(snap: &WorkbenchSnapshot) -> Result<SaveStatus> {
         ok: true,
         message: None,
         at: wb_domain::now_ms(),
-        bytes: Some(bytes),
+        bytes: Some(bytes + messages_bytes),
         warning,
     })
 }
@@ -353,7 +530,21 @@ fn load_prefs_unlocked() -> Result<AppPrefs> {
         if text.trim().is_empty() {
             AppPrefs::default()
         } else {
-            serde_json::from_str(&text).unwrap_or_default()
+            match serde_json::from_str::<AppPrefs>(&text) {
+                Ok(prefs) => prefs,
+                Err(err) => {
+                    // 解析失败时不能直接回默认值：下一次保存就会把工作区路径、
+                    // 主题、最近笔记一起覆盖掉。先留档再看能不能救回来。
+                    let quarantined = quarantine_prefs(&path);
+                    log::warn!(
+                        "prefs.json 解析失败（{err}），{}",
+                        quarantined
+                            .map(|p| format!("已另存为 {}", p.display()))
+                            .unwrap_or_else(|e| format!("另存失败：{e}"))
+                    );
+                    AppPrefs::default()
+                }
+            }
         }
     };
     // 仅在尚无 prefs.json 时用 theme.json 补齐（兼容旧 Tauri 数据）
@@ -361,6 +552,23 @@ fn load_prefs_unlocked() -> Result<AppPrefs> {
         prefs.theme_mode = mode;
     }
     Ok(prefs)
+}
+
+/// Move a corrupt `prefs.json` aside so the next save writes a clean file
+/// instead of trampling the (possibly recoverable) original.
+fn quarantine_prefs(path: &Path) -> Result<PathBuf> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let mut dest = dir.join(format!("prefs.corrupt-{stamp}.json"));
+    let mut n = 1usize;
+    while dest.exists() {
+        dest = dir.join(format!("prefs.corrupt-{stamp}-{n}.json"));
+        n += 1;
+    }
+    fs::rename(path, &dest)
+        .with_context(|| format!("隔离损坏的 prefs.json 失败: {}", path.display()))?;
+    prune_corrupt_with_prefix(dir, "prefs.corrupt-", 5);
+    Ok(dest)
 }
 
 fn save_prefs_unlocked(prefs: &AppPrefs) -> Result<()> {
@@ -388,10 +596,92 @@ fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
     })
 }
 
+pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
+/// Marker written into the data dir by a staged restore; consumed at next start.
+pub const RESTORE_MARKER_FILE: &str = "restore-pending.txt";
+
+/// Checksums of one manual backup, so a restore can prove the files survived
+/// the trip through disk / cloud sync instead of silently loading a half copy.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupManifest {
+    pub version: String,
+    pub created_at: i64,
+    pub files: Vec<BackupFileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupFileEntry {
+    pub name: String,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct RestoreReport {
+    /// Staged directory under the data dir; applied on the next start.
+    pub staged: PathBuf,
+    pub files: usize,
+    pub created_at: i64,
+}
+
+fn sha256_file(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read as _;
+    let mut file = fs::File::open(path).with_context(|| format!("读取失败: {}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// Copy the core files into `dest` and write `manifest.json` next to them.
+fn copy_core_with_manifest(src: &Path, dest: &Path) -> Result<usize> {
+    fs::create_dir_all(dest).with_context(|| format!("创建备份目录失败: {}", dest.display()))?;
+    let mut files = Vec::new();
+    for name in backup_core_file_names() {
+        let from = src.join(name);
+        if !from.is_file() {
+            continue;
+        }
+        fs::copy(&from, dest.join(name))
+            .with_context(|| format!("备份失败: {}", from.display()))?;
+        files.push(BackupFileEntry {
+            name: (*name).to_string(),
+            bytes: fs::metadata(&from).map(|m| m.len()).unwrap_or(0),
+            sha256: sha256_file(&from)?,
+        });
+    }
+    if files.is_empty() {
+        anyhow::bail!("数据目录中没有可备份的核心文件");
+    }
+    let copied = files.len();
+    let manifest = BackupManifest {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        created_at: wb_domain::now_ms(),
+        files,
+    };
+    let json = serde_json::to_string_pretty(&manifest).context("序列化备份清单失败")?;
+    write_text_atomic(&dest.join(BACKUP_MANIFEST_FILE), &json)?;
+    Ok(copied)
+}
+
 /// Files included in a manual one-click backup (excludes large model caches).
 pub fn backup_core_file_names() -> &'static [&'static str] {
     &[
         STORE_FILE,
+        AGENT_MESSAGES_FILE,
         PREFS_FILE,
         THEME_FILE,
         CREDENTIALS_FILE,
@@ -407,19 +697,7 @@ pub fn backup_core_data() -> Result<PathBuf> {
     let dest = src
         .join(EXPORTS_DIR)
         .join(format!("my-workbench-backup-{stamp}"));
-    fs::create_dir_all(&dest).with_context(|| format!("创建备份目录失败: {}", dest.display()))?;
-    let mut copied = 0usize;
-    for name in backup_core_file_names() {
-        let from = src.join(name);
-        if from.is_file() {
-            fs::copy(&from, dest.join(name))
-                .with_context(|| format!("备份失败: {}", from.display()))?;
-            copied += 1;
-        }
-    }
-    if copied == 0 {
-        anyhow::bail!("数据目录中没有可备份的核心文件");
-    }
+    copy_core_with_manifest(&src, &dest)?;
     Ok(dest)
 }
 
@@ -428,20 +706,125 @@ pub fn backup_core_data_to(dest_parent: &Path) -> Result<PathBuf> {
     let src = ensure_data_dir()?;
     let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
     let dest = dest_parent.join(format!("my-workbench-backup-{stamp}"));
-    fs::create_dir_all(&dest).with_context(|| format!("创建备份目录失败: {}", dest.display()))?;
-    let mut copied = 0usize;
-    for name in backup_core_file_names() {
-        let from = src.join(name);
-        if from.is_file() {
-            fs::copy(&from, dest.join(name))
-                .with_context(|| format!("备份失败: {}", from.display()))?;
-            copied += 1;
+    copy_core_with_manifest(&src, &dest)?;
+    Ok(dest)
+}
+
+/// Verify a manual backup (manifest + sha256) and stage it under the data dir.
+///
+/// The files are *not* swapped in immediately: the running app still holds the
+/// old repository in memory and would write it back on exit. `load_store` picks
+/// the staged copy up on the next start, after moving the current files aside.
+pub fn stage_restore_from(backup_dir: &Path) -> Result<RestoreReport> {
+    let data = ensure_data_dir()?;
+    stage_restore_into(&data, backup_dir)
+}
+
+fn stage_restore_into(data: &Path, backup_dir: &Path) -> Result<RestoreReport> {
+    let manifest_path = backup_dir.join(BACKUP_MANIFEST_FILE);
+    let text = fs::read_to_string(&manifest_path).with_context(|| {
+        format!(
+            "这不是本应用的备份（缺少 {}）: {}",
+            BACKUP_MANIFEST_FILE,
+            backup_dir.display()
+        )
+    })?;
+    let manifest: BackupManifest = serde_json::from_str(&text).context("备份清单解析失败")?;
+    if manifest.files.is_empty() {
+        anyhow::bail!("备份清单为空，拒绝恢复");
+    }
+    for entry in &manifest.files {
+        if !backup_core_file_names().contains(&entry.name.as_str()) {
+            continue;
+        }
+        let path = backup_dir.join(&entry.name);
+        let meta = fs::metadata(&path).with_context(|| format!("备份缺少 {}", entry.name))?;
+        if meta.len() != entry.bytes {
+            anyhow::bail!("备份文件 {} 大小不符，可能已损坏", entry.name);
+        }
+        let actual = sha256_file(&path)?;
+        if !actual.eq_ignore_ascii_case(&entry.sha256) {
+            anyhow::bail!("备份文件 {} 校验失败，可能已损坏", entry.name);
         }
     }
-    if copied == 0 {
-        anyhow::bail!("数据目录中没有可备份的核心文件");
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let mut staged = data.join(format!("restore-{stamp}"));
+    let mut n = 1usize;
+    while staged.exists() {
+        staged = data.join(format!("restore-{stamp}-{n}"));
+        n += 1;
     }
-    Ok(dest)
+    fs::create_dir_all(&staged)
+        .with_context(|| format!("创建恢复暂存目录失败: {}", staged.display()))?;
+    let mut copied = 0usize;
+    for entry in &manifest.files {
+        if !backup_core_file_names().contains(&entry.name.as_str()) {
+            continue;
+        }
+        fs::copy(backup_dir.join(&entry.name), staged.join(&entry.name))
+            .with_context(|| format!("暂存 {} 失败", entry.name))?;
+        copied += 1;
+    }
+    let name = staged
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string();
+    write_text_atomic(&data.join(RESTORE_MARKER_FILE), &name)?;
+    Ok(RestoreReport {
+        staged,
+        files: copied,
+        created_at: manifest.created_at,
+    })
+}
+
+/// Consume `<data>/restore-pending.txt`: move the current core files aside as
+/// `pre-restore-<stamp>/`, then copy the staged backup into place. Returns a
+/// notice for the notification centre when something was restored.
+fn apply_pending_restore(dir: &Path) -> Option<String> {
+    let marker = dir.join(RESTORE_MARKER_FILE);
+    let name = match fs::read_to_string(&marker) {
+        Ok(name) => name.trim().to_string(),
+        Err(_) => return None,
+    };
+    // 先清标记：即使下面复制失败，也不要每次启动都重放同一份可能已坏的包。
+    let _ = fs::remove_file(&marker);
+    if name.is_empty() {
+        return None;
+    }
+    let staged = dir.join(&name);
+    if !staged.is_dir() {
+        return Some(format!("恢复包 {name} 不存在，已跳过恢复"));
+    }
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let pre = dir.join(format!("pre-restore-{stamp}"));
+    let mut moved = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    for name in backup_core_file_names() {
+        let from = staged.join(name);
+        if !from.is_file() {
+            continue;
+        }
+        let target = dir.join(name);
+        if target.is_file() {
+            if let Err(e) = fs::create_dir_all(&pre) {
+                failures.push(format!("无法创建 {}: {e}", pre.display()));
+            } else if let Err(e) = fs::rename(&target, pre.join(name)) {
+                failures.push(format!("移开旧 {name} 失败: {e}"));
+            }
+        }
+        match fs::copy(&from, &target) {
+            Ok(_) => moved += 1,
+            Err(e) => failures.push(format!("恢复 {name} 失败: {e}")),
+        }
+    }
+    let _ = fs::remove_dir_all(&staged);
+    let mut notice =
+        format!("已从备份包 {name} 恢复 {moved} 个文件；旧文件保留在 pre-restore-{stamp}");
+    if !failures.is_empty() {
+        notice = format!("{notice}；失败项：{}", failures.join("；"));
+    }
+    Some(notice)
 }
 
 #[derive(Debug, Clone)]
@@ -482,7 +865,10 @@ pub fn migrate_data_dir_to(dest: &Path) -> Result<MigrateDataReport> {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if name.starts_with("workbench.bak.") && name.ends_with(".json") && path.is_file() {
+            let is_rolling_backup = BACKUP_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix) && name.ends_with(".json"));
+            if is_rolling_backup && path.is_file() {
                 fs::copy(&path, dest.join(name))
                     .with_context(|| format!("迁移备份失败: {}", path.display()))?;
                 copied += 1;
@@ -516,22 +902,23 @@ pub fn migrate_data_dir_to_default() -> Result<MigrateDataReport> {
     migrate_data_dir_to(&dest)
 }
 
-fn maybe_rolling_backup(path: &Path) -> Result<()> {
-    if !path.exists() {
+/// Once per day, copy `src` to `<prefix><day>.json` next to it.
+fn maybe_daily_backup(src: &Path, prefix: &str) -> Result<()> {
+    if !src.exists() {
         return Ok(());
     }
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let dir = src.parent().unwrap_or_else(|| Path::new("."));
     let stamp = wb_domain::format_local_day(wb_domain::now_ms());
-    let backup = dir.join(format!("workbench.bak.{stamp}.json"));
+    let backup = dir.join(format!("{prefix}{stamp}.json"));
     if backup.exists() {
         return Ok(());
     }
-    fs::copy(path, &backup)?;
+    fs::copy(src, &backup)?;
     prune_backups(dir)?;
     Ok(())
 }
 
-fn list_backups(dir: &Path) -> Vec<PathBuf> {
+fn list_backups_for(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -541,7 +928,7 @@ fn list_backups(dir: &Path) -> Vec<PathBuf> {
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("workbench.bak.") && n.ends_with(".json"))
+                .map(|n| n.starts_with(prefix) && n.ends_with(".json"))
                 .unwrap_or(false)
         })
         .collect();
@@ -549,14 +936,21 @@ fn list_backups(dir: &Path) -> Vec<PathBuf> {
     backups
 }
 
+/// Main snapshot backups, oldest first.
+fn list_backups(dir: &Path) -> Vec<PathBuf> {
+    list_backups_for(dir, MAIN_BACKUP_PREFIX)
+}
+
 fn prune_backups(dir: &Path) -> Result<()> {
-    let mut backups = list_backups(dir);
-    while backups.len() > MAX_ROLLING_BACKUPS {
-        if let Some(old) = backups.first().cloned() {
-            let _ = fs::remove_file(&old);
-            backups.remove(0);
-        } else {
-            break;
+    for prefix in BACKUP_PREFIXES {
+        let mut backups = list_backups_for(dir, prefix);
+        while backups.len() > MAX_ROLLING_BACKUPS {
+            if let Some(old) = backups.first().cloned() {
+                let _ = fs::remove_file(&old);
+                backups.remove(0);
+            } else {
+                break;
+            }
         }
     }
     Ok(())
@@ -646,6 +1040,58 @@ mod tests {
         fs::create_dir_all(&stamp_dest).unwrap();
         fs::copy(src.join(STORE_FILE), stamp_dest.join(STORE_FILE)).unwrap();
         assert!(stamp_dest.join(STORE_FILE).is_file());
+    }
+
+    #[test]
+    fn stage_restore_verifies_manifest_and_swaps_on_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let backup = dir.path().join("backup");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join(STORE_FILE), r#"{"tasks":[]}"#).unwrap();
+        copy_core_with_manifest(&data, &backup).unwrap();
+        assert!(
+            backup.join(BACKUP_MANIFEST_FILE).is_file(),
+            "备份要带校验清单"
+        );
+
+        // 当前数据变成「新版本」，恢复后应该回到备份的内容。
+        fs::write(data.join(STORE_FILE), r#"{"tasks":[{"id":"x"}]}"#).unwrap();
+        let report = stage_restore_into(&data, &backup).unwrap();
+        assert_eq!(report.files, 1);
+        assert!(data.join(RESTORE_MARKER_FILE).is_file());
+
+        let notice = apply_pending_restore(&data).expect("暂存恢复要在启动时落地");
+        assert!(notice.contains("恢复 1 个文件"), "{notice}");
+        assert_eq!(
+            fs::read_to_string(data.join(STORE_FILE)).unwrap(),
+            "{\"tasks\":[]}"
+        );
+        assert!(!data.join(RESTORE_MARKER_FILE).exists());
+        // 旧文件搬到 pre-restore-*，不是直接删掉。
+        let kept = fs::read_dir(&data)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("pre-restore-"));
+        assert!(kept, "旧数据要留一份");
+    }
+
+    #[test]
+    fn stage_restore_rejects_tampered_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let backup = dir.path().join("backup");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join(STORE_FILE), "{}").unwrap();
+        copy_core_with_manifest(&data, &backup).unwrap();
+        fs::write(backup.join(STORE_FILE), "{\"tampered\":true}").unwrap();
+        let err = stage_restore_into(&data, &backup).expect_err("校验不过要拒绝恢复");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("校验失败") || msg.contains("大小不符"),
+            "{msg}"
+        );
+        assert!(!data.join(RESTORE_MARKER_FILE).exists());
     }
 
     #[test]

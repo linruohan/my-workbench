@@ -106,7 +106,10 @@ pub fn run_shell_kind(
                 });
             }
             None if started.elapsed() > Duration::from_secs(timeout_secs) => {
-                let _ = child.kill();
+                // cmd /C 拉起的子进程不会随父进程退出，只 kill 父进程会留下
+                // 孤儿进程继续跑（还可能占着文件）。走进程树硬杀。
+                kill_pid(child.id());
+                let _ = child.wait();
                 anyhow::bail!("命令超时（{timeout_secs}s）");
             }
             None => thread::sleep(Duration::from_millis(50)),

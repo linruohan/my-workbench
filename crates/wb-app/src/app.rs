@@ -7,6 +7,7 @@ use crate::tray::{self, TrayAction};
 use crate::views::{KnowledgePane, SettingsPane, TasksPane, TimedPane};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
+use gpui_kit::component::tag::Tag;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, *};
@@ -1354,6 +1355,17 @@ impl Drop for WorkbenchApp {
     }
 }
 
+fn notification_kind_label(kind: wb_domain::NotificationKind) -> &'static str {
+    use wb_domain::NotificationKind as K;
+    match kind {
+        K::TaskRemind => "任务提醒",
+        K::DeadlineRemind => "截止提醒",
+        K::EventRemind => "日程提醒",
+        K::Agent => "Agent",
+        K::System => "系统",
+    }
+}
+
 impl Render for WorkbenchApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 目录选择器选完新工作区后，把激活动作延后到本帧之后执行。
@@ -2062,7 +2074,18 @@ impl Render for WorkbenchApp {
                                         .border_1()
                                         .border_color(style::hairline(cx))
                                         .bg(style::raised(cx))
-                                        .child(div().font_bold().child(n.title))
+                                        .child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(div().font_bold().child(n.title))
+                                                .child(div().flex_1())
+                                                .child(
+                                                    Tag::secondary()
+                                                        .xsmall()
+                                                        .child(notification_kind_label(n.kind)),
+                                                ),
+                                        )
                                         .child(
                                             div()
                                                 .text_xs()

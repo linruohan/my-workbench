@@ -373,23 +373,45 @@ pub fn search_kb_content_cancellable(
     max_hits: usize,
     should_stop: impl Fn() -> bool,
 ) -> Result<Vec<KbSearchHit>> {
+    let entries = list_files_recursive(root, max_files)?;
+    let pairs: Vec<(String, String)> = entries
+        .into_iter()
+        .map(|entry| (entry.path, entry.relative))
+        .collect();
+    Ok(search_kb_entries_cancellable(
+        &pairs,
+        query,
+        max_hits,
+        should_stop,
+    ))
+}
+
+/// Same scan as [`search_kb_content_cancellable`], but over a file list the
+/// caller already has — the knowledge panel keeps one for wikilinks, so typing
+/// in its search box no longer walks the whole vault once per keystroke.
+/// Entries are `(absolute path, path relative to the vault root)`.
+pub fn search_kb_entries_cancellable(
+    entries: &[(String, String)],
+    query: &str,
+    max_hits: usize,
+    should_stop: impl Fn() -> bool,
+) -> Vec<KbSearchHit> {
     let q = query.trim();
     if q.is_empty() || max_hits == 0 {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let q_lower = q.to_lowercase();
-    let entries = list_files_recursive(root, max_files)?;
     let mut hits = Vec::with_capacity(max_hits.min(32));
-    for entry in entries {
+    for (entry_path, entry_relative) in entries {
         if hits.len() >= max_hits || should_stop() {
             break;
         }
-        let path = Path::new(&entry.path);
+        let path = Path::new(entry_path);
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if !is_text_extension(ext) {
             continue;
         }
-        let rel_l = entry.relative.to_lowercase();
+        let rel_l = entry_relative.to_lowercase();
         let name_hit = rel_l.contains(&q_lower);
         if path
             .metadata()
@@ -397,10 +419,10 @@ pub fn search_kb_content_cancellable(
         {
             if name_hit {
                 hits.push(KbSearchHit {
-                    path: entry.path.clone(),
-                    relative: entry.relative.clone(),
+                    path: entry_path.clone(),
+                    relative: entry_relative.clone(),
                     line: 0,
-                    snippet: entry.relative.clone(),
+                    snippet: entry_relative.clone(),
                 });
             }
             continue;
@@ -408,10 +430,10 @@ pub fn search_kb_content_cancellable(
         let Ok(text) = read_text(path) else {
             if name_hit {
                 hits.push(KbSearchHit {
-                    path: entry.path.clone(),
-                    relative: entry.relative.clone(),
+                    path: entry_path.clone(),
+                    relative: entry_relative.clone(),
                     line: 0,
-                    snippet: entry.relative.clone(),
+                    snippet: entry_relative.clone(),
                 });
             }
             continue;
@@ -420,8 +442,8 @@ pub fn search_kb_content_cancellable(
         for (idx, line) in text.lines().enumerate() {
             if contains_ignore_case(line, &q_lower) {
                 body_hit = Some(KbSearchHit {
-                    path: entry.path.clone(),
-                    relative: entry.relative.clone(),
+                    path: entry_path.clone(),
+                    relative: entry_relative.clone(),
                     line: idx + 1,
                     snippet: trim_snippet(line, 80),
                 });
@@ -432,14 +454,14 @@ pub fn search_kb_content_cancellable(
             hits.push(hit);
         } else if name_hit {
             hits.push(KbSearchHit {
-                path: entry.path.clone(),
-                relative: entry.relative.clone(),
+                path: entry_path.clone(),
+                relative: entry_relative.clone(),
                 line: 0,
-                snippet: entry.relative.clone(),
+                snippet: entry_relative.clone(),
             });
         }
     }
-    Ok(hits)
+    hits
 }
 
 #[cfg(test)]

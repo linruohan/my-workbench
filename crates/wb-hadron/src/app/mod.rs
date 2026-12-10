@@ -2206,7 +2206,11 @@ impl Chamber {
         let mut last_health_scan: Option<std::time::Instant> = None;
         let mut tick_count: u64 = 0;
         let mut last_poll = std::time::Instant::now();
-        let mut timer_due = last_poll + reload::FIELD_POLL_INTERVAL;
+        let mut poll_interval = reload::FIELD_POLL_INTERVAL;
+        // 连续多少次轮询没有新内容（field_epoch 不变、也没 push）。
+        let mut idle_streak: u32 = 0;
+        let mut last_field_epoch: Option<u64> = None;
+        let mut timer_due = last_poll + poll_interval;
         cx.spawn(async move |this, cx| loop {
             let trigger = reload::wait_for_field_poll(
                 cx.background_executor(),
@@ -2218,7 +2222,7 @@ impl Chamber {
             last_poll = std::time::Instant::now();
             let push_tick = trigger == reload::PollTrigger::Push;
             if !push_tick {
-                timer_due = last_poll + reload::FIELD_POLL_INTERVAL;
+                timer_due = last_poll + poll_interval;
                 // This poll already covers any push that landed while we slept.
                 if let Some(signal) = &push_signal {
                     signal.take_dirty();
@@ -2282,12 +2286,19 @@ impl Chamber {
             };
 
             let is_wsl_path = crate::wsl::is_wsl_unc_path(&state.0);
+            // 空转时把重活降频：工作区扫描/进程树只在“刚有变化”或每 10 个
+            // tick 兜底一次时跑，Git/任务面板在前台时照旧每次扫。
+            let idle = idle_streak >= reload::IDLE_LIGHT_AFTER;
+            let idle_keepalive = tick_count.is_multiple_of(10);
             let do_workspace_scan = !push_tick
+                && (!idle || idle_keepalive)
                 && (!is_wsl_path
                     || state.9
                     || tick_count.is_multiple_of(5)
                     || matches!(state.6, RightRailTab::Git | RightRailTab::Mission));
-            let scan_processes = !push_tick && (state.13 || tick_count.is_multiple_of(5));
+            let scan_processes = !push_tick
+                && (!idle || idle_keepalive)
+                && (state.13 || tick_count.is_multiple_of(5));
             if !push_tick {
                 tick_count = tick_count.wrapping_add(1);
             }
@@ -2320,6 +2331,28 @@ impl Chamber {
                     )
                 })
                 .await;
+
+            // 下一次轮询的间隔由“这轮有没有新内容”决定：连续空转就逐级
+            // 退到 2 s / 5 s，任何 field 变化或 push 立刻回到 400 ms。
+            // `field_epoch` 为 None 说明写队列还没就绪，无法判断“有没有变”，
+            // 这时宁可保持快轮询，避免漏掉新内容。
+            match poll.field_epoch {
+                Some(epoch) => {
+                    let changed = last_field_epoch != Some(epoch);
+                    last_field_epoch = Some(epoch);
+                    if push_tick || changed {
+                        idle_streak = 0;
+                        poll_interval = reload::FIELD_POLL_INTERVAL;
+                    } else {
+                        idle_streak = idle_streak.saturating_add(1);
+                        poll_interval = reload::poll_interval_for_idle(idle_streak);
+                    }
+                }
+                None => {
+                    idle_streak = 0;
+                    poll_interval = reload::FIELD_POLL_INTERVAL;
+                }
+            }
 
             let gate_outputs = push_signal
                 .as_ref()

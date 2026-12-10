@@ -10,6 +10,7 @@ pub const CREDENTIALS_FILE: &str = "credentials.json";
 pub const PROVIDERS_FILE: &str = "providers.json";
 /// Manual backups live under `<data>/exports/`.
 pub const EXPORTS_DIR: &str = "exports";
+pub const AGENT_MESSAGES_FILE: &str = "agent_messages.json";
 /// Written under the *default* data dir to point at a custom location.
 pub const DATA_REDIRECT_FILE: &str = "data-redirect.txt";
 /// Optional process override: `WB_DATA_DIR=/path/to/dir`
@@ -65,6 +66,12 @@ pub fn store_path() -> Result<PathBuf> {
 
 pub fn prefs_path() -> Result<PathBuf> {
     data_file_path(PREFS_FILE)
+}
+
+/// Chat transcripts live in their own file: `workbench.json` is rewritten on
+/// every task tick and should not carry megabytes of message bodies.
+pub fn agent_messages_path() -> Result<PathBuf> {
+    data_file_path(AGENT_MESSAGES_FILE)
 }
 
 pub fn theme_path() -> Result<PathBuf> {
