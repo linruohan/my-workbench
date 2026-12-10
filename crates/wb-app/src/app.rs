@@ -354,8 +354,19 @@ fn empty_shell_root() -> std::path::PathBuf {
 fn configure_chamber(
     chamber: &Entity<wb_hadron::app::Chamber>,
     settings: &Entity<SettingsPane>,
+    window: &mut Window,
     cx: &mut Context<WorkbenchApp>,
 ) {
+    // 窗口隐藏 / 最小化时通知 chamber：它会停掉工作区与进程树扫描，
+    // 只保留 field / live 的轻量轮询，避免后台空转吃 CPU 与磁盘 IO。
+    let visible_flag = chamber.read(cx).window_visible_flag();
+    cx.observe_window_visibility(window, move |_this, visibility, _window, _cx| {
+        visible_flag.store(
+            visibility.is_visible(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    })
+    .detach();
     // 外观/技能已合并进 hadron 内置页，不再单独出现在导航里。
     let workbench_tabs: Vec<(String, String)> = crate::views::settings::WORKBENCH_SETTINGS_TABS
         .iter()
@@ -464,7 +475,7 @@ impl WorkbenchApp {
         };
 
         // 设置页签与左侧栏点击回调统一注入；切换工作区重建 chamber 时会复用。
-        configure_chamber(&chamber, &settings, cx);
+        configure_chamber(&chamber, &settings, window, cx);
         // 有工作区时立刻落盘，之后的启动就能记住；空态不写，保留首次启动的语义。
         if has_workspace {
             save_workspace_state(&workspaces, active_workspace);
@@ -993,7 +1004,7 @@ impl WorkbenchApp {
         wb_hadron::app::set_embedded_workspace(&root);
         let chamber_init = wb_hadron::app::prepare_embedded_at(&root, &field);
         let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(chamber_init, window, cx));
-        configure_chamber(&chamber, &self.settings, cx);
+        configure_chamber(&chamber, &self.settings, window, cx);
         // 每个会话有独立运行目录，守护进程也按 field 单独拉起，互不干扰。
         let gluon = wb_hadron::app::ensure_daemon_for_field(&field);
         self.open_sessions.push(OpenSession {
@@ -1231,7 +1242,7 @@ impl WorkbenchApp {
             wb_hadron::app::set_embedded_workspace(&entry.root);
             let chamber_init = wb_hadron::app::prepare_embedded(&entry.root);
             let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(chamber_init, window, cx));
-            configure_chamber(&chamber, &self.settings, cx);
+            configure_chamber(&chamber, &self.settings, window, cx);
             // 旧 chamber 随赋值被替换；守护进程按新工作区重新确保一次。
             self._gluon = wb_hadron::app::ensure_daemon_for_repo(&entry.root);
             self.chamber = chamber;

@@ -1542,7 +1542,7 @@ pub fn get_remote_tracking_info(repo_root: &Path) -> RemoteTrackingInfo {
             if !check_remote_master.trim().is_empty() {
                 tracking_branch = candidate_master;
             } else {
-                tracking_branch = String::new();
+                tracking_branch.clear();
             }
         }
     }
@@ -3537,13 +3537,13 @@ index a1b2c3d..e4f5g6h 100644
 
         // Single alert formatting with location
         assert_eq!(
-            format_security_alerts_remediation_message(&[alert1.clone()]),
+            format_security_alerts_remediation_message(std::slice::from_ref(&alert1)),
             "@orchestrator Remediate CodeQL security alert #1 (`rust/cleartext-logging`: Cleartext logging of sensitive information) at `crates/hadron-gluon/examples/acp_probe.rs:69` (https://github.com/s0lda/hadron/security/code-scanning/1). Once the fix is implemented and verified, close the alert on GitHub via `gh api --method PATCH repos/{owner}/{repo}/code-scanning/alerts/1 -f state=dismissed -f dismissed_reason=\"won't fix\" -f dismissed_comment=\"Remediated in repository\"`."
         );
 
         // Single alert formatting without location (defaults to "repository")
         assert_eq!(
-            format_security_alerts_remediation_message(&[alert_no_loc.clone()]),
+            format_security_alerts_remediation_message(std::slice::from_ref(&alert_no_loc)),
             "@orchestrator Remediate Dependabot security alert #3 (`GHSA-1234`: Remote code execution) at `repository` (https://github.com/s0lda/hadron/security/dependabot/3). Once the fix is implemented and verified, close the alert on GitHub via `gh api --method PATCH repos/{owner}/{repo}/dependabot/alerts/3 -f state=dismissed -f dismissed_reason=fix_started -f dismissed_comment=\"Remediated in repository\"`."
         );
 

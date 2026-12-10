@@ -180,29 +180,58 @@ mod tests {
 
     #[test]
     fn vendor_fallback_models_covers_core_vendors() {
-        assert!(vendor_fallback_models("agy").contains(&"gemini-4-argon-medium".to_string()));
-        assert!(vendor_fallback_models("agy").contains(&"gemini-4-hydrogen-high".to_string()));
-        assert!(vendor_fallback_models("agy").contains(&"gemini-4-hydrogen-xhigh".to_string()));
-        assert!(vendor_fallback_models("agy").contains(&"gemini-pro-orchestrator".to_string()));
-        assert!(
-            vendor_fallback_models("agy").contains(&"gemini-pro-orchestrator-argon".to_string())
-        );
-        assert!(vendor_fallback_models("agy").contains(&"gemini-3.8-flash".to_string()));
-        assert!(!vendor_fallback_models("agy").contains(&"gemini-3.8-pro".to_string()));
-        assert!(vendor_fallback_models("antigravity").contains(&"gemini-4-hydrogen".to_string()));
+        assert!(vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-4-argon-medium"));
+        assert!(vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-4-hydrogen-high"));
+        assert!(vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-4-hydrogen-xhigh"));
+        assert!(vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-pro-orchestrator"));
+        assert!(vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-pro-orchestrator-argon"));
+        assert!(vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-3.8-flash"));
+        assert!(!vendor_fallback_models("agy")
+            .iter()
+            .any(|m| m == "gemini-3.8-pro"));
         assert!(vendor_fallback_models("antigravity")
-            .contains(&"gemini-pro-orchestrator-argon".to_string()));
-        assert!(
-            !vendor_fallback_models("antigravity").contains(&"gemini-4-hydrogen-high".to_string())
-        );
-        assert!(vendor_fallback_models("claude").contains(&"claude-opus-4-8".to_string()));
-        assert!(vendor_fallback_models("claude").contains(&"claude-sonnet-5".to_string()));
-        assert!(vendor_fallback_models("claude").contains(&"claude-fable-5".to_string()));
-        assert!(vendor_fallback_models("codex").contains(&"gpt-5.6-terra".to_string()));
-        assert!(vendor_fallback_models("codex").contains(&"gpt-5.6-sol".to_string()));
-        assert!(vendor_fallback_models("grok").contains(&"grok-4".to_string()));
-        assert!(vendor_fallback_models("copilot").contains(&"gpt-5.6-sol".to_string()));
-        assert!(vendor_fallback_models("copilot").contains(&"claude-sonnet-5".to_string()));
+            .iter()
+            .any(|m| m == "gemini-4-hydrogen"));
+        assert!(vendor_fallback_models("antigravity")
+            .iter()
+            .any(|m| m == "gemini-pro-orchestrator-argon"));
+        assert!(!vendor_fallback_models("antigravity")
+            .iter()
+            .any(|m| m == "gemini-4-hydrogen-high"));
+        assert!(vendor_fallback_models("claude")
+            .iter()
+            .any(|m| m == "claude-opus-4-8"));
+        assert!(vendor_fallback_models("claude")
+            .iter()
+            .any(|m| m == "claude-sonnet-5"));
+        assert!(vendor_fallback_models("claude")
+            .iter()
+            .any(|m| m == "claude-fable-5"));
+        assert!(vendor_fallback_models("codex")
+            .iter()
+            .any(|m| m == "gpt-5.6-terra"));
+        assert!(vendor_fallback_models("codex")
+            .iter()
+            .any(|m| m == "gpt-5.6-sol"));
+        assert!(vendor_fallback_models("grok").iter().any(|m| m == "grok-4"));
+        assert!(vendor_fallback_models("copilot")
+            .iter()
+            .any(|m| m == "gpt-5.6-sol"));
+        assert!(vendor_fallback_models("copilot")
+            .iter()
+            .any(|m| m == "claude-sonnet-5"));
         assert!(vendor_fallback_models("unknown-vendor").is_empty());
     }
 

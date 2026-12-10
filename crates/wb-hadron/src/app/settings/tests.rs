@@ -140,8 +140,8 @@ fn env_var_reports_set_when_not_in_secret_store() {
 /// with (and silently re-adopting) the first.
 #[test]
 fn a_second_same_provider_seat_gets_a_unique_id() {
-    let existing = vec!["acp-claude".to_string(), "acp-claude-2".to_string()];
-    let taken = |id: &str| existing.iter().any(|e| e == id);
+    let existing = ["acp-claude", "acp-claude-2"];
+    let taken = |id: &str| existing.contains(&id);
     // Free base → unchanged.
     assert_eq!(
         super::providers::unique_seat_id("acp-codex", &taken),

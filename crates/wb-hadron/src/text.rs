@@ -4112,10 +4112,10 @@ mod tests {
     fn theme_completion_yields_presets() {
         let comp = completion_candidates("/theme ", 7, &[], &[], &[]).expect("theme candidates");
         let labels: Vec<String> = comp.candidates.iter().map(|c| c.label.clone()).collect();
-        assert!(labels.contains(&"obsidian".to_string()));
-        assert!(labels.contains(&"oled".to_string()));
-        assert!(labels.contains(&"midnight".to_string()));
-        assert!(labels.contains(&"tokyo".to_string()));
+        assert!(labels.iter().any(|m| m == "obsidian"));
+        assert!(labels.iter().any(|m| m == "oled"));
+        assert!(labels.iter().any(|m| m == "midnight"));
+        assert!(labels.iter().any(|m| m == "tokyo"));
 
         let comp_oled =
             completion_candidates("/theme ol", 9, &[], &[], &[]).expect("filtered candidates");

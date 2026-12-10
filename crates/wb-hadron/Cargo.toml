@@ -48,6 +48,11 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 # 本 crate 是从 Hadron 迁移过来的聊天区/右侧栏层，代码风格与上游保持一致。
-# 这里整体关闭 clippy，避免 nightly 新增 lint 反复打断 CI；自有 wb-* crate 仍严格检查。
+# `all` 仍整体关闭，避免 nightly 新增 lint 反复打断 CI；但先打开三组高信噪比
+# 的规则（正确性 / 可疑写法 / 性能），这些已经清干净，回归会直接让门禁失败。
+# 后续按文件逐步把 `all` 放成 warn。
 [lints.clippy]
-all = "allow"
+all = { level = "allow", priority = -1 }
+correctness = "warn"
+suspicious = "warn"
+perf = "warn"

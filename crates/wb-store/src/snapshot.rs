@@ -16,6 +16,9 @@ pub struct WorkbenchSnapshot {
     pub buckets: HashMap<String, ProjectBucket>,
     #[serde(default)]
     pub today_order: Vec<String>,
+    /// 看板每列的手动顺序（列 id → 任务 id）。
+    #[serde(default)]
+    pub board_order: HashMap<String, Vec<String>>,
     #[serde(default)]
     pub tags: Vec<Tag>,
     #[serde(default)]

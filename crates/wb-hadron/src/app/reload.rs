@@ -354,6 +354,13 @@ pub(super) const FIELD_POLL_INTERVAL: Duration = Duration::from_millis(400);
 pub(super) const IDLE_LIGHT_AFTER: u32 = 15;
 const IDLE_SLOW_AFTER: u32 = 45;
 
+/// 窗口不可见（收进托盘 / 最小化）时的轮询间隔。
+///
+/// 这时的目标不是“看着新内容”，而是不断开 push 唤醒：field 与 live 每 2 s
+/// 读一次已经足够，工作区扫描 / 进程树扫描直接停掉。
+/// 窗口恢复可见时宿主会把标志翻回 true，下一轮就回到 400 ms。
+pub(super) const HIDDEN_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
 /// Poll cadence for a given run of unchanged polls (0 = just changed).
 pub(super) fn poll_interval_for_idle(idle_streak: u32) -> Duration {
     if idle_streak >= IDLE_SLOW_AFTER {

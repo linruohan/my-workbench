@@ -1379,7 +1379,7 @@ fn gluon_log_file_name(field_path: &Path) -> String {
         .parent()
         .and_then(|dir| dir.file_name())
         .map(|name| name.to_string_lossy().to_string())
-        .filter(|name| name != ".hadron" && name != ".hadron")
+        .filter(|name| name != ".hadron")
         .unwrap_or_else(|| "active".to_string());
     format!(
         "wb-gluon-{}-{}.log",

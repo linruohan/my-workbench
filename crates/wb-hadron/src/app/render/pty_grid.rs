@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn test_multi_terminal_grid_chunking() {
-        let titles = vec!["term-1", "term-2", "term-3"];
+        let titles = ["term-1", "term-2", "term-3"];
         let cols = if titles.len() <= 1 { 1 } else { 2 };
         let chunks: Vec<&[&str]> = titles.chunks(cols).collect();
         assert_eq!(chunks.len(), 2);
@@ -491,14 +491,14 @@ mod tests {
         assert_eq!(num_rows, 2);
 
         // 4 terminals: 2 rows of 2
-        let titles_4 = vec!["t1", "t2", "t3", "t4"];
+        let titles_4 = ["t1", "t2", "t3", "t4"];
         let chunks_4: Vec<&[&str]> = titles_4.chunks(2).collect();
         assert_eq!(chunks_4.len(), 2);
         assert_eq!(chunks_4[0].len(), 2);
         assert_eq!(chunks_4[1].len(), 2);
 
         // 5 terminals: 3 rows
-        let titles_5 = vec!["t1", "t2", "t3", "t4", "t5"];
+        let titles_5 = ["t1", "t2", "t3", "t4", "t5"];
         let chunks_5: Vec<&[&str]> = titles_5.chunks(2).collect();
         assert_eq!(chunks_5.len(), 3);
         assert_eq!(chunks_5[2].len(), 1);

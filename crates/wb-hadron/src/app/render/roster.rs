@@ -845,7 +845,7 @@ mod tests {
             unknown_turns: 0,
         };
 
-        let roster = vec![r1.clone(), r2.clone(), r3.clone()];
+        let roster = [r1.clone(), r2.clone(), r3.clone()];
 
         // Active tab filter: only adopted && enabled
         let active_quarks: Vec<_> = roster

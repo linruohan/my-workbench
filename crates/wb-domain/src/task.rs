@@ -203,14 +203,11 @@ pub fn try_advance_repeat(task: &mut Task, now: i64) -> bool {
         task.completion_log.drain(0..overflow);
     }
     mark_task_incomplete(task, now);
-    let (h, m) = local_hour_minute(next);
-    if h == 0 && m == 0 {
-        task.due_day = Some(format_local_day(next));
-        task.due_with_time = None;
-    } else {
-        task.due_with_time = Some(next);
-        task.due_day = None;
-    }
+    // 重复任务的每一次都带明确的墙钟。00:00 是用户显式选的时刻
+    // （`set_task_repeat_preset` 只在任务本来没有时刻时才回落到 09:00），
+    // 不能像以前那样悄悄降级成「全天」——那样提醒与排序都会变。
+    task.due_with_time = Some(next);
+    task.due_day = None;
     task.remind_at = match (previous_due, previous_remind, task.due_with_time) {
         (Some(old_due), Some(old_at), Some(new_due)) if old_due >= old_at => {
             let option = crate::reminder::milliseconds_diff_to_remind_option(old_due - old_at);
@@ -615,6 +612,22 @@ mod tests {
         );
         assert_eq!(t.completion_log.len(), 1, "重复任务完成要留痕");
         assert_eq!(t.completion_log[0].done_at, now);
+    }
+
+    #[test]
+    fn midnight_repeat_stays_timed() {
+        // 每天 00:00 的重复任务完成后仍是 00:00，不该被降级成全天。
+        let day = 24 * 60 * 60 * 1000i64;
+        let planned = crate::date::at_local_time("2026-01-02", 0, 0).expect("local midnight");
+        let now = planned + 1;
+        let mut t = create_task_draft("零点任务", None, None, Some(planned));
+        set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+        t.due_with_time = Some(planned);
+        assert!(try_advance_repeat(&mut t, now));
+        let next = t.due_with_time.expect("下一次仍应带时刻");
+        assert!(next > now);
+        assert!(next - planned <= day + 1);
+        assert_eq!(t.due_day, None::<String>, "不应变成全天任务");
     }
 
     #[test]

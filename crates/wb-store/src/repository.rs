@@ -13,6 +13,8 @@ pub struct MemoryWorkbenchRepository {
     projects: HashMap<String, Project>,
     buckets: HashMap<String, ProjectBucket>,
     today_order: Vec<String>,
+    /// 看板每列的拖拽顺序（列 id → 任务 id）。未拖过的列没有条目。
+    board_order: HashMap<String, Vec<String>>,
     tags: HashMap<String, Tag>,
     task_tags: HashMap<String, HashSet<String>>,
     notes: HashMap<String, Note>,
@@ -65,6 +67,7 @@ impl MemoryWorkbenchRepository {
             projects,
             buckets: HashMap::new(),
             today_order: Vec::new(),
+            board_order: HashMap::new(),
             tags: HashMap::new(),
             task_tags: HashMap::new(),
             notes: HashMap::new(),
@@ -137,6 +140,7 @@ impl MemoryWorkbenchRepository {
             projects: self.list_projects(),
             buckets: self.buckets.clone(),
             today_order: self.today_order.clone(),
+            board_order: self.board_order.clone(),
             tags: self.list_tags(),
             task_tags: self
                 .task_tags
@@ -176,6 +180,7 @@ impl MemoryWorkbenchRepository {
         }
         self.buckets = snap.buckets;
         self.today_order = snap.today_order;
+        self.board_order = snap.board_order;
         self.tags = snap.tags.into_iter().map(|t| (t.id.clone(), t)).collect();
         self.task_tags = snap
             .task_tags
@@ -284,6 +289,9 @@ impl MemoryWorkbenchRepository {
         self.tasks.remove(id);
         self.task_tags.remove(id);
         self.today_order.retain(|x| x != id);
+        for lane in self.board_order.values_mut() {
+            lane.retain(|x| x != id);
+        }
         // cascade children
         let children: Vec<_> = self
             .tasks
@@ -387,6 +395,28 @@ impl MemoryWorkbenchRepository {
 
     pub fn today_order(&self) -> &[String] {
         &self.today_order
+    }
+
+    /// 拖拽后的今日顺序整体落盘（顺序就是传进来的 id 序列）。
+    pub fn set_today_order(&mut self, ids: Vec<String>) {
+        if self.today_order == ids {
+            return;
+        }
+        self.today_order = ids;
+        self.touch();
+    }
+
+    /// 某一列（`active` / `backlog` / `done`）的手动顺序，没拖过就是空。
+    pub fn board_order(&self, lane: &str) -> &[String] {
+        self.board_order.get(lane).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn set_board_order(&mut self, lane: &str, ids: Vec<String>) {
+        if self.board_order(lane) == ids.as_slice() {
+            return;
+        }
+        self.board_order.insert(lane.to_string(), ids);
+        self.touch();
     }
 
     pub fn get_tag(&self, id: &str) -> Option<&Tag> {
@@ -1331,5 +1361,23 @@ mod tests {
             .map(|m| m.content)
             .collect();
         assert_eq!(left, vec!["one".to_string(), "ok".to_string()]);
+    }
+
+    #[test]
+    fn manual_order_round_trips_through_snapshot() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        repo.set_today_order(vec!["b".into(), "a".into()]);
+        repo.set_board_order("backlog", vec!["c".into(), "a".into()]);
+        // 写同样的顺序不应该再弄脏仓库。
+        repo.clear_dirty();
+        repo.set_today_order(vec!["b".into(), "a".into()]);
+        assert!(!repo.is_dirty());
+
+        let snap = repo.export_snapshot();
+        let mut restored = MemoryWorkbenchRepository::new();
+        restored.import_snapshot(snap);
+        assert_eq!(restored.today_order(), ["b", "a"]);
+        assert_eq!(restored.board_order("backlog"), ["c", "a"]);
+        assert!(restored.board_order("done").is_empty());
     }
 }

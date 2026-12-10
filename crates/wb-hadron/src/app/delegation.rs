@@ -273,7 +273,7 @@ mod tests {
             },
         );
 
-        let dels_pending = parse_delegations(&[e1.clone()], &HashMap::new());
+        let dels_pending = parse_delegations(std::slice::from_ref(&e1), &HashMap::new());
         assert_eq!(dels_pending[0].state, DelegationState::Pending);
 
         let dels_working = parse_delegations(&[e1.clone(), e2.clone()], &HashMap::new());

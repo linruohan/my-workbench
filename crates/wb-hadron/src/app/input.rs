@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn test_prompt_history_navigation_logic() {
-        let history = vec![
+        let history = [
             "cargo check".to_string(),
             "/stats".to_string(),
             "implement new feature".to_string(),

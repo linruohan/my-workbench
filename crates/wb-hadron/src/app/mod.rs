@@ -302,6 +302,11 @@ pub struct Chamber {
     /// The time window the Stats views (chat Stats tab + info Stats tab) aggregate over.
     /// Shared: the info panel is a modal overlay, never on-screen with the chat Stats tab.
     stats_window: StatsWindow,
+    /// 窗口是否在屏幕上（最小化或收进托盘时为 false）。
+    ///
+    /// 由宿主窗口的可见性回调写入。不可见时不跑工作区 / 进程树扫描，
+    /// 只保留 field + live 的轻量轮询，避免空转消耗 CPU 与磁盘 IO。
+    window_visible: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Projected messages of every archived session (`sessions/*/field.jsonl`), the
     /// history the wider [`StatsWindow`]s fold in. Loaded once at startup and rebuilt by
     /// [`Self::reload_archives_in_background`].
@@ -968,6 +973,14 @@ pub fn ensure_daemon_for_field(field_path: &Path) -> Option<std::process::Child>
 }
 
 impl Chamber {
+    /// 宿主拿这个标记，在自己的窗口可见性回调里写入 true / false。
+    ///
+    /// 不可见时 chamber 只保留 field + live 的轻量轮询，工作区扫描与
+    /// 进程树扫描全部停掉；恢复可见后下一轮就回到 400 ms。
+    pub fn window_visible_flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.window_visible.clone()
+    }
+
     /// 注入工作台设置的页签列表（顺序即左侧导航顺序）。
     ///
     /// hadron 只负责把它们渲染成 WORKBENCH 分组下的独立导航行；具体页面内容
@@ -1027,6 +1040,9 @@ impl Chamber {
         cx: &mut Context<Self>,
     ) -> Self {
         let repo_root = crate::vcs::repo_root_of(&path).to_path_buf();
+        // 宿主会通过 `window_visible_flag()` 拿这个标记，在窗口隐藏 / 最小化时
+        // 关掉工作区与进程树扫描。初始为 true：窗口刚开始就是可见的。
+        let window_visible = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         crate::theme::set_active_workspace(Some(path.clone()));
         let is_wsl = crate::wsl::is_wsl_unc_path(&repo_root);
         let files = if workspace_mode == WorkspaceMode::Selector || is_wsl {
@@ -2200,6 +2216,9 @@ impl Chamber {
         // early for a light poll (field, live, gates — no workspace/process scan);
         // the timer keeps running underneath as the fallback and the heavy-scan cadence.
         // The loop ends when the entity is dropped (`update` returns `Err`).
+        // 窗口收进托盘 / 最小化时宿主会把这里置为 false：只轮询 field + live，
+        // 工作区扫描与进程树扫描全部停掉，间隔也放慢。
+        let poll_visible = window_visible.clone();
         let rpc_subscription = (workspace_mode != WorkspaceMode::Selector)
             .then(|| crate::rpc_client::RpcSubscriptionHandle::spawn(path.clone()));
         let push_signal = rpc_subscription.as_ref().map(|s| s.signal());
@@ -2209,6 +2228,7 @@ impl Chamber {
         let mut poll_interval = reload::FIELD_POLL_INTERVAL;
         // 连续多少次轮询没有新内容（field_epoch 不变、也没 push）。
         let mut idle_streak: u32 = 0;
+        let mut was_visible = true;
         let mut last_field_epoch: Option<u64> = None;
         let mut timer_due = last_poll + poll_interval;
         cx.spawn(async move |this, cx| loop {
@@ -2286,17 +2306,28 @@ impl Chamber {
             };
 
             let is_wsl_path = crate::wsl::is_wsl_unc_path(&state.0);
+            let visible = poll_visible.load(std::sync::atomic::Ordering::Relaxed);
+            if visible != was_visible {
+                was_visible = visible;
+                // 从隐藏恢复：清掉空转计数，这次轮询之后自然回到 400 ms
+                // 并补一次完整扫描（不用在这里改 `poll_interval`，下面会算）。
+                if visible {
+                    idle_streak = 0;
+                }
+            }
             // 空转时把重活降频：工作区扫描/进程树只在“刚有变化”或每 10 个
             // tick 兜底一次时跑，Git/任务面板在前台时照旧每次扫。
             let idle = idle_streak >= reload::IDLE_LIGHT_AFTER;
             let idle_keepalive = tick_count.is_multiple_of(10);
-            let do_workspace_scan = !push_tick
+            let do_workspace_scan = visible
+                && !push_tick
                 && (!idle || idle_keepalive)
                 && (!is_wsl_path
                     || state.9
                     || tick_count.is_multiple_of(5)
                     || matches!(state.6, RightRailTab::Git | RightRailTab::Mission));
-            let scan_processes = !push_tick
+            let scan_processes = visible
+                && !push_tick
                 && (!idle || idle_keepalive)
                 && (state.13 || tick_count.is_multiple_of(5));
             if !push_tick {
@@ -2336,21 +2367,26 @@ impl Chamber {
             // 退到 2 s / 5 s，任何 field 变化或 push 立刻回到 400 ms。
             // `field_epoch` 为 None 说明写队列还没就绪，无法判断“有没有变”，
             // 这时宁可保持快轮询，避免漏掉新内容。
-            match poll.field_epoch {
-                Some(epoch) => {
-                    let changed = last_field_epoch != Some(epoch);
-                    last_field_epoch = Some(epoch);
-                    if push_tick || changed {
+            if !visible {
+                // 不可见时连退避都无所谓：统一降到最轻的节奏。
+                poll_interval = reload::HIDDEN_POLL_INTERVAL;
+            } else {
+                match poll.field_epoch {
+                    Some(epoch) => {
+                        let changed = last_field_epoch != Some(epoch);
+                        last_field_epoch = Some(epoch);
+                        if push_tick || changed {
+                            idle_streak = 0;
+                            poll_interval = reload::FIELD_POLL_INTERVAL;
+                        } else {
+                            idle_streak = idle_streak.saturating_add(1);
+                            poll_interval = reload::poll_interval_for_idle(idle_streak);
+                        }
+                    }
+                    None => {
                         idle_streak = 0;
                         poll_interval = reload::FIELD_POLL_INTERVAL;
-                    } else {
-                        idle_streak = idle_streak.saturating_add(1);
-                        poll_interval = reload::poll_interval_for_idle(idle_streak);
                     }
-                }
-                None => {
-                    idle_streak = 0;
-                    poll_interval = reload::FIELD_POLL_INTERVAL;
                 }
             }
 
@@ -2594,6 +2630,7 @@ impl Chamber {
             chat_tab: ChatTab::Chat,
             info_tab: InfoTab::Home,
             stats_window: StatsWindow::Current,
+            window_visible: window_visible.clone(),
             archived_messages,
             sessions,
             right_rail_tab: RightRailTab::Terminal,

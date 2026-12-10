@@ -2975,7 +2975,7 @@ mod tests {
             (1.12, 0.0), // Orchestrator apex
             (-0.75, 4.5),
             (0.3, 5.8),
-            (-1.2, 3.14),
+            (-1.2, std::f32::consts::PI),
         ];
 
         for (theta, phi) in test_cases {
