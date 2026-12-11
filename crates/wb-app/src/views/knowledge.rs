@@ -928,11 +928,16 @@ impl KnowledgePane {
     }
 
     fn kb_source_editor(&self, cx: &Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(cx.theme().mono_font_size)
-            .child(Editor::new(&self.editor).h(relative(1.)).p_0().border_0())
+        // 源码模式跟界面字体/字号走（Obsidian 同款）：底色已随主题，字体也和
+        // 右边渲染预览对齐；等宽字体只留给预览里的代码块。
+        div().size_full().child(
+            Editor::new(&self.editor)
+                .h(relative(1.))
+                .p_0()
+                .border_0()
+                .font_family(cx.theme().font_family.clone())
+                .text_size(cx.theme().font_size),
+        )
     }
 
     fn root(&self) -> Option<PathBuf> {
@@ -1429,8 +1434,7 @@ fn doc_stats(text: &str) -> (usize, usize) {
     (lines, chars)
 }
 
-/// Colors from `theme_only.css` (Obsidian snippet) that GPUI can actually paint:
-/// heading bars, wiki-gold links, coral quotes, GitHub-dark code panels.
+/// Preview 取色：全部从当前 `Theme` 派生，不自带固定色板。
 struct KbPreviewPalette {
     primary: Hsla,
     internal_link: Hsla,
@@ -1442,15 +1446,6 @@ struct KbPreviewPalette {
     selection: Hsla,
     table_head: Hsla,
     table_border: Hsla,
-    note: Hsla,
-    tip: Hsla,
-    warning: Hsla,
-    important: Hsla,
-    caution: Hsla,
-}
-
-fn hsl_css(h: f32, s: f32, l: f32) -> Hsla {
-    hsla(h / 360., s / 100., l / 100., 1.)
 }
 
 fn kb_preview_palette(theme: &Theme) -> KbPreviewPalette {
@@ -1462,50 +1457,31 @@ fn kb_preview_palette(theme: &Theme) -> KbPreviewPalette {
         code_bg: theme.secondary,
         code_border: theme.border,
         hr: theme.border,
-        selection: theme.primary.opacity(0.3),
+        selection: theme.selection,
         table_head: theme.secondary,
         table_border: theme.border,
-        note: theme.success,
-        tip: theme.accent,
-        warning: theme.warning,
-        important: theme.primary,
-        caution: theme.danger,
     }
 }
 
-fn kb_preview_palette_dark() -> KbPreviewPalette {
-    KbPreviewPalette {
-        primary: Hsla::from(rgb(0xf9826c)),
-        internal_link: hsl_css(37., 100., 50.),
-        bold: hsl_css(12., 65., 62.),
-        italic: hsl_css(346., 64., 57.),
-        code_bg: Hsla::from(rgb(0x161b22)),
-        code_border: Hsla::from(rgb(0x21262d)),
-        hr: hsl_css(270., 60., 40.),
-        selection: hsla(210. / 360., 0.37, 0.33, 0.45),
-        table_head: Hsla::from(rgb(0x21262d)),
-        table_border: Hsla::from(rgb(0x21262d)),
-        note: hsl_css(175., 45., 50.),
-        tip: hsl_css(80., 70., 32.),
-        warning: hsl_css(37., 100., 50.),
-        important: hsl_css(270., 65., 58.8),
-        caution: hsl_css(330., 85., 47.2),
-    }
+/// 六级标题的彩虹条颜色：从当前主题的基色取（preset 桥接把它们接到
+/// 各 preset 的点缀色上），不再硬编码 Obsidian snippet 的固定 HSL。
+fn kb_heading_accents(theme: &Theme) -> [Hsla; 6] {
+    [
+        theme.primary,
+        theme.magenta,
+        theme.yellow,
+        theme.green,
+        theme.cyan,
+        theme.blue,
+    ]
 }
 
-fn kb_heading_accent(level: u8) -> Hsla {
-    match level {
-        1 => hsl_css(270., 65., 58.8),
-        2 => hsl_css(330., 85., 47.2),
-        3 => hsl_css(37., 100., 50.),
-        4 => hsl_css(80., 70., 28.5),
-        5 => hsl_css(165., 100., 26.),
-        _ => hsl_css(175., 45., 50.),
-    }
+fn kb_heading_accent(level: u8, accents: &[Hsla; 6]) -> Hsla {
+    accents[(level as usize).clamp(1, 6) - 1]
 }
 
-fn kb_heading_style(level: u8, base: Pixels) -> StyleRefinement {
-    let accent = kb_heading_accent(level);
+fn kb_heading_style(level: u8, base: Pixels, accents: &[Hsla; 6]) -> StyleRefinement {
+    let accent = kb_heading_accent(level, accents);
     let size = kb_heading_size(level, base);
     let weight = match level {
         1 | 2 => FontWeight::EXTRA_BOLD,
@@ -1544,6 +1520,7 @@ fn kb_heading_size(level: u8, base: Pixels) -> Pixels {
 
 fn kb_preview_style(theme: &Theme, zoom: f32) -> TextViewStyle {
     let palette = kb_preview_palette(theme);
+    let accents = kb_heading_accents(theme);
     let mut code = StyleRefinement::default()
         .p_3()
         .rounded(px(8.))
@@ -1557,9 +1534,9 @@ fn kb_preview_style(theme: &Theme, zoom: f32) -> TextViewStyle {
     let mut style = TextViewStyle::default()
         .paragraph_gap(rems(0.85))
         .heading_font_size(kb_heading_size)
-        .heading(move |level| kb_heading_style(level, heading_base))
+        .heading(move |level| kb_heading_style(level, heading_base, &accents))
         .link(palette.internal_link)
-        .unresolved_link(palette.caution)
+        .unresolved_link(theme.danger)
         .list(
             StyleRefinement::default()
                 .text_color(palette.internal_link)
@@ -1618,12 +1595,15 @@ fn kb_preview_style(theme: &Theme, zoom: f32) -> TextViewStyle {
     style
 }
 
+/// callout 颜色在渲染时从当前主题解析（`pick` 是静态取色函数，
+/// 这样缓存在 `OnceLock` 里的扩展插件也能跟随主题切换）。
 fn kb_callout(
     label: &'static str,
     icon: IconName,
-    color: Hsla,
+    pick: fn(&Theme) -> Hsla,
 ) -> impl Fn(&mut Window, &mut App) -> Div + Send + Sync + 'static {
-    move |_, _| {
+    move |_, cx| {
+        let color = pick(cx.theme());
         v_flex()
             .p_3()
             .gap_2()
@@ -1647,65 +1627,59 @@ fn kb_markdown_extensions() -> MarkdownExtensions {
     static EXTENSIONS: std::sync::OnceLock<MarkdownExtensions> = std::sync::OnceLock::new();
     EXTENSIONS
         .get_or_init(|| {
-            let palette = kb_preview_palette_dark();
+            // callout 用语义色，渲染时才从当前主题解析，随 preset 走。
             MarkdownExtensions::default()
                 .frontmatter()
                 .plugin(FrontmatterPlugin::new())
-                .block_surface("note", kb_callout("笔记", IconName::Info, palette.note))
-                .block_surface("info", kb_callout("信息", IconName::Info, palette.note))
-                .block_surface("abstract", kb_callout("摘要", IconName::Info, palette.note))
-                .block_surface("summary", kb_callout("摘要", IconName::Info, palette.note))
-                .block_surface("tldr", kb_callout("要点", IconName::Info, palette.note))
-                .block_surface("faq", kb_callout("FAQ", IconName::Info, palette.note))
+                .block_surface("note", kb_callout("笔记", IconName::Info, |t| t.info))
+                .block_surface("info", kb_callout("信息", IconName::Info, |t| t.info))
+                .block_surface("abstract", kb_callout("摘要", IconName::Info, |t| t.info))
+                .block_surface("summary", kb_callout("摘要", IconName::Info, |t| t.info))
+                .block_surface("tldr", kb_callout("要点", IconName::Info, |t| t.info))
+                .block_surface("faq", kb_callout("FAQ", IconName::Info, |t| t.info))
                 .block_surface(
                     "tip",
-                    kb_callout("提示", IconName::CircleCheck, palette.tip),
+                    kb_callout("提示", IconName::CircleCheck, |t| t.success),
                 )
                 .block_surface(
                     "hint",
-                    kb_callout("提示", IconName::CircleCheck, palette.tip),
+                    kb_callout("提示", IconName::CircleCheck, |t| t.success),
                 )
                 .block_surface(
                     "todo",
-                    kb_callout("待办", IconName::CircleCheck, palette.tip),
+                    kb_callout("待办", IconName::CircleCheck, |t| t.success),
                 )
                 .block_surface(
                     "success",
-                    kb_callout("成功", IconName::CircleCheck, palette.tip),
+                    kb_callout("成功", IconName::CircleCheck, |t| t.success),
                 )
                 .block_surface(
                     "warning",
-                    kb_callout("警告", IconName::TriangleAlert, palette.warning),
+                    kb_callout("警告", IconName::TriangleAlert, |t| t.warning),
                 )
                 .block_surface(
                     "important",
-                    kb_callout("重要", IconName::Star, palette.important),
+                    kb_callout("重要", IconName::Star, |t| t.primary),
                 )
-                .block_surface(
-                    "example",
-                    kb_callout("示例", IconName::Star, palette.important),
-                )
+                .block_surface("example", kb_callout("示例", IconName::Star, |t| t.primary))
                 .block_surface(
                     "caution",
-                    kb_callout("注意", IconName::CircleX, palette.caution),
+                    kb_callout("注意", IconName::CircleX, |t| t.danger),
                 )
                 .block_surface(
                     "danger",
-                    kb_callout("危险", IconName::CircleX, palette.caution),
+                    kb_callout("危险", IconName::CircleX, |t| t.danger),
                 )
-                .block_surface(
-                    "bug",
-                    kb_callout("缺陷", IconName::CircleX, palette.caution),
-                )
-                .block_surface(
-                    "error",
-                    kb_callout("错误", IconName::CircleX, palette.caution),
-                )
+                .block_surface("bug", kb_callout("缺陷", IconName::CircleX, |t| t.danger))
+                .block_surface("error", kb_callout("错误", IconName::CircleX, |t| t.danger))
                 .block_surface(
                     "failure",
-                    kb_callout("失败", IconName::CircleX, palette.caution),
+                    kb_callout("失败", IconName::CircleX, |t| t.danger),
                 )
-                .block_surface("quote", kb_callout("引用", IconName::Info, palette.italic))
+                .block_surface(
+                    "quote",
+                    kb_callout("引用", IconName::Info, |t| t.foreground),
+                )
         })
         .clone()
 }
@@ -3318,7 +3292,7 @@ fn markdown_scroll_outline(source: &str) -> ScrollOutline {
 mod tests {
     use super::{
         KbMode, apply_preview_task_toggle, build_kb_tree, file_uri_to_path, highlights_for_preview,
-        kb_heading_accent, kb_heading_size, kb_preview_palette_dark, markdown_heading_range,
+        kb_heading_accent, kb_heading_accents, kb_heading_size, markdown_heading_range,
         markdown_scroll_outline, parse_wiki_href, preview_markdown_in, resolve_preview_image_path,
         wikilinks_for_preview_in,
     };
@@ -3531,10 +3505,17 @@ more
     }
 
     #[test]
-    fn heading_accents_follow_theme_snippet_levels() {
-        assert_eq!(kb_heading_accent(1), super::hsl_css(270., 65., 58.8));
-        assert_eq!(kb_heading_accent(2), super::hsl_css(330., 85., 47.2));
-        assert_eq!(kb_heading_accent(3), super::hsl_css(37., 100., 50.));
+    fn heading_accents_follow_theme() {
+        let theme = gpui_kit::component::Theme::default();
+        let accents = kb_heading_accents(&theme);
+        assert_eq!(kb_heading_accent(1, &accents), theme.primary);
+        assert_eq!(kb_heading_accent(2, &accents), theme.magenta);
+        assert_eq!(kb_heading_accent(3, &accents), theme.yellow);
+        assert_eq!(kb_heading_accent(4, &accents), theme.green);
+        assert_eq!(kb_heading_accent(5, &accents), theme.cyan);
+        assert_eq!(kb_heading_accent(6, &accents), theme.blue);
+        // 越界级别收敛到最后一档，不会 panic。
+        assert_eq!(kb_heading_accent(9, &accents), theme.blue);
         assert_eq!(kb_heading_size(1, px(16.)), px(32.));
         assert_eq!(kb_heading_size(2, px(16.)), px(25.6));
         assert_eq!(kb_heading_size(3, px(16.)), px(20.8));
@@ -3571,15 +3552,6 @@ more
         let marker = preview.find("[ ]").map(|i| i..i + 3).unwrap();
         let next = apply_preview_task_toggle(source, &preview, marker, true).unwrap();
         assert_eq!(next, "见 [[note]]\n- [x] 待办\n");
-    }
-
-    #[test]
-    fn preview_palette_keeps_snippet_accents() {
-        let palette = kb_preview_palette_dark();
-        assert_eq!(palette.italic, super::hsl_css(346., 64., 57.));
-        assert_eq!(palette.note, super::hsl_css(175., 45., 50.));
-        assert_eq!(palette.warning, super::hsl_css(37., 100., 50.));
-        assert_eq!(palette.caution, super::hsl_css(330., 85., 47.2));
     }
 }
 

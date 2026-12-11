@@ -4,6 +4,7 @@
 //! markdown/message rows). These borrow `&self`/`&mut self` and paint from live state.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 mod roster;
 mod titlebar;
@@ -39,6 +40,10 @@ impl Render for Chamber {
         if self.workspace_mode == WorkspaceMode::Selector {
             return self.render_project_selector(window, cx).into_any_element();
         }
+
+        // 字号由全局 `Theme` 说了算（嵌入模式下由工作台外观设置投影）：
+        // 聊天正文等 `&self` 行构造函数靠这个缓存排版。
+        self.ui_font_px = cx.theme().font_size.as_f32();
 
         let frame_start = std::env::var_os("HADRON_FRAME_TIMING")
             .is_some()

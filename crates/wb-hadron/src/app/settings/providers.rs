@@ -434,31 +434,36 @@ impl super::Chamber {
                 .to_string()
         };
 
+        // 嵌入模式下颜色与界面字体/字号都归宿主（工作台「外观」页 / 标题栏齿轮）管，
+        // 这里再摆一份只会出现两个值、两套入口。代码字体仍由 chamber 管。
+        let host_owns_appearance = self.embedded;
         let typography_card = settings_card_section(
             "Typography & Appearance",
             Some(IconName::Palette),
             v_flex()
                 .gap_3()
-                .child(settings_field(
-                    "Color theme preset",
-                    Some("Curated dark surfaces (Obsidian Neutral, OLED True Black, Midnight Slate, Tokyo Dark) or custom themes."),
-                    self.theme_preset_select(window, cx),
-                ))
-                .child(settings_field(
-                    "Primary accent color",
-                    Some("Accent hue for active indicators, focus outlines, and badges."),
-                    self.accent_choice_select(window, cx),
-                ))
-                .child(settings_field(
-                    "UI font family",
-                    Some("Font used across buttons, menus, labels, and chat prose. Verified regular + bold faces."),
-                    self.ui_font_select(window, cx),
-                ))
-                .child(settings_field(
-                    "UI font size",
-                    Some("Base font size for application interface elements."),
-                    self.ui_font_size_select(window, cx),
-                ))
+                .when(!host_owns_appearance, |card| {
+                    card.child(settings_field(
+                        "Color theme preset",
+                        Some("Curated dark surfaces (Obsidian Neutral, OLED True Black, Midnight Slate, Tokyo Dark) or custom themes."),
+                        self.theme_preset_select(window, cx),
+                    ))
+                    .child(settings_field(
+                        "Primary accent color",
+                        Some("Accent hue for active indicators, focus outlines, and badges."),
+                        self.accent_choice_select(window, cx),
+                    ))
+                    .child(settings_field(
+                        "UI font family",
+                        Some("Font used across buttons, menus, labels, and chat prose. Verified regular + bold faces."),
+                        self.ui_font_select(window, cx),
+                    ))
+                    .child(settings_field(
+                        "UI font size",
+                        Some("Base font size for application interface elements."),
+                        self.ui_font_size_select(window, cx),
+                    ))
+                })
                 .child(settings_field(
                     "Code / Monospace font family",
                     Some("Font used for terminals, diffs, hashes, and code blocks."),
@@ -818,7 +823,7 @@ impl super::Chamber {
                                                     )
                                                 });
                                                 theme::set_active_custom_theme(Some(new_theme));
-                                                Self::apply_theme_and_typography(cx, &this.prefs);
+                                                Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                                                 this.show_toast(
                                                     toasts::ToastKind::Success,
                                                     "Created new custom theme",
@@ -867,7 +872,7 @@ impl super::Chamber {
                                                     )
                                                 });
                                                 theme::set_active_custom_theme(Some(new_theme));
-                                                Self::apply_theme_and_typography(cx, &this.prefs);
+                                                Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                                                 this.show_toast(
                                                     toasts::ToastKind::Success,
                                                     "Created new custom theme copy",
@@ -941,7 +946,7 @@ impl super::Chamber {
                                                 this.theme_selected_token = None;
                                                 let _ = config::save(&this.prefs);
                                                 theme::set_active_custom_theme(None);
-                                                Self::apply_theme_and_typography(cx, &this.prefs);
+                                                Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                                                 this.show_toast(
                                                     toasts::ToastKind::Success,
                                                     "Reset to Obsidian Neutral preset",
@@ -1183,7 +1188,8 @@ impl super::Chamber {
             .gap_4()
             .child(typography_card)
             .child(chat_display_card)
-            .child(custom_theme_card)
+            // 自定义主题引擎会写 chamber.json 并重刷全局颜色，嵌入模式统一归宿主管。
+            .when(!host_owns_appearance, |col| col.child(custom_theme_card))
             .child(live_preview_card)
     }
 
@@ -3689,7 +3695,7 @@ impl super::Chamber {
             self.prefs.theme_preset = None;
             let _ = config::save(&self.prefs);
             theme::set_active_custom_theme(Some(new_theme));
-            Self::apply_theme_and_typography(cx, &self.prefs);
+            Self::apply_theme_and_typography_for(cx, &self.prefs, !self.embedded);
         }
 
         self.theme_selected_token = Some(token);
@@ -3728,7 +3734,7 @@ impl super::Chamber {
         }
         let _ = config::save(&self.prefs);
         theme::set_active_custom_theme(self.prefs.custom_theme.clone());
-        Self::apply_theme_and_typography(cx, &self.prefs);
+        Self::apply_theme_and_typography_for(cx, &self.prefs, !self.embedded);
         cx.refresh_windows();
         cx.notify();
     }

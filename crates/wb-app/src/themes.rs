@@ -102,6 +102,10 @@ fn apply_named_theme(name: &str, cx: &mut App) -> bool {
     };
     let config = Rc::new(config);
     Theme::update(cx, |theme| theme.apply_config(&config));
+    // 内嵌 chamber 的取色 helper（bg_surface / accent / 语法色等）跟着同一个
+    // preset 走；否则它会在工作区切换等时机用 chamber.json 的 preset 重刷
+    // 全局 Theme，把这里刚换好的颜色盖回去。
+    wb_hadron::theme::sync_embedded_preset(name);
     true
 }
 

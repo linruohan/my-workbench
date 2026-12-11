@@ -773,6 +773,18 @@ pub struct Chamber {
     #[allow(dead_code)]
     pub(super) audio_manager: audio::AudioTelemetryManager,
     pub(super) workspace_mode: WorkspaceMode,
+    /// 嵌入式（工作台窗口内）运行时为 `true`。
+    ///
+    /// 界面字体与字号在嵌入模式下由宿主（`wb-app` 的外观设置 / 标题栏齿轮）负责，
+    /// chamber 自己的设置卡不再重复提供这两项，也不去覆盖全局 `Theme` 的字体；
+    /// 否则两套 prefs 会抢同一个字段，设置页里同一个字号会出现两个值。
+    pub(super) embedded: bool,
+    /// 当前界面字号（px），每帧从全局 `Theme` 刷新。
+    ///
+    /// 聊天正文与内嵌 Markdown 预览要按用户选的「字号」排版；这些行构造函数
+    /// 只有 `&self`、拿不到 `App`，所以在这里缓存一份，避免再去读 chamber.json
+    /// 里可能已经过时的 `ui_font_size`。
+    pub(super) ui_font_px: f32,
     pub(super) selector_search: Entity<InputState>,
     pub(super) project_switcher_open: bool,
     pub(super) events: Vec<Event>,
@@ -1022,6 +1034,10 @@ impl Chamber {
         );
         // 设置页默认落在「General → Appearance」，而不是身份编辑页。
         chamber.select_settings_target(SettingsTarget::Appearance, window, cx);
+        // 界面字体/字号、颜色与 active preset 都交给宿主管（见
+        // `apply_theme_and_typography_for`），这里只把 chamber 的代码字体投影一次。
+        chamber.embedded = true;
+        Self::apply_theme_and_typography_for(cx, &chamber.prefs, false);
         chamber
     }
 }
@@ -1759,7 +1775,7 @@ impl Chamber {
                         this.prefs.custom_theme = None;
                     }
                     let _ = config::save(&this.prefs);
-                    Self::apply_theme_and_typography(cx, &this.prefs);
+                    Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                     let label = if let Some(c) = &this.prefs.custom_theme {
                         format!("Custom Theme ({})", c.name)
                     } else {
@@ -1788,7 +1804,7 @@ impl Chamber {
                     let accent = config::AccentChoice::from_str(val);
                     this.prefs.accent_choice = accent;
                     let _ = config::save(&this.prefs);
-                    Self::apply_theme_and_typography(cx, &this.prefs);
+                    Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                     let label = accent.unwrap_or_default().label();
                     this.show_toast(
                         toasts::ToastKind::Success,
@@ -1812,7 +1828,7 @@ impl Chamber {
                         this.prefs.ui_font_family = Some(val.to_string());
                     }
                     let _ = config::save(&this.prefs);
-                    Self::apply_theme_and_typography(cx, &this.prefs);
+                    Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                     cx.refresh_windows();
                     cx.notify();
                 },
@@ -1834,7 +1850,7 @@ impl Chamber {
                             this.prefs.ui_font_size = Some(sz);
                         }
                         let _ = config::save(&this.prefs);
-                        Self::apply_theme_and_typography(cx, &this.prefs);
+                        Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                         cx.refresh_windows();
                         cx.notify();
                     }
@@ -1853,7 +1869,7 @@ impl Chamber {
                         this.prefs.mono_font_family = Some(val.to_string());
                     }
                     let _ = config::save(&this.prefs);
-                    Self::apply_theme_and_typography(cx, &this.prefs);
+                    Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                     cx.refresh_windows();
                     cx.notify();
                 },
@@ -1875,7 +1891,7 @@ impl Chamber {
                             this.prefs.mono_font_size = Some(sz);
                         }
                         let _ = config::save(&this.prefs);
-                        Self::apply_theme_and_typography(cx, &this.prefs);
+                        Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                         cx.refresh_windows();
                         cx.notify();
                     }
@@ -2912,6 +2928,8 @@ impl Chamber {
             update_state: UpdateState::default(),
             audio_manager,
             workspace_mode,
+            embedded: false,
+            ui_font_px: gpui_kit::component::Theme::global(cx).font_size.as_f32(),
             selector_search,
             project_switcher_open: false,
             events,
@@ -3216,10 +3234,36 @@ impl Chamber {
 
     /// Apply typography preferences (families and font sizes) and color presets to gpui-component's Theme.
     pub(super) fn apply_theme_and_typography(cx: &mut App, prefs: &ChamberPrefs) {
-        let ui_font = font_family_with_a_real_bold(cx, prefs.ui_font_family.as_deref());
+        Self::apply_theme_and_typography_for(cx, prefs, true)
+    }
+
+    /// 同上，但 `apply_ui_typography` 为 `false`（嵌入模式）时，颜色、界面字体/字号
+    /// 与 active preset 全部由宿主投影（`wb-app` 的「外观」设置/标题栏齿轮写全局
+    /// `Theme` 并调 `theme::sync_embedded_preset`），这里只把 chamber 独管的代码字体
+    /// 写进全局 `Theme`。
+    ///
+    /// 不这样收帧的话，两套 prefs 会抢同一个全局字段：同一个字号出现两个值
+    /// （英文卡的 UI font size 是 chamber.json，中文卡的「字号」是工作台 prefs），
+    /// 工作区切换等时机还会用 chamber.json 的 preset 重刷宿主刚换好的颜色。
+    pub(super) fn apply_theme_and_typography_for(
+        cx: &mut App,
+        prefs: &ChamberPrefs,
+        apply_ui_typography: bool,
+    ) {
+        // 代码字体只有 chamber 一侧在管（工作台没有对应设置项），两种模式都投影。
         let mono_font = mono_family_with_a_real_bold(cx, prefs.mono_font_family.as_deref());
-        let ui_size = prefs.ui_font_size.unwrap_or(14.0);
         let mono_size = prefs.mono_font_size.unwrap_or(13.0);
+        if !apply_ui_typography {
+            let t = gpui_kit::component::Theme::global_mut(cx);
+            t.mono_font_family = mono_font;
+            t.mono_font_size = px(mono_size);
+            return;
+        }
+
+        // 探测与读取都要在取 `Theme::global_mut` 之前做完。
+        let ui_font = font_family_with_a_real_bold(cx, prefs.ui_font_family.as_deref());
+        let ui_size = prefs.ui_font_size.unwrap_or(14.0);
+        let highlight_theme = widgets::github_syntax_theme();
 
         if let Some(custom) = &prefs.custom_theme {
             theme::set_active_custom_theme(Some(custom.clone()));
@@ -3271,10 +3315,10 @@ impl Chamber {
         t.window_border = theme::window_border().into();
         t.tokens.background = gpui_kit::Hsla::from(bg_surf).into();
         t.mode = gpui_kit::component::ThemeMode::Dark;
-        t.highlight_theme = widgets::github_syntax_theme();
+        t.highlight_theme = highlight_theme;
         t.font_family = ui_font;
-        t.mono_font_family = mono_font;
         t.font_size = px(ui_size);
+        t.mono_font_family = mono_font;
         t.mono_font_size = px(mono_size);
     }
 }

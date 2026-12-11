@@ -281,6 +281,9 @@ wb-domain
 ## 10. 外观与性能
 
 - 主题：浅色 / 深色 / 跟随系统；`prefs.json` 的 `themeMode` 为主，保存时同步写 `theme.json`；可设 `uiFont`。
+- 主题桥接 `wb_hadron::theme_config` 把 preset 展开成 `gpui_kit::ThemeConfig` 时，**颜色与 `highlight`（编辑器底色、行号、状态色、语法色）一起给**：`Theme::apply_config` 只在 `highlight` 存在时才替换 gpui-kit 默认的 Default Light 高亮主题，漏了它知识库源码、JSON 文本框这类 `Editor` 会在深色界面里继续用白底 + 浅色语法色（源码模式与渲染预览对不上）。
+- 全局 `Theme` 只有一个写入方：宿主（`wb-app` 的外观页 / 标题栏齿轮）负责颜色、界面字体/字号与 active preset；chamber 在嵌入模式下只投影代码字体（`apply_theme_and_typography_for(.., false)`），也不再调 `theme::set_active_preset`，改由宿主每次应用主题时调 `wb_hadron::theme::sync_embedded_preset(name)` 让 chamber 的取色 helper（`bg_surface` / 语法色等）跟随同一个 preset。嵌入设置卡里不再展示 Color theme preset / Primary accent / 自定义主题引擎这三处颜色入口，避免两套 prefs 打架。
+- 知识库预览的标题彩虹色与 callout 从全局 `Theme` 基色取：`theme_config` 经 serde `"base.*"` 键把 preset 点缀色注入基色（`ThemeConfigColors` 的基色字段私有，只能这么写），六级标题依次映射 primary/magenta/yellow/green/cyan/blue，callout 按语义取 info/success/warning/primary/danger。源码面板用界面字体 + 全局字号（Obsidian 同款），等宽字体只留给预览里的代码块。
 - 系统字体经 Rust `font-kit` 扫描，应用于界面字体与内嵌网页默认字体；搜索支持中文名与文件名别名。
 - Agent 消息与 Markdown 实时预览使用窗口化渲染；长列表按需渲染。
 - 动画短、可关；`prefers-reduced-motion` 归零。

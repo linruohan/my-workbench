@@ -444,6 +444,21 @@ pub fn set_active_accent(choice: crate::config::AccentChoice) {
     set_active_accent_rgb(choice.rgb());
 }
 
+/// 嵌入模式（`wb-app` 工作台）下 chamber 的取色跟随宿主选的 preset。
+///
+/// 工作台每次应用主题时调用：让 `bg_surface` / `accent` / 语法色这些
+/// helper 与全局 `Theme`（`theme_config` 桥接）保持同一来源，
+/// chamber 不再自己读 `chamber.json` 里的 preset。非 preset 名返回 `false`。
+pub fn sync_embedded_preset(name: &str) -> bool {
+    let Some(preset) = crate::config::ThemePreset::from_str(name) else {
+        return false;
+    };
+    set_active_custom_theme(None);
+    set_active_preset(preset);
+    set_active_accent(crate::config::AccentChoice::default());
+    true
+}
+
 pub fn set_active_accent_rgb(color: Rgba) {
     let r = (color.r * 255.0).round() as u32;
     let g = (color.g * 255.0).round() as u32;

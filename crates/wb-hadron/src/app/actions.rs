@@ -2150,7 +2150,7 @@ impl Chamber {
                     self.prefs.theme_preset = Some(preset);
                     self.prefs.custom_theme = None;
                     let _ = config::save(&self.prefs);
-                    Self::apply_theme_and_typography(cx, &self.prefs);
+                    Self::apply_theme_and_typography_for(cx, &self.prefs, !self.embedded);
                     self.show_toast(
                         toasts::ToastKind::Success,
                         format!("Theme set to {}", preset.label()),
@@ -2170,7 +2170,7 @@ impl Chamber {
                         self.prefs.custom_theme = Some(custom);
                         self.prefs.theme_preset = None;
                         let _ = config::save(&self.prefs);
-                        Self::apply_theme_and_typography(cx, &self.prefs);
+                        Self::apply_theme_and_typography_for(cx, &self.prefs, !self.embedded);
                         self.show_toast(
                             toasts::ToastKind::Success,
                             format!("Custom theme set to {name}"),

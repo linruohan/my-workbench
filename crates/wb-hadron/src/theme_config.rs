@@ -7,6 +7,7 @@
 
 use crate::config::{ThemeDefinition, ThemePreset};
 use crate::theme::ResolvedTheme;
+use gpui_kit::component::highlighter::HighlightThemeStyle;
 use gpui_kit::component::{ThemeConfig, ThemeMode};
 use gpui_kit::{Rgba, SharedString};
 
@@ -94,6 +95,7 @@ pub fn theme_config(name: &str) -> Option<ThemeConfig> {
     config.radius_lg = Some(8);
     config.window_radius = Some(12);
     config.shadow = Some(false);
+    config.highlight = Some(highlight_style(&r));
 
     let c = &mut config.colors;
 
@@ -258,7 +260,117 @@ pub fn theme_config(name: &str) -> Option<ThemeConfig> {
     c.description_list_label = Some(hex(r.bg_surface));
     c.description_list_label_foreground = Some(hex(r.text_secondary));
 
+    // base 色走 serde 注入（字段私有），预览标题彩虹色 / callout 从这些取。
+    let config = inject_base_colors(config, &r);
+
     Some(config)
+}
+
+/// `ThemeConfigColors` 的 base 色字段是私有的，只能通过 serde 的 `"base.*"` 键
+/// 写入：序列化后注入再反序列化回来。基色接到 preset 的点缀色上，
+/// 知识库预览的标题彩虹色与 callout 都从这里取。
+fn inject_base_colors(mut config: ThemeConfig, r: &ResolvedTheme) -> ThemeConfig {
+    let Ok(mut value) = serde_json::to_value(&config) else {
+        return config;
+    };
+    let Some(colors) = value.get_mut("colors").and_then(|c| c.as_object_mut()) else {
+        return config;
+    };
+    let mut put = |key: &str, color: SharedString| {
+        colors.insert(
+            key.to_string(),
+            serde_json::Value::String(color.to_string()),
+        );
+    };
+    put("base.red", hex(r.status_error));
+    put("base.red.light", hex(lighten(r.status_error, 0.15)));
+    put("base.green", hex(r.glow_green));
+    put("base.green.light", hex(lighten(r.glow_green, 0.15)));
+    put("base.yellow", hex(r.glow_amber));
+    put("base.yellow.light", hex(lighten(r.glow_amber, 0.15)));
+    put("base.blue", hex(r.link));
+    put("base.blue.light", hex(lighten(r.link, 0.15)));
+    put("base.magenta", hex(r.glow_pink));
+    put("base.magenta.light", hex(lighten(r.glow_pink, 0.15)));
+    put("base.cyan", hex(r.glow_blue));
+    put("base.cyan.light", hex(lighten(r.glow_blue, 0.15)));
+    if let Ok(parsed) = serde_json::from_value(value) {
+        config = parsed;
+    }
+    config
+}
+
+/// 语法高亮 / 代码编辑器配色，跟 preset 一起展开。
+///
+/// `gpui_kit` 的 `Theme::default()` 自带的是 **Default Light** 高亮主题
+/// （`editor.background = #ffffff`），而 `Theme::apply_config` 只在
+/// `ThemeConfig::highlight` 有值时才替换它。所以桥接 preset 时若只写 `colors`，
+/// 所有 `Editor`（知识库源码、设置里的 JSON 文本框）都会继续用白底和浅色主题的
+/// 语法色：深色界面里源码模式就是一块白板，和右边的渲染预览完全对不上。
+///
+/// 这里把编辑器底色、行号、状态色与语法色一起按 preset 生成，
+/// `Theme::apply_config` 会据此生成配套的 `HighlightTheme`。
+fn highlight_style(r: &ResolvedTheme) -> HighlightThemeStyle {
+    // 语法色名与 `app/widgets.rs` 的 GitHub Dark 映射对齐，用 preset 的解析色替换。
+    // 分两块拼：`json!` 每多一个键都会加深一层宏递归，44 条写在一块会撞上默认的 128 层上限。
+    let mut value = serde_json::json!({
+        // 与右侧渲染预览同底（页面底色 `bg_base`），源码/分栏两侧不再一块白一块黑。
+        "editor.background": hex(r.bg_base),
+        "editor.foreground": hex(r.text_primary),
+        "editor.active_line.background": hex(with_alpha(r.text_primary, 0.05)),
+        "editor.line_number": hex(with_alpha(r.text_secondary, 0.85)),
+        "editor.active_line_number": hex(r.text_primary),
+        "editor.invisible": hex(with_alpha(r.text_muted, 0.5)),
+        "error": hex(r.status_error),
+        "warning": hex(r.status_warning),
+        "info": hex(r.status_info),
+        "success": hex(r.status_success),
+        "hint": hex(r.status_info),
+        "syntax": {}
+    });
+    value["syntax"] = serde_json::json!({
+        "attribute": { "color": hex(r.syntax_attribute) },
+        "boolean": { "color": hex(r.syntax_boolean) },
+        "comment": { "color": hex(r.syntax_comment) },
+        "comment.doc": { "color": hex(r.syntax_comment) },
+        "constant": { "color": hex(r.syntax_constant) },
+        "constructor": { "color": hex(r.syntax_function) },
+        "embedded": { "color": hex(r.text_primary) },
+        "emphasis": { "color": hex(r.syntax_variable), "font_style": "italic" },
+        "emphasis.strong": { "color": hex(r.syntax_variable), "font_weight": 700 },
+        "enum": { "color": hex(r.syntax_type) },
+        "function": { "color": hex(r.syntax_function) },
+        "hint": { "color": hex(r.syntax_comment) },
+        "keyword": { "color": hex(r.syntax_keyword) },
+        "label": { "color": hex(r.syntax_function) },
+        "link_text": { "color": hex(r.link) },
+        "link_uri": { "color": hex(r.syntax_string) },
+        "number": { "color": hex(r.syntax_number) },
+        "operator": { "color": hex(r.syntax_operator) },
+        "predictive": { "color": hex(r.text_muted) },
+        "preproc": { "color": hex(r.syntax_keyword) },
+        "primary": { "color": hex(r.syntax_punctuation) },
+        "property": { "color": hex(r.syntax_type) },
+        "punctuation": { "color": hex(r.syntax_punctuation) },
+        "punctuation.bracket": { "color": hex(r.syntax_punctuation) },
+        "punctuation.delimiter": { "color": hex(r.syntax_delimiter) },
+        "punctuation.list_marker": { "color": hex(r.syntax_tag) },
+        "punctuation.special": { "color": hex(r.syntax_keyword) },
+        "string": { "color": hex(r.syntax_string) },
+        "string.escape": { "color": hex(r.syntax_tag), "font_weight": 700 },
+        "string.regex": { "color": hex(r.syntax_string) },
+        "string.special": { "color": hex(r.syntax_type) },
+        "string.special.symbol": { "color": hex(r.syntax_type) },
+        "tag": { "color": hex(r.syntax_tag) },
+        "text.code.span": { "color": hex(r.syntax_tag) },
+        "text.literal": { "color": hex(r.syntax_tag) },
+        "title": { "color": hex(r.syntax_type), "font_weight": 700 },
+        "type": { "color": hex(r.syntax_type) },
+        "variable": { "color": hex(r.syntax_variable) },
+        "variable.special": { "color": hex(r.syntax_variable) },
+        "variant": { "color": hex(r.syntax_type) }
+    });
+    serde_json::from_value(value).expect("preset highlight style must deserialize")
 }
 
 #[cfg(test)]
@@ -277,12 +389,75 @@ mod tests {
             assert!(config.colors.list.is_some(), "{name} 缺 list");
             assert!(config.colors.table.is_some(), "{name} 缺 table");
             assert!(config.colors.sidebar.is_some(), "{name} 缺 sidebar");
+            // 基色也要给：知识库预览的标题彩虹色与 callout 从这些取。
+            // 字段私有，从序列化结果验证注入是否生效。
+            let value = serde_json::to_value(&config).unwrap();
+            let colors = value["colors"].as_object().unwrap();
+            for key in [
+                "base.red",
+                "base.green",
+                "base.yellow",
+                "base.blue",
+                "base.magenta",
+                "base.cyan",
+            ] {
+                assert!(colors.contains_key(key), "{name} 缺 {key}");
+            }
+            // 六个基色互不相同，标题彩虹条才可分辨。
+            let bases: Vec<&str> = [
+                "base.red",
+                "base.green",
+                "base.yellow",
+                "base.blue",
+                "base.magenta",
+                "base.cyan",
+            ]
+            .iter()
+            .map(|&k| colors[k].as_str().unwrap())
+            .collect();
+            for pair in bases.windows(2) {
+                assert_ne!(pair[0], pair[1], "{name} 基色重复: {pair:?}");
+            }
             assert!(
                 config.colors.button_primary.is_some(),
                 "{name} 缺 button_primary"
             );
             assert!(config.colors.link.is_some(), "{name} 缺 link");
             assert!(config.colors.success.is_some(), "{name} 缺 success");
+            // 高亮主题必须跟着 preset 走：缺了它 Editor 会回落到 Default Light 的白底。
+            let highlight = config
+                .highlight
+                .as_ref()
+                .unwrap_or_else(|| panic!("{name} 缺 highlight"));
+            assert!(
+                highlight.editor_background.is_some(),
+                "{name} 缺 editor.background"
+            );
+            assert!(
+                highlight.syntax.keyword.is_some(),
+                "{name} 缺 syntax.keyword"
+            );
+            assert!(highlight.syntax.string.is_some(), "{name} 缺 syntax.string");
+        }
+    }
+
+    /// 代码编辑器底色跟着 preset 走，不能再是 Default Light 的白底。
+    #[test]
+    fn highlight_background_is_dark_per_preset() {
+        let obsidian = theme_config("Obsidian").unwrap();
+        let style = obsidian.highlight.expect("Obsidian 应带 highlight");
+        let expected = crate::config::parse_hex_color("#171717").unwrap();
+        assert_eq!(style.editor_background, Some(expected.into()));
+        assert_ne!(
+            style.editor_background,
+            Some(gpui_kit::Hsla::from(gpui_kit::rgb(0xffffff)))
+        );
+
+        // 每个 preset 的底色都不一样（OLED 真黑 vs 东京暗蓝），不能写死一家。
+        for name in PRESET_NAMES {
+            let config = theme_config(name).unwrap();
+            let bg = config.highlight.unwrap().editor_background.unwrap();
+            assert!(bg.l < 0.4, "{name} 的编辑器底色应是深色（当前 {bg:?}）");
         }
     }
 

@@ -2202,7 +2202,9 @@ impl super::Chamber {
             }
         };
 
-        let ui_size = self.prefs.ui_font_size.unwrap_or(14.0);
+        // 会话正文跟当前全局字号走（`render` 每帧刷新 `ui_font_px`）；
+        // 再用 chamber.json 里的 14px 会把聊天正文和设置里选的字号拉开。
+        let ui_size = self.ui_font_px;
         div()
             .id(SharedString::from(format!("md-body-{view}-{ix}")))
             .w_full()
@@ -2213,7 +2215,7 @@ impl super::Chamber {
                 gpui_kit::component::text::TextView::markdown((view, ix), content)
                     .selectable(true)
                     .style(markdown_style(
-                        self.prefs.ui_font_size,
+                        Some(ui_size),
                         self.prefs.code_block_word_wrap,
                     ))
                     .markdown_extensions(crate::mermaid::plugin::chamber_markdown_extensions())
