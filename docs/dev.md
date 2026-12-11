@@ -57,6 +57,21 @@ cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 
 JSON 字段名保持 camelCase，与历史 Tauri 快照兼容。
 
+## 性能基线
+
+热路径相关改动前后各跑一遍，用最小值（`bench_` 用例里已经取最小值）比较相对差：
+
+```bash
+cargo test -p wb-domain --lib -- --ignored --nocapture bench_
+cargo test -p wb-store  --lib -- --ignored --nocapture bench_
+cargo test -p wb-host   --lib -- --ignored --nocapture bench_
+cargo test -p wb-app --bin my-workbench -- --ignored --nocapture bench_
+```
+
+- 用例都带 `#[ignore]`，不进普通门禁；数字与口径记在 `docs/性能与缺陷分析-2026-12-09.md`。
+- `wb-host` 的检索基准会往临时目录写约 16 MB 文件；本机杀毒软件会让同一二进制两次运行相差近一倍，所以看最小值与相对关系，别拿来当绝对承诺。
+- 空载 CPU 与滚动帧率必须在实机开窗口采样，暂时没有脚本。
+
 ## 提交
 
 提交前跑门禁：

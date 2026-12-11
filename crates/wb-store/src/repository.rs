@@ -1470,3 +1470,52 @@ mod tests {
         assert!(restored.board_order("done").is_empty());
     }
 }
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+
+    /// §1.4 基线：一次改动触发的「整份快照导出 + 序列化」成本。
+    /// 跑法：`cargo test -p wb-store -- --ignored --nocapture bench_`
+    #[test]
+    #[ignore = "性能基线，用 --ignored 手动跑"]
+    fn bench_snapshot_export_and_serialize_5000() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        let mut created = 0i64;
+        for i in 0..5000 {
+            created += 1;
+            let mut task = create_task_draft(&format!("任务 {i}"), None, None, Some(created));
+            task.due_day = Some("2026-12-11".into());
+            if i % 10 == 0 {
+                task.is_done = true;
+            }
+            repo.upsert_task(task);
+        }
+        for i in 0..1000 {
+            repo.push_notification(NotificationKind::System, "提醒", &format!("正文 {i}"), None);
+        }
+        let today_order: Vec<String> = repo
+            .list_tasks()
+            .iter()
+            .take(2000)
+            .map(|task| task.id.clone())
+            .collect();
+        repo.set_today_order(today_order);
+
+        let started = std::time::Instant::now();
+        let snapshot = repo.export_snapshot_index_only();
+        let export_cost = started.elapsed();
+
+        let started = std::time::Instant::now();
+        let json = serde_json::to_string(&snapshot).expect("serialize snapshot");
+        let serialize_cost = started.elapsed();
+
+        println!(
+            "bench store/5000 tasks + 1000 notifications: export={:?} serialize={:?} bytes={}",
+            export_cost,
+            serialize_cost,
+            json.len()
+        );
+        assert!(json.len() > 1000);
+    }
+}

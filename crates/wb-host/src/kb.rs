@@ -328,25 +328,61 @@ pub fn create_markdown(dir: &Path, name: &str) -> Result<PathBuf> {
 
 const MAX_SEARCH_BYTES: u64 = 512 * 1024;
 
+/// ASCII 查询按字节做大小写不敏感匹配。UTF-8 里非 ASCII 字符的每个字节都
+/// ≥ 0x80，所以 ASCII 连续字节只可能落在真正的 ASCII 字符上——直接在原文
+/// 字节流上扫是安全的，不用为每行中文正文 `to_lowercase()` 分配一份副本。
+fn ascii_ci_contains(hay: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if hay.len() < needle.len() {
+        return false;
+    }
+    let first = needle[0].to_ascii_lowercase();
+    let last_start = hay.len() - needle.len();
+    for start in 0..=last_start {
+        if hay[start].to_ascii_lowercase() != first {
+            continue;
+        }
+        if hay[start..start + needle.len()]
+            .iter()
+            .zip(needle)
+            .all(|(a, b)| a.to_ascii_lowercase() == *b)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
     if needle_lower.is_empty() {
         return true;
     }
     let needle = needle_lower.as_bytes();
-    if !needle.is_ascii() {
-        return haystack.to_lowercase().contains(needle_lower);
+    if needle.is_ascii() {
+        return ascii_ci_contains(haystack.as_bytes(), needle);
     }
-    let hay = haystack.as_bytes();
-    if hay.is_ascii() {
-        return hay.len() >= needle.len()
-            && hay.windows(needle.len()).any(|window| {
-                window
-                    .iter()
-                    .zip(needle)
-                    .all(|(a, b)| a.to_ascii_lowercase() == *b)
-            });
-    }
+    // 非 ASCII 查询要走 Unicode 折叠（折叠会改字节长度，不能按字节窗口比），
+    // 调用方已经把小写化控制在每文件一次，这里只做一次 contains。
     haystack.to_lowercase().contains(needle_lower)
+}
+
+/// Query shape decided once per search: ASCII queries scan bytes, others need
+/// the whole body folded to lowercase exactly once per file.
+#[derive(Clone, Copy)]
+struct QueryNeedle<'a> {
+    lower: &'a str,
+    ascii: bool,
+}
+
+impl<'a> QueryNeedle<'a> {
+    fn new(lower: &'a str) -> Self {
+        Self {
+            lower,
+            ascii: lower.is_ascii(),
+        }
+    }
 }
 
 fn trim_snippet(line: &str, max: usize) -> String {
@@ -498,14 +534,18 @@ fn cached_text(path: &Path, meta: &fs::Metadata) -> Option<Arc<str>> {
 
 /// One file's hit, or `None`. Body hits win over name-only hits, matching the
 /// sequential scan this replaced.
-fn match_entry(entry_path: &str, entry_relative: &str, q_lower: &str) -> Option<KbSearchHit> {
+fn match_entry(
+    entry_path: &str,
+    entry_relative: &str,
+    needle: QueryNeedle<'_>,
+) -> Option<KbSearchHit> {
     let path = Path::new(entry_path);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if !is_text_extension(ext) {
         return None;
     }
-    let rel_l = entry_relative.to_lowercase();
-    let name_hit = rel_l.contains(q_lower);
+    // 路径命中不再为每个文件 `to_lowercase()` 一份：ASCII 查询按字节比即可。
+    let name_hit = contains_ignore_case(entry_relative, needle.lower);
     let name_only = || KbSearchHit {
         path: entry_path.to_string(),
         relative: entry_relative.to_string(),
@@ -521,8 +561,23 @@ fn match_entry(entry_path: &str, entry_relative: &str, q_lower: &str) -> Option<
     let Some(text) = cached_text(path, &meta) else {
         return name_hit.then(name_only);
     };
+    // 非 ASCII 查询整篇只折一次小写（折叠不改换行数），逐行直接 contains；
+    // 片段仍然取自原文，避免把「小写副本」显示给用户。
+    let folded = if needle.ascii {
+        String::new()
+    } else {
+        text.to_lowercase()
+    };
+    let mut folded_lines = folded.lines();
     for (idx, line) in text.lines().enumerate() {
-        if contains_ignore_case(line, q_lower) {
+        let hit = if needle.ascii {
+            contains_ignore_case(line, needle.lower)
+        } else {
+            folded_lines
+                .next()
+                .is_some_and(|folded_line| folded_line.contains(needle.lower))
+        };
+        if hit {
             return Some(KbSearchHit {
                 path: entry_path.to_string(),
                 relative: entry_relative.to_string(),
@@ -566,6 +621,7 @@ pub fn search_kb_entries_cancellable(
         return Vec::new();
     }
     let q_lower = q.to_lowercase();
+    let needle = QueryNeedle::new(&q_lower);
     let workers = search_workers(entries.len());
     if workers <= 1 {
         let mut hits = Vec::with_capacity(max_hits.min(32));
@@ -573,7 +629,7 @@ pub fn search_kb_entries_cancellable(
             if hits.len() >= max_hits || should_stop() {
                 break;
             }
-            if let Some(hit) = match_entry(entry_path, entry_relative, &q_lower) {
+            if let Some(hit) = match_entry(entry_path, entry_relative, needle) {
                 hits.push(hit);
             }
         }
@@ -581,7 +637,6 @@ pub fn search_kb_entries_cancellable(
     }
     let chunk = entries.len().div_ceil(workers);
     let stop = &should_stop;
-    let needle = &q_lower;
     let mut found: Vec<(usize, KbSearchHit)> = Vec::new();
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
@@ -639,6 +694,50 @@ mod search_tests {
                 .any(|h| h.relative == "unique-token.md" && h.line == 0)
         );
         assert!(named.iter().any(|h| h.relative == "a.md" && h.line == 2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ascii_query_matches_inside_cjk_lines() {
+        // 中文正文里夹着英文：ASCII 查询按字节比较，不能因为「整行不是 ASCII」
+        // 就退回逐行小写化；片段仍然要取原文那行。
+        let dir = std::env::temp_dir().join(format!("wb-kb-mixed-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("会议.md"),
+            "# 会议
+第二行 写的是 Weekly Review 结论
+第三行无关
+",
+        )
+        .unwrap();
+        let hits = search_kb_content(&dir, "weekly", 50, 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].line, 2);
+        assert!(hits[0].snippet.contains("Weekly Review"));
+        // 查询全大写同样命中。
+        assert_eq!(search_kb_content(&dir, "WEEKLY", 50, 10).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cjk_query_returns_the_original_line_as_snippet() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-cjk-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("a.md"),
+            "# 标题
+这里写着 ABC 与纪要
+",
+        )
+        .unwrap();
+        let hits = search_kb_content(&dir, "纪要", 50, 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].line, 2);
+        // 非 ASCII 查询走「整篇折小写」，片段必须来自原文，不能显示折过的副本。
+        assert!(hits[0].snippet.contains("ABC"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -757,6 +856,70 @@ mod search_tests {
             fs::read_to_string(dir.join("note.txt")).unwrap(),
             "from-session"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+
+    /// §5 基线：知识库检索在「冷缓存 / 热缓存」下的耗时。
+    /// 跑法：`cargo test -p wb-host --lib --release -- --ignored --nocapture bench_`
+    #[test]
+    #[ignore = "性能基线，用 --ignored 手动跑"]
+    fn bench_search_2000_files() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-bench-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // 2000 篇 × 约 8KB ≈ 16MB，接近个人库的中位数。
+        let filler = "笔记正文，包含一些常见的词与句子。".repeat(60);
+        for i in 0..2000 {
+            let body = format!(
+                "# 笔记 {i}\n{filler}\n唯一标记 token-{i}\n{filler}\n",
+                filler = filler
+            );
+            fs::write(dir.join(format!("note-{i}.md")), body).unwrap();
+        }
+        let entries: Vec<(String, String)> = list_files_recursive(&dir, 100_000)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| !entry.is_dir)
+            .map(|entry| (entry.path, entry.relative))
+            .collect();
+
+        let started = std::time::Instant::now();
+        let cold = search_kb_entries_cancellable(&entries, "token-1500", 80, || false);
+        let cold_cost = started.elapsed();
+
+        // 连跑几次取最小值：临时目录刚写完，杀毒软件会让前几次的 stat 明显偏慢，
+        // 平均值会把「代码本身的成本」淹没掉。
+        let mut warm_best = std::time::Duration::from_secs(60);
+        let mut warm = Vec::new();
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            warm = search_kb_entries_cancellable(&entries, "token-1500", 80, || false);
+            warm_best = warm_best.min(started.elapsed());
+        }
+        let warm_cost = warm_best;
+
+        // 命中面很宽的词：验证并行扫描在「最后一个文件才命中」时也要读完。
+        let started = std::time::Instant::now();
+        let wide = search_kb_entries_cancellable(&entries, "笔记正文", 80, || false);
+        let wide_cost = started.elapsed();
+
+        println!(
+            "bench host/{} files: cold={:?} (hits {}) warm={:?} (hits {}) wide={:?} (hits {})",
+            entries.len(),
+            cold_cost,
+            cold.len(),
+            warm_cost,
+            warm.len(),
+            wide_cost,
+            wide.len()
+        );
+        assert_eq!(cold.len(), 1);
+        assert_eq!(wide.len(), 80);
         let _ = fs::remove_dir_all(&dir);
     }
 }
