@@ -1893,7 +1893,7 @@ impl TasksPane {
     /// The shell draws this in the top bar so the name is not shown twice.
     pub fn chrome_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if self.state.with(|s| s.nav) == AppNav::Tags {
-            let count = self.state.with(|s| s.repo.list_tags().len());
+            let count = self.state.with(|s| s.repo.tag_count());
             return h_flex()
                 .flex_1()
                 .min_w_0()
@@ -2046,7 +2046,6 @@ impl Render for TasksPane {
         let entity = cx.weak_entity();
         let today = self.state.today();
         let stats = self.task_stats.clone();
-        let projects = self.state.with(|s| s.repo.list_projects());
         let radius = style::card_radius(cx);
         let border = style::hairline(cx);
         let muted = cx.theme().muted_foreground;
@@ -2541,6 +2540,8 @@ impl Render for TasksPane {
                 TasksMode::Stats => {
                     let rate = stats.completion_rate * 100.0;
                     let max_project = stats.by_project.iter().map(|(_, n)| *n).max().unwrap_or(1);
+                    // 只有统计页需要项目名，就别在列表 / 看板页每帧克隆一份。
+                    let projects = self.state.with(|s| s.repo.list_projects());
                     let cards: Vec<_> = [
                         ("未完成", stats.open.to_string(), false),
                         ("已逾期", stats.overdue.to_string(), stats.overdue > 0),

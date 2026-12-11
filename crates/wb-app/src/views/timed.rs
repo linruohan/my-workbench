@@ -13,11 +13,12 @@ use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use wb_domain::{
-    EndMode, TimedIntervalUnit, TimedRunOutcome, TimedRunState, TimedSchedule, TimedSchedulePreset,
-    create_timed_task_draft, format_local_day, format_timed_instant, is_timed_task_auto_due,
-    local_hour_minute, make_custom_schedule_ending, make_once_on_day, make_preset_schedule, now_ms,
-    patch_timed_task, set_timed_task_enabled, timed_preset_label, timed_run_outcome_label,
-    timed_run_state, timed_run_state_label, timed_schedule_label, timed_tasks_in_display_order,
+    EndMode, TimedIntervalUnit, TimedRunOutcome, TimedRunRecord, TimedRunState, TimedSchedule,
+    TimedSchedulePreset, TimedTask, create_timed_task_draft, format_local_day,
+    format_timed_instant, is_timed_task_auto_due, local_hour_minute, make_custom_schedule_ending,
+    make_once_on_day, make_preset_schedule, now_ms, patch_timed_task, set_timed_task_enabled,
+    timed_order_indices, timed_preset_label, timed_run_outcome_label, timed_run_state,
+    timed_run_state_label, timed_schedule_label,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,6 +68,12 @@ pub struct TimedPane {
     composer_open: bool,
     open_id: Option<String>,
     detail_tab: TimedDetailTab,
+    /// 定时任务列表（按 `data_revision` 失效）：详情面板和列表每帧都要它，
+    /// 之前是每帧从仓库整份克隆一遍。
+    tasks_rev: u64,
+    tasks_cache: Vec<TimedTask>,
+    /// 详情页的历史记录，键为（数据代次, 任务 id）。
+    runs_cache: Option<(u64, String, Vec<TimedRunRecord>)>,
 }
 
 impl TimedPane {
@@ -106,6 +113,39 @@ impl TimedPane {
             composer_open: false,
             open_id: None,
             detail_tab: TimedDetailTab::Detail,
+            tasks_rev: u64::MAX,
+            tasks_cache: Vec::new(),
+            runs_cache: None,
+        }
+    }
+
+    /// 借用仓库里的定时任务；仓库没变就继续用上一份，不再每帧克隆。
+    fn ensure_tasks(&mut self) -> &[TimedTask] {
+        let rev = self.state.with(|s| s.repo.data_revision());
+        if self.tasks_rev != rev {
+            self.tasks_cache = self.state.with(|s| s.repo.list_timed_tasks());
+            self.tasks_rev = rev;
+        }
+        &self.tasks_cache
+    }
+
+    /// 详情页历史：同一任务、同一数据代次只克隆一次。
+    fn ensure_runs(&mut self, id: &str) -> &[TimedRunRecord] {
+        let rev = self.state.with(|s| s.repo.data_revision());
+        if let Some((cached_rev, cached_id, _)) = &self.runs_cache
+            && *cached_rev == rev
+            && cached_id == id
+        {
+            return match &self.runs_cache {
+                Some((_, _, runs)) => runs.as_slice(),
+                None => &[],
+            };
+        }
+        let runs = self.state.with(|s| s.repo.list_timed_runs(id));
+        self.runs_cache = Some((rev, id.to_string(), runs));
+        match &self.runs_cache {
+            Some((_, _, runs)) => runs.as_slice(),
+            None => &[],
         }
     }
 
@@ -836,7 +876,7 @@ impl TimedPane {
     /// Title and actions that used to sit under the page bar.
     pub fn chrome_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let now = now_ms();
-        let tasks = self.state.with(|s| s.repo.list_timed_tasks());
+        let tasks = self.ensure_tasks();
         let enabled_count = tasks.iter().filter(|task| task.enabled).count();
         let attention = tasks
             .iter()
@@ -901,8 +941,9 @@ impl TimedPane {
 impl Render for TimedPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = now_ms();
-        let tasks = self.state.with(|s| s.repo.list_timed_tasks());
-        let tasks = timed_tasks_in_display_order(&tasks, now);
+        self.ensure_tasks();
+        // 只算下标：排序依赖「到点状态」，每帧都要重排，但任务本身不必再克隆。
+        let order = timed_order_indices(&self.tasks_cache, now);
         let entity = cx.weak_entity();
         let radius = style::card_radius(cx);
         let border = style::hairline(cx);
@@ -910,11 +951,11 @@ impl Render for TimedPane {
         let open_id = self.open_id.clone();
         let open_task = open_id
             .as_ref()
-            .and_then(|id| tasks.iter().find(|task| &task.id == id).cloned());
+            .and_then(|id| self.tasks_cache.iter().find(|task| &task.id == id).cloned());
         let pending_delete_id = self.pending_delete_id.clone();
         let detail_tab = self.detail_tab;
 
-        let list = if tasks.is_empty() {
+        let list = if self.tasks_cache.is_empty() {
             Empty::new()
                 .header(
                     EmptyHeader::new()
@@ -937,7 +978,8 @@ impl Render for TimedPane {
                 .justify_start()
                 .gap_3()
                 .w_full()
-                .children(tasks.iter().map(|task| {
+                .children(order.iter().map(|&index| {
+                    let task = &self.tasks_cache[index];
                     let id = task.id.clone();
                     let state = timed_run_state(task, now);
                     let sched = timed_schedule_label(task.schedule.as_ref());
@@ -1047,7 +1089,7 @@ impl Render for TimedPane {
                 .unwrap_or_else(|| "尚未执行".into());
             let pending_delete = pending_delete_id.as_deref() == Some(id.as_str());
             let enabled = task.enabled;
-            let runs = self.state.with(|s| s.repo.list_timed_runs(&id));
+            let runs = self.ensure_runs(&id);
             let entity = entity.clone();
             v_flex()
                 .id("timed-detail")
@@ -1249,7 +1291,7 @@ impl Render for TimedPane {
                                     v_flex()
                                         .gap_2()
                                         .pt_1()
-                                        .children(runs.into_iter().map(|run| {
+                                        .children(runs.iter().map(|run| {
                                             h_flex()
                                                 .justify_between()
                                                 .items_center()

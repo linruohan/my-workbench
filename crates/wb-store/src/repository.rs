@@ -423,6 +423,11 @@ impl MemoryWorkbenchRepository {
         self.tags.get(id)
     }
 
+    /// Count only: the tags page header needs a number, not a cloned list.
+    pub fn tag_count(&self) -> usize {
+        self.tags.len()
+    }
+
     pub fn list_tags(&self) -> Vec<Tag> {
         let mut v: Vec<_> = self.tags.values().cloned().collect();
         v.sort_by_key(|a| a.title.clone());
@@ -1063,6 +1068,18 @@ mod tests {
         let id = all[0].id.clone();
         repo.dismiss_notification(&id);
         assert_eq!(repo.unread_count(), 499);
+    }
+
+    #[test]
+    fn tag_count_matches_the_list_without_cloning_it() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        assert_eq!(repo.tag_count(), 0);
+        repo.create_tag("工作");
+        repo.create_tag("紧急");
+        // 同名重复创建不会多出来一条。
+        repo.create_tag("工作");
+        assert_eq!(repo.tag_count(), 2);
+        assert_eq!(repo.tag_count(), repo.list_tags().len());
     }
 
     #[test]

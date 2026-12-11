@@ -423,6 +423,10 @@ pub struct WorkbenchApp {
     prefs_save_pending: bool,
     /// 通知面板的类型筛选（None = 全部）。
     notification_filter: Option<wb_domain::NotificationKind>,
+    /// 通知面板用到的行（按 `data_revision` 失效）。面板开着时每帧都要读，
+    /// 之前每帧从仓库整份克隆（最多 500 条）。
+    notification_rows_rev: u64,
+    notification_rows: Vec<wb_domain::AppNotification>,
     /// Kept alive so the OS tray icon is not dropped.
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -611,6 +615,8 @@ impl WorkbenchApp {
             rename: None,
             prefs_save_pending: false,
             notification_filter: None,
+            notification_rows_rev: u64::MAX,
+            notification_rows: Vec::new(),
             _tray: tray_icon,
         };
         // 有工作区时把默认会话打开在前台；启动阶段不切页，保留用户上次所在页面。
@@ -1670,10 +1676,15 @@ impl Render for WorkbenchApp {
             _ => self.tasks.clone().into_any_element(),
         };
 
-        let notes = if notifications_open {
-            self.state.with(|s| s.repo.list_notifications())
+        let notes: &[wb_domain::AppNotification] = if notifications_open {
+            let rev = self.state.with(|s| s.repo.data_revision());
+            if self.notification_rows_rev != rev {
+                self.notification_rows = self.state.with(|s| s.repo.list_notifications());
+                self.notification_rows_rev = rev;
+            }
+            &self.notification_rows
         } else {
-            Vec::new()
+            &[]
         };
 
         div()
@@ -2028,8 +2039,8 @@ impl Render for WorkbenchApp {
                 let entity = entity.clone();
                 // 先按状态收一遍（只有未处理的算待办），再按类型筛。筛选条只列出
                 // 当前真有通知的几种类型，窄面板里不会挤成两行。
-                let open_notes: Vec<_> = notes
-                    .into_iter()
+                let open_notes: Vec<&wb_domain::AppNotification> = notes
+                    .iter()
                     .filter(|n| {
                         matches!(
                             n.status,
@@ -2042,7 +2053,7 @@ impl Render for WorkbenchApp {
                     .iter()
                     .filter(|n| filter.is_none_or(|kind| n.kind == kind))
                     .take(20)
-                    .cloned()
+                    .map(|n| (*n).clone())
                     .collect();
                 let mut kinds_present: Vec<wb_domain::NotificationKind> = Vec::new();
                 for note in &open_notes {

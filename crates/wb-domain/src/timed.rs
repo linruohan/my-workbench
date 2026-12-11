@@ -464,10 +464,14 @@ pub fn format_timed_instant(ms: i64, now: i64) -> String {
 }
 
 /// Missed and due tasks first, then upcoming, disabled last.
-pub fn timed_tasks_in_display_order(tasks: &[TimedTask], now: i64) -> Vec<TimedTask> {
-    let mut out = tasks.to_vec();
-    out.sort_by(|a, b| {
-        let rank = |task: &TimedTask| match timed_run_state(task, now) {
+///
+/// 只给出下标：定时页每帧都要按状态重排，克隆整份任务列表纯属浪费，
+/// 借用下标就能直接读缓存里的任务。`timed_tasks_in_display_order` 保留给
+/// 需要拥有结果的调用方。
+pub fn timed_order_indices(tasks: &[TimedTask], now: i64) -> Vec<usize> {
+    let mut out: Vec<usize> = (0..tasks.len()).collect();
+    out.sort_by(|&a, &b| {
+        let rank = |index: usize| match timed_run_state(&tasks[index], now) {
             TimedRunState::Missed => 0,
             TimedRunState::Due => 1,
             TimedRunState::Soon => 2,
@@ -478,13 +482,22 @@ pub fn timed_tasks_in_display_order(tasks: &[TimedTask], now: i64) -> Vec<TimedT
         rank(a)
             .cmp(&rank(b))
             .then_with(|| {
-                a.next_run_at
+                tasks[a]
+                    .next_run_at
                     .unwrap_or(i64::MAX)
-                    .cmp(&b.next_run_at.unwrap_or(i64::MAX))
+                    .cmp(&tasks[b].next_run_at.unwrap_or(i64::MAX))
             })
-            .then_with(|| a.created_at.cmp(&b.created_at))
+            .then_with(|| tasks[a].created_at.cmp(&tasks[b].created_at))
     });
     out
+}
+
+/// 排好序的副本；界面请改用 [`timed_order_indices`] 借用缓存。
+pub fn timed_tasks_in_display_order(tasks: &[TimedTask], now: i64) -> Vec<TimedTask> {
+    timed_order_indices(tasks, now)
+        .into_iter()
+        .map(|index| tasks[index].clone())
+        .collect()
 }
 
 fn clock_hour_minute(at_time: &str) -> (u32, u32) {
@@ -719,5 +732,34 @@ mod tests {
         assert_eq!(ordered[0].title, "错过");
         assert_eq!(timed_run_state(&ordered[0], now), TimedRunState::Missed);
         assert_eq!(timed_run_state_label(TimedRunState::Soon), "即将到期");
+    }
+
+    #[test]
+    fn borrowed_display_order_matches_the_cloned_one() {
+        let now = 1_700_000_000_000;
+        let mut tasks = Vec::new();
+        for (index, offset) in [600_000i64, -600_000, 60_000, 3_600_000, 0]
+            .into_iter()
+            .enumerate()
+        {
+            let mut task = create_timed_task_draft(
+                Some(&format!("任务{index}")),
+                None,
+                None,
+                Some(index as i64 * 10),
+            );
+            task.enabled = index != 3;
+            task.next_run_at = (offset != 0).then_some(now + offset);
+            tasks.push(task);
+        }
+        let ordered = timed_tasks_in_display_order(&tasks, now);
+        let indices = timed_order_indices(&tasks, now);
+        let borrowed: Vec<TimedTask> = indices.iter().map(|&i| tasks[i].clone()).collect();
+        assert_eq!(
+            ordered.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            borrowed.iter().map(|t| t.id.as_str()).collect::<Vec<_>>()
+        );
+        assert_eq!(indices.len(), tasks.len());
+        assert!(indices.iter().all(|&i| i < tasks.len()));
     }
 }
