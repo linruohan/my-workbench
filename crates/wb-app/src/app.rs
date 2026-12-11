@@ -80,6 +80,33 @@ fn load_workspace_sessions(sessions_dir: &std::path::Path) -> Vec<WorkspaceSessi
     sessions
 }
 
+/// 会话行「更多」菜单：重命名；未归档的加「归档」，已归档的加「取消归档」；
+/// 再「删除」。工作区默认会话（`active`）不归档也不删除，只给重命名。
+fn session_menu(index: usize, session_id: &str, archived: bool) -> Vec<(String, String)> {
+    let mut items = vec![(
+        format!("rename-session:{index}:{session_id}"),
+        "重命名".to_string(),
+    )];
+    if session_id != "active" {
+        items.push(if archived {
+            (
+                format!("unarchive-session:{index}:{session_id}"),
+                "取消归档".to_string(),
+            )
+        } else {
+            (
+                format!("archive-session:{index}:{session_id}"),
+                "归档".to_string(),
+            )
+        });
+        items.push((
+            format!("delete-session:{index}:{session_id}"),
+            "删除".to_string(),
+        ));
+    }
+    items
+}
+
 /// 左栏「工作区」里的一个工作区：一个目录即 hadron 的一个 workspace。
 #[derive(Clone)]
 struct WorkspaceEntry {
@@ -91,8 +118,12 @@ struct WorkspaceEntry {
     active_label: String,
     /// 该工作区的归档会话（新 → 旧）。
     sessions: Vec<WorkspaceSession>,
-    /// 归档列表是否展开；默认折叠（归档默认隐藏）。
+    /// 是否在会话列表里平铺显示归档会话；默认显示，与其他会话排成一样的行。
+    /// 组头的归档按钮可切换隐藏/显示。
     archived_open: bool,
+    /// 显式归档标记（`sessions/archived.json`）。`None` 表示旧工作区：
+    /// 文件还不存在，未打开的会话一律视为已归档。
+    archived_ids: Option<Vec<String>>,
 }
 
 impl WorkspaceEntry {
@@ -110,7 +141,8 @@ impl WorkspaceEntry {
             label,
             active_label: String::new(),
             sessions: Vec::new(),
-            archived_open: false,
+            archived_open: true,
+            archived_ids: None,
         };
         entry.reload_sessions();
         entry
@@ -129,8 +161,81 @@ impl WorkspaceEntry {
     /// 重新读取该工作区的会话名与归档会话。
     fn reload_sessions(&mut self) {
         self.sessions = load_workspace_sessions(&self.sessions_dir());
+        self.archived_ids = std::fs::read(self.archived_ids_path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok());
         self.active_label = wb_hadron::session::read_session_name(&self.field_path())
             .unwrap_or_else(|| "当前会话".to_string());
+    }
+
+    /// 归档标记文件：`<repo>/.hadron/sessions/archived.json`。
+    fn archived_ids_path(&self) -> std::path::PathBuf {
+        self.sessions_dir().join("archived.json")
+    }
+
+    /// 当前生效的归档 id 集合。
+    ///
+    /// 标记文件不存在时把「所有未打开的会话」都当作已归档：升级前它们本来就
+    /// 是归档状态，这样升级后「更多」菜单里仍显示「取消归档」。
+    fn archived_snapshot(&self) -> Vec<String> {
+        match &self.archived_ids {
+            Some(ids) => ids.clone(),
+            None => self.sessions.iter().map(|s| s.id.clone()).collect(),
+        }
+    }
+
+    /// 写归档标记文件（先写临时文件再 rename，避免半截 JSON）。
+    fn save_archived_ids(&self, ids: &[String]) -> std::io::Result<()> {
+        let dir = self.sessions_dir();
+        std::fs::create_dir_all(&dir)?;
+        let path = self.archived_ids_path();
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(ids).map_err(std::io::Error::other)?,
+        )?;
+        std::fs::rename(&tmp, &path)
+    }
+
+    /// 归档 / 取消归档一个会话，并把左栏列表刷新到最新。
+    fn set_session_archived(&mut self, session_id: &str, archived: bool) -> std::io::Result<()> {
+        let mut ids = self.archived_snapshot();
+        if archived {
+            if !ids.iter().any(|id| id == session_id) {
+                ids.push(session_id.to_string());
+            }
+        } else {
+            ids.retain(|id| id != session_id);
+        }
+        self.save_archived_ids(&ids)?;
+        self.archived_ids = Some(ids);
+        self.reload_sessions();
+        Ok(())
+    }
+
+    /// 删除一个已关闭的会话目录，并把它从归档标记里抹掉。
+    fn delete_session(&mut self, session_id: &str) {
+        // 只删 `sessions/<id>`；拒收路径片段，避免删到会话目录之外。
+        if session_id.is_empty()
+            || session_id == "active"
+            || session_id == "."
+            || session_id == ".."
+            || session_id.contains(['/', '\\'])
+        {
+            return;
+        }
+        let dir = self.sessions_dir().join(session_id);
+        if let Err(err) = std::fs::remove_dir_all(&dir) {
+            log::warn!("删除会话目录失败 {}: {err}", dir.display());
+        }
+        if let Some(mut ids) = self.archived_ids.clone() {
+            ids.retain(|id| id != session_id);
+            if let Err(err) = self.save_archived_ids(&ids) {
+                log::warn!("更新归档标记失败: {err}");
+            }
+            self.archived_ids = Some(ids);
+        }
+        self.reload_sessions();
     }
 
     /// 保证活动 field 有会话名（没有就写入 8 位随机名），并刷新显示名。
@@ -867,12 +972,9 @@ impl WorkbenchApp {
             _ => {}
         }
 
-        // 「已归档 (N)」折叠行：纯宿主状态，不碰 chamber，可以直接改。
-        if let Some(index) = id
-            .strip_prefix("archive-toggle:")
-            .and_then(|raw| raw.parse::<usize>().ok())
-        {
-            if let Some(entry) = self.workspaces.get_mut(index) {
+        // 组头归档按钮（在「+」左边）：切换是否显示归档会话。纯宿主状态，不碰 chamber。
+        if id == "archive-toggle-active" {
+            if let Some(entry) = self.workspaces.get_mut(self.active_workspace) {
                 entry.archived_open = !entry.archived_open;
             }
             cx.notify();
@@ -882,9 +984,13 @@ impl WorkbenchApp {
         // 会话 / 工作区动作都要操作 chamber，统一延后到下一帧执行，
         // 避免在 chamber 自己的点击回调里对同一个 Entity 重入借用。
         if id == "new-session"
+            || id.starts_with("new-session:")
             || id.starts_with("workspace:")
             || id.starts_with("session:")
             || id.starts_with("rename-session:")
+            || id.starts_with("archive-session:")
+            || id.starts_with("unarchive-session:")
+            || id.starts_with("delete-session:")
         {
             let id = id.to_string();
             cx.defer_in(window, move |this, window, cx| {
@@ -923,6 +1029,21 @@ impl WorkbenchApp {
             self.new_session_in_active_workspace(window, cx);
             return;
         }
+        // 左栏工作区行悬停时的「+」：`new-session:<工作区下标>`。
+        // 目标不是当前工作区时先切过去，再在那个工作区里新开。
+        if let Some(index) = id
+            .strip_prefix("new-session:")
+            .and_then(|raw| raw.parse::<usize>().ok())
+        {
+            if index >= self.workspaces.len() {
+                return;
+            }
+            if index != self.active_workspace {
+                self.activate_workspace(index, None, window, cx);
+            }
+            self.new_session_in_active_workspace(window, cx);
+            return;
+        }
 
         // 会话行「更多」→ 打开重命名弹窗：`rename-session:<工作区下标>:<会话 id>`。
         if let Some(rest) = id.strip_prefix("rename-session:") {
@@ -934,6 +1055,57 @@ impl WorkbenchApp {
                 None => (self.active_workspace, rest.to_string()),
             };
             self.open_session_rename(index, session_id, window, cx);
+            return;
+        }
+
+        // 会话行「更多」→ 归档 / 取消归档：`archive-session:<下标>:<id>`。
+        // 归档还开着的会话时先关掉它（未打开的才能进归档区）。
+        if let Some(rest) = id
+            .strip_prefix("archive-session:")
+            .or_else(|| id.strip_prefix("unarchive-session:"))
+        {
+            let archived = id.starts_with("archive-session:");
+            let (index, session_id) = match rest.split_once(':') {
+                Some((index, session_id)) => (
+                    index.parse::<usize>().unwrap_or(self.active_workspace),
+                    session_id.to_string(),
+                ),
+                None => (self.active_workspace, rest.to_string()),
+            };
+            if index >= self.workspaces.len() || session_id == "active" {
+                return;
+            }
+            if archived {
+                self.close_session_if_open(index, &session_id, cx);
+            }
+            if let Some(entry) = self.workspaces.get_mut(index) {
+                // 先刷新列表：`archived_snapshot` 的旧态回退靠当前会话目录集合。
+                entry.reload_sessions();
+                if let Err(err) = entry.set_session_archived(&session_id, archived) {
+                    log::warn!("更新会话归档失败 {session_id}: {err}");
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        // 会话行「更多」→ 删除：`delete-session:<下标>:<id>`，只删已关闭的会话目录。
+        if let Some(rest) = id.strip_prefix("delete-session:") {
+            let (index, session_id) = match rest.split_once(':') {
+                Some((index, session_id)) => (
+                    index.parse::<usize>().unwrap_or(self.active_workspace),
+                    session_id.to_string(),
+                ),
+                None => (self.active_workspace, rest.to_string()),
+            };
+            if index >= self.workspaces.len() || session_id == "active" {
+                return;
+            }
+            self.close_session_if_open(index, &session_id, cx);
+            if let Some(entry) = self.workspaces.get_mut(index) {
+                entry.delete_session(&session_id);
+            }
+            cx.notify();
             return;
         }
 
@@ -961,6 +1133,25 @@ impl WorkbenchApp {
             }
             // 同一工作区：已打开就前置，没打开就并行新开一个。
             self.open_session(index, &session_id, true, window, cx);
+        }
+    }
+
+    /// 若该会话正开着，先把它关掉（停守护进程、从会话池移除）。返回是否关过。
+    fn close_session_if_open(
+        &mut self,
+        workspace: usize,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some(open_index) = self
+            .open_sessions
+            .iter()
+            .position(|session| session.belongs_to(workspace) && session.session_id == session_id)
+        {
+            self.close_open_session(open_index, cx);
+            true
+        } else {
+            false
         }
     }
 
@@ -1017,14 +1208,24 @@ impl WorkbenchApp {
         let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(chamber_init, window, cx));
         configure_chamber(&chamber, &self.settings, window, cx);
         // 每个会话有独立运行目录，守护进程也按 field 单独拉起，互不干扰。
-        let gluon = wb_hadron::app::ensure_daemon_for_field(&field);
+        // 探测/拉起放到后台线程：Windows 上创建 wb-gluon 进程有开销，放在点击回调里
+        // 会卡住切换。订阅线程带退避重连（见 `rpc_client::run_subscriber`），守护
+        // 进程稍后就绪即可收到 push；退出时按 field 统一收尾，不依赖这里的句柄。
+        {
+            let field_for_daemon = field.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    let _ = wb_hadron::app::ensure_daemon_for_field(&field_for_daemon);
+                })
+                .detach();
+        }
         self.open_sessions.push(OpenSession {
             workspace,
             session_id: session_id.to_string(),
             label,
             field_path: field,
             chamber,
-            _gluon: gluon,
+            _gluon: None,
         });
         self.active_session = Some(self.open_sessions.len() - 1);
         self.refresh_workspace_sessions();
@@ -1251,12 +1452,6 @@ impl WorkbenchApp {
         if index != self.active_workspace {
             // 后续 `file://` 链接都相对新工作区解析。
             wb_hadron::app::set_embedded_workspace(&entry.root);
-            let chamber_init = wb_hadron::app::prepare_embedded(&entry.root);
-            let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(chamber_init, window, cx));
-            configure_chamber(&chamber, &self.settings, window, cx);
-            // 旧 chamber 随赋值被替换；守护进程按新工作区重新确保一次。
-            self._gluon = wb_hadron::app::ensure_daemon_for_repo(&entry.root);
-            self.chamber = chamber;
             self.active_workspace = index;
             // 切工作区时关掉旧工作区的会话池，避免多个仓库的守护进程同时常驻。
             self.open_sessions.clear();
@@ -1265,10 +1460,18 @@ impl WorkbenchApp {
             if let Some(entry) = self.workspaces.get_mut(index) {
                 entry.ensure_active_name();
             }
-            self.refresh_workspace_sessions();
             save_workspace_state(&self.workspaces, index);
-            // 默认把该工作区的当前会话打开在前台。
+            // 只建一个 chamber：`active` 会话的 field 就是这个工作区的默认 field，
+            // 它同时充当左栏/设置用的壳 chamber。以前这里先建一个壳 chamber、
+            // 再由 open_session 建一次会话 chamber，同一工作区的 prepare（读事件 +
+            // 投影）、list_workspace_files（git 扫描）与守护进程探测都白做两遍，
+            // 大仓库/长会话上就是切换卡顿的主因。
             self.open_session(index, "active", false, window, cx);
+            if let Some(chamber) = self.active_session_chamber() {
+                self.chamber = chamber;
+            }
+            // 守护进程句柄随会话存放在 open_sessions 里，工作区级不再单独持有。
+            self._gluon = None;
         }
 
         if let Some(session_id) = resume {
@@ -1514,8 +1717,8 @@ impl Render for WorkbenchApp {
             WorkbenchNavIcon::NewProject,
         ));
 
-        // 工作区列表：每个工作区一行；活动工作区下面挂「已打开的会话」和折叠的归档，
-        // 末尾一行「添加工作区」。已打开的会话直接可切，实现并行多聊天。
+        // 工作区列表：每个工作区一行；活动工作区下面把它的会话全部平铺成一行
+        // （打开着的、没打开的、归档的都一样，归档行由组头按钮控制显隐）。
         let mut workspace_items = Vec::new();
         for (index, entry) in self.workspaces.iter().enumerate() {
             let is_active = index == self.active_workspace;
@@ -1526,7 +1729,9 @@ impl Render for WorkbenchApp {
                     WorkbenchNavIcon::Project,
                 )
                 // 切到 Agent 页时，高亮留给当前会话那一行。
-                .active(is_active && nav != AppNav::Agent),
+                .active(is_active && nav != AppNav::Agent)
+                // 划过工作区行时行尾出现「+」：在该工作区新开一个会话。
+                .hover_action(format!("new-session:{index}"), WorkbenchNavIcon::NewProject),
             );
             if !is_active {
                 continue;
@@ -1546,10 +1751,7 @@ impl Render for WorkbenchApp {
                         WorkbenchNavIcon::Session,
                     )
                     .indent(true)
-                    .action(
-                        format!("rename-session:{index}:active"),
-                        WorkbenchNavIcon::More,
-                    ),
+                    .menu(session_menu(index, "active", false)),
                 );
             }
             // 已打开的会话：按会话池顺序排列，前台那个高亮。
@@ -1565,55 +1767,45 @@ impl Render for WorkbenchApp {
                     )
                     .indent(true)
                     .active(nav == AppNav::Agent && Some(open_index) == self.active_session)
-                    .action(
-                        format!("rename-session:{index}:{}", session.session_id),
-                        WorkbenchNavIcon::More,
-                    ),
+                    .menu(session_menu(index, &session.session_id, false)),
                 );
             }
-            // 归档会话（排除已经打开的，避免一行出现两次），默认折叠。
-            let archived: Vec<&WorkspaceSession> = entry
-                .sessions
-                .iter()
-                .filter(|session| !open_ids.contains(&session.id))
-                .collect();
-            if !archived.is_empty() {
-                let chevron = if entry.archived_open {
-                    WorkbenchNavIcon::ChevronDown
-                } else {
-                    WorkbenchNavIcon::ChevronRight
-                };
+            let archived_ids = entry.archived_snapshot();
+            // 没打开、也没归档的会话：作为普通会话行显示，点一下就能打开。
+            for session in &entry.sessions {
+                if open_ids.contains(&session.id) || archived_ids.contains(&session.id) {
+                    continue;
+                }
                 workspace_items.push(
                     WorkbenchNavItem::new(
-                        format!("archive-toggle:{index}"),
-                        format!("已归档 ({})", archived.len()),
-                        chevron,
+                        format!("session:{index}:{}", session.id),
+                        session.label.clone(),
+                        WorkbenchNavIcon::Session,
                     )
-                    .indent(true),
+                    .indent(true)
+                    .menu(session_menu(index, &session.id, false)),
                 );
-                if entry.archived_open {
-                    for session in archived {
-                        workspace_items.push(
-                            WorkbenchNavItem::new(
-                                format!("session:{index}:{}", session.id),
-                                session.label.clone(),
-                                WorkbenchNavIcon::Session,
-                            )
-                            .indent(true)
-                            .action(
-                                format!("rename-session:{index}:{}", session.id),
-                                WorkbenchNavIcon::More,
-                            ),
-                        );
+            }
+            // 归档会话也直接平铺成普通会话行，不再有「已归档 (N)」分组行。
+            // 行样式与上面的会话完全一致，仅「更多」菜单里显示「取消归档」。
+            // 组头归档按钮切换是否显示这一组行。
+            if entry.archived_open {
+                for session in &entry.sessions {
+                    if open_ids.contains(&session.id) || !archived_ids.contains(&session.id) {
+                        continue;
                     }
+                    workspace_items.push(
+                        WorkbenchNavItem::new(
+                            format!("session:{index}:{}", session.id),
+                            session.label.clone(),
+                            WorkbenchNavIcon::Session,
+                        )
+                        .indent(true)
+                        .menu(session_menu(index, &session.id, true)),
+                    );
                 }
             }
         }
-        workspace_items.push(WorkbenchNavItem::new(
-            "add-workspace",
-            "添加工作区",
-            WorkbenchNavIcon::NewProject,
-        ));
 
         let nav_groups = vec![
             WorkbenchNavGroup::new("任务").items(task_items),
@@ -1625,9 +1817,16 @@ impl Render for WorkbenchApp {
                     .active(nav == AppNav::Timed),
             ]),
             // 工作区：一个目录即一个 hadron workspace，可切换并新增会话。
+            // 组头的归档按钮在「+」左边：切换活动工作区归档会话的显示/隐藏。
             WorkbenchNavGroup::new("工作区")
                 .items(workspace_items)
-                .action("new-session", WorkbenchNavIcon::NewProject),
+                .actions(vec![
+                    (
+                        "archive-toggle-active".to_string(),
+                        WorkbenchNavIcon::Archive,
+                    ),
+                    ("add-workspace".to_string(), WorkbenchNavIcon::NewProject),
+                ]),
         ];
         let nav_footer =
             WorkbenchNavItem::new("settings", account_name.clone(), WorkbenchNavIcon::Settings)

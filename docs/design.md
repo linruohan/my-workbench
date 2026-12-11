@@ -189,7 +189,7 @@ wb-domain
 
 | 链路 | 定位 | 拥有的数据 | 不负责 |
 | --- | --- | --- | --- |
-| `wb-hadron` + `hadron-*` | 主 Agent 页面、终端、右侧栏的 UI 与协议客户端 | 工作区 `.hadron/field.jsonl`（会话事件流）、`sessions/`（归档会话）、`spill/`（超长输出）、gluon 守护进程 | 任务/项目/通知，以及界面外的任何快照写入 |
+| `wb-hadron` + `hadron-*` | 主 Agent 页面、终端、右侧栏的 UI 与协议客户端 | 工作区 `.hadron/field.jsonl`（会话事件流）、`sessions/`（非默认会话目录，`archived.json` 记归档标记）、`spill/`（超长输出）、gluon 守护进程 | 任务/项目/通知，以及界面外的任何快照写入 |
 | `wb-agent` | 本地工具、定时投递、子智能体 | 通过 `wb-store` 读写会话记录与工具结果 | 主 Agent 页面的会话流（那是 hadron 的 field） |
 | `wb-store` | 工作台业务快照 | `workbench.json`（任务/项目/标签/笔记/通知/定时）、`agent_messages.json`（定时与子智能体的会话正文）、`prefs.json` | 知识库正文（直接读写用户目录）、field |
 
@@ -306,6 +306,9 @@ wb-domain
 - **Agent 台账**：`agent_events` / `timed_runs` 按线程 / 任务分桶 `VecDeque`，追加与裁剪都是 O(1)。
 - **后台轮询**：`wb-hadron` 连续空转后轮询从 400ms 退到 2s / 5s，工作区与进程树扫描同步降频；窗口隐藏 / 最小化时扫描全停、轮询降到 2s；任何 field 变化或 push 立刻恢复。
 - **定时页**：任务列表按 `data_revision` 缓存，排序只算下标（`timed_order_indices`）再借用缓存，不再每帧克隆整份任务；详情页已执行历史按（代次, 任务 id）缓存。
+- **工作区切换**：切换工作区只建一个 chamber——“active”会话的 field 就是工作区默认 field，它同时充当左栏/设置用的壳 chamber。以前先建壳再在 `open_session` 里建一次会话 chamber，同一工作区的 `prepare_embedded`（读事件 + 投影）、`list_workspace_files`（git 扫描）与守护进程探测都白做两遍；现只做一遍，切换不再双倍耗时。任务/会话级动作同理：壳 chamber 复用 `active_session_chamber()`，不再单独构建。
+- **文件树 / @ 补全**：chamber 构建不再同步跑 `git ls-files`（三条 git 子命令 + 每文件 `stat`，大仓库上是切换 / 开会话的卡顿源）；`file_tree_paths` / `completion_files` 先空，由后台 tick 的 `WorkspaceScan` 在 `background_executor` 填充，首帧约 400ms 后落地，扫描仍收录 gitignored 折叠项（供 `@` 提到 `target/`、`.hadron/` 这类整目录）。
+- **会话切换 / 打开会话**：`open_session` 把守护进程探测/拉起放到后台线程（Windows 上创建 `wb-gluon` 进程有开销），点击/切换立即返回；订阅线程带退避重连（`rpc_client::run_subscriber`），守护进程稍后就绪即可收 push，退出时按 field 统一收尾。chamber 构建时把 `has_commits`（一次 git 子进程）与 plan 的 landed commits（每个哈希一次 `git merge-base`）也交给后台扫描：`git_ready` 首帧按 `.git` 是否存在初判（`git_ready_verified=false`，扫描后校正），`plan_landed_commits` 先空、约 400ms 后随 `scan.plan_landed_commits` 就位。自动更新检查改为每进程一次（`UPDATE_CHECKED`），不再每次建 chamber 都 spawn `git ls-remote`。
 - **通知面板**：面板行按 `data_revision` 缓存，开着时每帧只克隆真正要显示的 20 行，筛选条直接读缓存。
 - **项目与标签计数**：统计页才取项目列表；标签页页头用 `tag_count()` 计数，不再为取一个数字克隆整份标签。
 

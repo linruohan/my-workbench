@@ -63,6 +63,10 @@ pub enum WorkspaceMode {
     Selector,
 }
 
+/// 自动更新检查每进程只跑一次。`Chamber::new` 每个会话 / 每次切工作区都会跑，
+/// 以前每次都 spawn 一个 `git ls-remote`（在后台，但白费网络与子进程）。
+static UPDATE_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(super) mod delegation;
 pub(crate) mod toasts;
 use toasts::{ToastKind, ToastManager};
@@ -1061,14 +1065,13 @@ impl Chamber {
         let window_visible = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         crate::theme::set_active_workspace(Some(path.clone()));
         let is_wsl = crate::wsl::is_wsl_unc_path(&repo_root);
-        let files = if workspace_mode == WorkspaceMode::Selector || is_wsl {
-            Vec::new()
-        } else {
-            crate::sys::list_workspace_files(&repo_root, &std::collections::HashSet::new())
-        };
-        // `@`-mention autocomplete offers gitignored entries too (`d4679265`): a
-        // wholly-ignored directory reaches us collapsed to one row (`target/`,
-        // `.hadron/`), so the list gains ~16 entries, not the 51k files under them.
+        // 文件列表不在 chamber 构建里同步扫描：`git ls-files` + 每文件 stat 在大仓库上
+        // 会阻塞构建（切换工作区 / 打开会话的卡顿源）。这里先空着，由后台 tick 的
+        // `WorkspaceScan` 异步填充（见 `reload.rs`）；首帧文件树与 `@` 补全为空，
+        // 约 400ms 后随第一次后台扫描落地。
+        // 扫描同样收录 gitignored 折叠项（`@`-mention 要能提到 `target/`、`.hadron/`
+        // 这类整目录），见 `reload.rs` 的 `WorkspaceScan::gather`。
+        let files: Vec<(String, bool)> = Vec::new();
         let completion_files = std::rc::Rc::new(std::cell::RefCell::new(files.clone()));
 
         let selector_search = cx.new(|cx| {
@@ -2566,10 +2569,10 @@ impl Chamber {
             let active_content = active_plan.and_then(|rel| {
                 crate::sys::read_workspace_file(&repo_root, &rel).map(|body| (rel, body))
             });
-            let landed = active_content
-                .as_ref()
-                .map(|(_, body)| reload::collect_plan_landed_commits(&repo_root, body))
-                .unwrap_or_default();
+            // `collect_plan_landed_commits` 会对 plan 里每个提交哈希跑一次
+            // `git merge-base`（Windows ~88ms/次）。交给后台扫描计算（`scan.plan_landed_commits`），
+            // 首帧先空着，约 400ms 后随扫描就位，不影响聊天。
+            let landed: std::collections::HashSet<String> = std::collections::HashSet::new();
             (
                 plan_paths,
                 active_content,
@@ -2611,15 +2614,15 @@ impl Chamber {
             let cost_dir = hadron_lattice::prompt_cost::prompt_cost_dir(&path);
             hadron_lattice::prompt_cost::load_latest(&cost_dir, &roster_ids)
         };
+        // `has_commits` 是一次 git 子进程（Windows 上 ~88ms）。这里只做廉价的
+        // `.git` 目录判断，把「是否真有提交」交给后台扫描确认（见 `reload.rs`）；
+        // 首帧 git 面板最多短暂显示未就绪，随后自动就位。
         let (git_ready, git_ready_verified) = if workspace_mode == WorkspaceMode::Selector {
             (false, true)
         } else if is_wsl {
             (true, false)
         } else {
-            (
-                crate::vcs::is_git_repo(&repo_root) && crate::vcs::has_commits(&repo_root),
-                true,
-            )
+            (crate::vcs::is_git_repo(&repo_root), false)
         };
         let overdue_schedule_jobs = if workspace_mode == WorkspaceMode::Selector || is_wsl {
             Vec::new()
@@ -2957,7 +2960,10 @@ impl Chamber {
         if workspace_mode != WorkspaceMode::Selector && is_wsl {
             chamber.reload_archives_in_background(cx);
         }
-        chamber.check_for_updates(cx);
+        // 自动更新检查每进程只跑一次（见 `UPDATE_CHECKED`）。
+        if !UPDATE_CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            chamber.check_for_updates(cx);
+        }
         chamber
     }
 

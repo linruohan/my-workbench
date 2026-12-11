@@ -817,7 +817,9 @@ impl super::Chamber {
                     changed = true;
                 }
                 if scan.files != self.file_tree_paths {
-                    // Gitignored entries included, mirroring `new` — see the note there.
+                    // Gitignored entries included so `@`-mention can target `target/`,
+                    // `.hadron/` etc. — the initial scan in `Chamber::new` no longer runs
+                    // synchronously, so this tick is what first fills the file list.
                     *self.completion_files.borrow_mut() = scan.files.clone();
                     self.file_tree_paths = scan.files;
                     if self.right_rail_tab == RightRailTab::Visualizer {

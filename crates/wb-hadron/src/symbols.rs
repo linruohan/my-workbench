@@ -28,7 +28,12 @@ impl AssetSource for ChamberAssets {
         if let Some(f) = SymbolsAssets::get(clean_path) {
             return Ok(Some(f.data));
         }
-        gpui_kit::assets::Assets.load(path)
+        // 组件默认图标先试，落到完整 Lucide 目录（Archive / Trash / Pencil
+        // 这类图标不在默认集里，左栏会话菜单与归档按钮要用）。
+        if let Ok(Some(bytes)) = gpui_kit::assets::Assets.load(path) {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::AllAssets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
@@ -44,6 +49,9 @@ impl AssetSource for ChamberAssets {
             .collect();
         if let Ok(comp_items) = gpui_kit::assets::Assets.list(path) {
             items.extend(comp_items);
+        }
+        if let Ok(all_items) = gpui_kit::assets::AllAssets.list(path) {
+            items.extend(all_items);
         }
         Ok(items)
     }

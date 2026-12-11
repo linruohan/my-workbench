@@ -21,7 +21,9 @@ pub enum WorkbenchNavIcon {
     Session,
     Settings,
     NewProject,
-    /// 行尾「更多」按钮（目前用于重命名会话）。
+    /// 归档 / 显示归档会话。
+    Archive,
+    /// 行尾「更多」按钮（会话菜单）。
     More,
     /// 折叠/展开箭头。
     ChevronRight,
@@ -29,23 +31,28 @@ pub enum WorkbenchNavIcon {
 }
 
 impl WorkbenchNavIcon {
-    /// 把语义图标映射成 hadron 主题里已有的 Lucide 图标。
-    fn icon_name(self) -> IconName {
+    /// 把语义图标映射成 gpui-kit 完整 Lucide 目录里的图标。
+    ///
+    /// 用完整目录（`gpui_kit::assets::IconName`）而不是组件的默认子集：
+    /// Archive / Trash 这类图标不在默认集里，左栏归档与会话菜单要用。
+    fn icon_name(self) -> gpui_kit::assets::IconName {
+        use gpui_kit::assets::IconName as Full;
         match self {
-            Self::Today | Self::Planner => IconName::Calendar,
-            Self::Inbox => IconName::Inbox,
-            Self::Done => IconName::Check,
-            Self::Timed => IconName::SquareTerminal,
-            Self::Tags => IconName::Star,
-            Self::Project => IconName::Folder,
-            Self::Knowledge => IconName::BookOpen,
-            Self::Agent => IconName::Bot,
-            Self::Session => IconName::FileText,
-            Self::Settings => IconName::Settings,
-            Self::NewProject => IconName::Plus,
-            Self::More => IconName::Ellipsis,
-            Self::ChevronRight => IconName::ChevronRight,
-            Self::ChevronDown => IconName::ChevronDown,
+            Self::Today | Self::Planner => Full::Calendar,
+            Self::Inbox => Full::Inbox,
+            Self::Done => Full::Check,
+            Self::Timed => Full::SquareTerminal,
+            Self::Tags => Full::Star,
+            Self::Project => Full::Folder,
+            Self::Knowledge => Full::BookOpen,
+            Self::Agent => Full::Bot,
+            Self::Session => Full::FileText,
+            Self::Settings => Full::Settings,
+            Self::NewProject => Full::Plus,
+            Self::Archive => Full::Archive,
+            Self::More => Full::Ellipsis,
+            Self::ChevronRight => Full::ChevronRight,
+            Self::ChevronDown => Full::ChevronDown,
         }
     }
 }
@@ -64,6 +71,11 @@ pub struct WorkbenchNavItem {
     pub indent: bool,
     /// 行尾动作按钮：(回传给宿主的 id, 图标)。点击时不会触发整行点击。
     pub action: Option<(String, WorkbenchNavIcon)>,
+    /// 行尾「更多」按钮的下拉菜单：(回传给宿主的 id, 菜单文案)。
+    /// 有值时行尾按钮变成一个 ⋯ 菜单，点开后才把某一项的 id 回传宿主。
+    pub menu: Option<Vec<(String, String)>>,
+    /// 悬停该行时才出现行尾的动作按钮（例如工作区行的「+」新建会话）。
+    pub hover_action: Option<(String, WorkbenchNavIcon)>,
 }
 
 impl WorkbenchNavItem {
@@ -77,6 +89,8 @@ impl WorkbenchNavItem {
             active: false,
             indent: false,
             action: None,
+            menu: None,
+            hover_action: None,
         }
     }
 
@@ -103,15 +117,27 @@ impl WorkbenchNavItem {
         self.action = Some((id.into(), icon));
         self
     }
+
+    /// 把行尾按钮换成下拉菜单：每项点击时把对应 id 回传给宿主。
+    pub fn menu(mut self, entries: Vec<(String, String)>) -> Self {
+        self.menu = Some(entries);
+        self
+    }
+
+    /// 悬停整行时才显示的行尾动作按钮。
+    pub fn hover_action(mut self, id: impl Into<String>, icon: WorkbenchNavIcon) -> Self {
+        self.hover_action = Some((id.into(), icon));
+        self
+    }
 }
 
-/// 带标题的一组导航条目，标题右侧可挂一个「+」类动作。
+/// 带标题的一组导航条目，标题右侧可挂若干动作按钮（从左到右渲染）。
 #[derive(Clone, Debug)]
 pub struct WorkbenchNavGroup {
     pub title: String,
     pub items: Vec<WorkbenchNavItem>,
     /// 组标题右侧的动作按钮：(回传给宿主的 id, 图标)。
-    pub action: Option<(String, WorkbenchNavIcon)>,
+    pub actions: Vec<(String, WorkbenchNavIcon)>,
 }
 
 impl WorkbenchNavGroup {
@@ -120,7 +146,7 @@ impl WorkbenchNavGroup {
         Self {
             title: title.into(),
             items: Vec::new(),
-            action: None,
+            actions: Vec::new(),
         }
     }
 
@@ -130,9 +156,15 @@ impl WorkbenchNavGroup {
         self
     }
 
-    /// 在组标题右侧挂一个动作按钮（例如「新建项目」）。
+    /// 在组标题右侧追加一个动作按钮（例如「新建项目」）。
     pub fn action(mut self, id: impl Into<String>, icon: WorkbenchNavIcon) -> Self {
-        self.action = Some((id.into(), icon));
+        self.actions.push((id.into(), icon));
+        self
+    }
+
+    /// 一次性设置组标题右侧的动作按钮，按顺序从左到右渲染。
+    pub fn actions(mut self, actions: Vec<(String, WorkbenchNavIcon)>) -> Self {
+        self.actions = actions;
         self
     }
 }
@@ -252,23 +284,28 @@ impl Chamber {
                         .text_color(theme::text_muted())
                         .child(group.title.clone()),
                 );
-            if let Some((action_id, icon)) = group.action.clone() {
-                header = header.child(
-                    div()
-                        .id(SharedString::from(format!("wb-nav-action-{action_id}")))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(18.))
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme::bg_surface_raised()))
-                        .child(Icon::new(icon.icon_name()).xsmall())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_workbench_nav(&action_id, window, cx);
-                        })),
-                );
+            if !group.actions.is_empty() {
+                let mut actions = h_flex().flex_none().gap_1().items_center();
+                for (action_id, icon) in &group.actions {
+                    let action_id = action_id.clone();
+                    actions = actions.child(
+                        div()
+                            .id(SharedString::from(format!("wb-nav-action-{action_id}")))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(18.))
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::bg_surface_raised()))
+                            .child(Icon::new(icon.icon_name()).xsmall())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.select_workbench_nav(&action_id, window, cx);
+                            })),
+                    );
+                }
+                header = header.child(actions);
             }
             column = column.child(header);
         }
@@ -289,6 +326,8 @@ impl Chamber {
         let nav_id = item.id.clone();
         let active = item.active;
         let badge = item.badge.filter(|count| *count > 0);
+        // 悬停组名按行唯一：行尾「+」只在鼠标划过这一行时出现。
+        let hover_group = SharedString::from(format!("wb-nav-hover-{}", item.id));
 
         let mut row = h_flex()
             .id(SharedString::from(format!("wb-nav-{}", item.id)))
@@ -312,6 +351,7 @@ impl Chamber {
             })
             .cursor_pointer()
             .hover(|s| s.bg(theme::bg_surface()))
+            .group(hover_group.clone())
             .child(
                 div()
                     .flex()
@@ -351,6 +391,59 @@ impl Chamber {
                         .text_xs()
                         .text_color(theme::text_muted())
                         .child(count.to_string()),
+                );
+            }
+            // 行尾「更多」：下拉菜单（重命名 / 归档 / 删除），点某一项才回传宿主。
+            if let Some(entries) = item.menu.clone() {
+                let weak = cx.entity().downgrade();
+                row = row.child(
+                    Button::new(SharedString::from(format!("wb-nav-menu-{}", item.id)))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(WorkbenchNavIcon::More.icon_name()).xsmall())
+                        .dropdown_menu(move |menu, _window, _cx| {
+                            entries.iter().fold(menu, |menu, (action_id, label)| {
+                                let action_id = action_id.clone();
+                                let weak = weak.clone();
+                                menu.item(PopupMenuItem::new(label.clone()).on_click(
+                                    move |_, window, cx| {
+                                        if let Some(chamber) = weak.upgrade() {
+                                            chamber.update(cx, |this, cx| {
+                                                this.select_workbench_nav(&action_id, window, cx)
+                                            });
+                                        }
+                                    },
+                                ))
+                            })
+                        }),
+                );
+            }
+            // 悬停才出现的行尾按钮（工作区行的「+」新建会话）。
+            if let Some((action_id, icon)) = item.hover_action.clone() {
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "wb-nav-hover-action-{action_id}"
+                        )))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(18.))
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .invisible()
+                        .group_hover(hover_group.clone(), |this| this.visible())
+                        .hover(|s| s.bg(theme::bg_surface_raised()))
+                        .child(
+                            Icon::new(icon.icon_name())
+                                .xsmall()
+                                .text_color(theme::text_muted()),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.select_workbench_nav(&action_id, window, cx);
+                        })),
                 );
             }
             // 行尾「更多」：只在展开态显示，点击时吞掉事件，避免顺带切换会话。

@@ -930,7 +930,8 @@ impl KnowledgePane {
     fn kb_source_editor(&self, cx: &Context<Self>) -> impl IntoElement {
         // 源码模式跟界面字体/字号走（Obsidian 同款）：底色已随主题，字体也和
         // 右边渲染预览对齐；等宽字体只留给预览里的代码块。
-        div().size_full().child(
+        // 上下 padding 与预览的 `py_4` 一致，分栏滚动时两边内容起点对齐。
+        div().size_full().py_4().child(
             Editor::new(&self.editor)
                 .h(relative(1.))
                 .p_0()
@@ -1451,7 +1452,9 @@ struct KbPreviewPalette {
 fn kb_preview_palette(theme: &Theme) -> KbPreviewPalette {
     KbPreviewPalette {
         primary: theme.primary,
-        internal_link: theme.accent,
+        // 链接用 `link` 语义色（preset 点缀色，对比度足够）。不能用 `accent`：
+        // 那是「悬停背景」表面色（bg_surface_raised），拿来做文字色几乎看不见。
+        internal_link: theme.link,
         bold: theme.foreground,
         italic: theme.foreground,
         code_bg: theme.secondary,
