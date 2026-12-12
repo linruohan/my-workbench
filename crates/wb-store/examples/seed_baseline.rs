@@ -1,9 +1,8 @@
-//! 生成实机基线用的数据目录：5000 个「今日」任务 + 1000 条通知，另加一篇 5000 字
-//! 的知识库笔记。配合 `scripts/baseline/` 采样空载 CPU 与滚动帧率。
+//! 生成实机基线用的数据目录：5000 个「今日」任务 + 1000 条通知，另加一篇长
+//! 知识库笔记。配合 `scripts/baseline/` 采样空载 CPU 与滚动帧率。
 //!
 //! ```bash
-//! cargo run -p wb-store --example seed_baseline -- /tmp/wb-baseline
-//! WB_DATA_DIR=/tmp/wb-baseline target/debug/my-workbench.exe
+//! cargo run -p wb-store --example seed_baseline -- /tmp/wb-baseline [笔记字数]
 //! ```
 //!
 //! 只写数据文件，不改用户真实数据目录（路径由参数决定，内部设 `WB_DATA_DIR`）。
@@ -14,7 +13,17 @@ use wb_store::MemoryWorkbenchRepository;
 fn main() {
     let dir = std::env::args()
         .nth(1)
-        .expect("用法: seed_baseline <数据目录>");
+        .expect("用法: seed_baseline <数据目录> [笔记字数]");
+    // 笔记默认 1.5 万字。**不能用 5000 字**：一格滚轮约走 3.8 个源码行，25 格/秒
+    // × 5 秒 = 125 格就够把 5000 字（43 小节）从首行滚到底，60 格/秒更早。撞底之后
+    // 继续发滚轮，滚动位置不变但每格仍会重绘，测到的后半段全是空转帧，不代表阅读
+    // 滚动（实测就是这个原因让 60 格/秒的 p95 看着像 115ms）。
+    // 加长只增加小节数，单小节内容密度不变，所以排版/语法高亮的单次成本与 5000 字
+    // 文档一致；1.5 万字的长度保证 60 格/秒 × 5 秒也留在文档内部。
+    let note_chars: usize = std::env::args()
+        .nth(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(15_000);
     std::fs::create_dir_all(&dir).expect("创建数据目录失败");
     // SAFETY: 示例程序在单线程的最早阶段设置，之后才用到其它线程。
     unsafe { std::env::set_var("WB_DATA_DIR", &dir) };
@@ -45,14 +54,14 @@ fn main() {
     let snapshot = repo.export_snapshot();
     let status = wb_store::save_snapshot(snapshot, messages_serial).expect("写入快照失败");
 
-    // 5000 字笔记：中英混排 + 标题/列表/代码块，滚动时同时考验排版与语法高亮。
+    // 长笔记：中英混排 + 标题/列表/代码块，滚动时同时考验排版与语法高亮。
     let vault = std::path::Path::new(&dir).join("vault");
     std::fs::create_dir_all(&vault).expect("创建知识库目录失败");
     let mut note = String::from("# 滚动基线笔记\n\n");
     let para = "这是一段用于滚动帧率基线的正文，包含中文与 English words，以及行内 `code`。\n\n";
     let mut chars = 0usize;
     let mut section = 0usize;
-    while chars < 5000 {
+    while chars < note_chars {
         section += 1;
         let block = format!(
             "## 小节 {section}\n\n{para}- 列表项一\n- 列表项二\n\n```rust\nfn tick_{section}() -> usize {{ {section} }}\n```\n\n"
@@ -106,9 +115,10 @@ fn main() {
     .expect("写入 workspaces.json 失败");
 
     println!(
-        "已生成基线数据：{}（快照 {} 字节），启动即打开笔记；知识库 {}",
+        "已生成基线数据：{}（快照 {} 字节，笔记 {} 字 / {section} 小节），启动即打开笔记；知识库 {}",
         dir,
         status.bytes.unwrap_or(0),
+        chars,
         vault.display()
     );
 }

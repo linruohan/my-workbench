@@ -5,7 +5,7 @@
 | 场景 | 目标 | 脚本 |
 | --- | --- | --- |
 | 5000 任务 + 1000 通知，静止 60 秒 | 空载 CPU < 2%（整机口径），无持续 `git status` | `idle_cpu.ps1` |
-| 5000 字笔记在 Live 模式滚动 5 秒 | 不出现 > 300ms 的重绘 | `scroll_fps.ps1` + `analyze_frames.py` |
+| 长文档（默认 1.5 万字）在 Live 模式滚动 5 秒 | 不出现 > 300ms 的重绘 | `scroll_fps.ps1` + `analyze_frames.py` |
 
 两个脚本都**不需要人守着，也不需要窗口在前台**。
 
@@ -13,9 +13,11 @@
 
 ```powershell
 cargo run -p wb-store --example seed_baseline -- "$env:TEMP\wb-baseline"
+# 想改笔记长度（默认 1.5 万字）就在后面加一个字数参数：
+# cargo run -p wb-store --example seed_baseline -- "$env:TEMP\wb-baseline" 20000
 ```
 
-生成 5000 个「今日」任务、1000 条通知、一篇约 5000 字的 `vault/baseline-scroll.md`，
+生成 5000 个「今日」任务、1000 条通知、一篇约 1.5 万字的 `vault/baseline-scroll.md`，
 并把启动状态一起写好：
 
 - `prefs.json`：`session.nav = knowledge`、`general.lastNotePath` 指向那篇笔记、
@@ -25,6 +27,12 @@ cargo run -p wb-store --example seed_baseline -- "$env:TEMP\wb-baseline"
 这两个文件缺一不可。少了 `workspaces.json`，应用会走「还没有工作区」空态并把主区
 强制切到 Agent，启动页偏好根本不生效；少了 `lastNotePath`，打开应用只看到文件列表，
 没有可滚的正文。数据只写在指定目录，不碰真实数据目录。
+
+**笔记为什么默认 1.5 万字而不是 5000 字**：一格滚轮约走 3.8 个源码行，5000 字
+（43 小节、约 470 行）在 25 格/秒下 5 秒刚好翻到底，60 格/秒更早。撞底之后继续发
+滚轮，滚动位置不变但每格仍会重绘，后半段采到的全是空转帧——早期就是这样把
+60 格/秒的 p95 抬到 115ms 的，而文档中段的真实 p95 只有 16.6ms。加长只增加小节数，
+单小节内容密度不变，所以排版与语法高亮的单次成本与 5000 字文档一致。
 
 ## 构建 release
 
@@ -57,6 +65,11 @@ powershell -ExecutionPolicy Bypass -File scripts\baseline\scroll_fps.ps1
 
 参数：`-ScrollSeconds`、`-WheelPerSecond`、`-Width`/`-Height`、
 `-CursorX`/`-CursorY`（客户区比例，决定滚哪一栏）。
+
+滚动结束后脚本会**再发一格滚轮并抓图**，用像素差异比例判断这一格是否让画面动了：
+一格都没动说明 5 秒里已经翻到底，会打警告让你用更长的文档重跑。判据必须是像素，
+不能比 PNG 文件字节——同一个画面两次 `Bitmap.Save` 的字节可以不同（实测撞底时两张图
+字节不同、像素差 0.000%）。
 
 帧日志来自 `WB_FRAME_LOG`：应用每次 `Render` 追加一行 `<相对微秒>\t<label>`，
 相邻时间戳差就是帧间隔，不需要在代码里埋统计逻辑。
@@ -94,7 +107,7 @@ python scripts\baseline\analyze_frames.py "$env:TEMP\wb-baseline\frames.log" --l
 3. **分析窗口要锚在「滚动结束」上。** 滚动停后还有 600ms 等待与截图，那段时间
    几乎没有渲染、间隔全是空等。脚本用 `--trim-tail-seconds 0.9` 把尾部剔掉。
 
-### 五个踩过的坑，改脚本时别踩回去
+### 六个踩过的坑，改脚本时别踩回去
 
 1. **`SetCursorPos` 不产生 `WM_MOUSEMOVE`。** GPUI 用自己收到的移动事件定位指针，
    只发滚轮会「帧在刷、内容不动」。第一版采样就是这样，前后截图完全一致。
@@ -107,5 +120,7 @@ python scripts\baseline\analyze_frames.py "$env:TEMP\wb-baseline\frames.log" --l
    （`PW_RENDERFULLCONTENT`）截图验证——两者都不要求窗口在前台。
 4. **`Get-Content` 读正在被追加写的文件会看到过期长度。** 按行号截断日志会漏掉
    大段帧，窗口里只剩零星几帧、间隔显得全是慢帧。所以按「剔除末尾固定时长」锚定。
-5. **残留的 `wb-gluon` 守护进程会累积。** 主进程被杀后守护进程还在跑，累积三个后
+5. **文档太短会让读数全错。** 撞底后的帧是「在底部继续滚」的空转帧，不是阅读滚动。
+   短文档（5000 字）在 25 格/秒下 5 秒就到头，这也是脚本加了撞底检测的原因。
+6. **残留的 `wb-gluon` 守护进程会累积。** 主进程被杀后守护进程还在跑，累积三个后
    采样抖动明显变大。脚本只回收「本次运行新增」的守护进程，用户自己开着的实例不动。
