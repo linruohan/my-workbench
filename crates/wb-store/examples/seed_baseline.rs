@@ -62,11 +62,24 @@ fn main() {
     }
     std::fs::write(vault.join("baseline-scroll.md"), note).expect("写笔记失败");
 
-    // 让应用一启动就停在知识库页，脚本只需要点开那篇笔记就能滚。
+    // 让应用一启动就停在知识库页、并且已经打开那篇笔记（分栏态）：
+    // 采滚动帧率就不需要点任何控件，发滚轮事件即可。`lastNotePath` 是既有的
+    // 「记住上次打开的笔记」，这里直接写好，省掉一次点击。
     let vault_str = vault.to_string_lossy().to_string();
+    let note_str = vault
+        .join("baseline-scroll.md")
+        .to_string_lossy()
+        .to_string();
+    let general = wb_domain::GeneralPrefs {
+        remember_last_note: true,
+        last_note_path: Some(note_str),
+        kb_mode: "live".into(),
+        ..Default::default()
+    };
     let prefs = wb_domain::AppPrefs {
         knowledge_roots: vec![vault_str.clone()],
         knowledge_current: Some(vault_str),
+        general,
         session: wb_domain::UiSession {
             nav: Some("knowledge".into()),
             ..Default::default()
@@ -75,8 +88,25 @@ fn main() {
     };
     wb_store::save_prefs(&prefs).expect("写入 prefs 失败");
 
+    // 左栏「工作区」来自独立的 `workspaces.json`。不写它，应用会走「还没有工作区」
+    // 空态并把主区强制切到 Agent，启动页偏好根本不生效。这里给一个空目录当工作区，
+    // 采集期间不会触发文件树扫描的噪音。
+    let workspace = std::path::Path::new(&dir).join("workspace");
+    std::fs::create_dir_all(&workspace).expect("创建工作区目录失败");
+    let workspaces_path =
+        wb_store::data_file_path("workspaces.json").expect("定位 workspaces.json 失败");
+    let workspaces = serde_json::json!({
+        "active": 0,
+        "roots": [workspace.to_string_lossy()],
+    });
+    std::fs::write(
+        &workspaces_path,
+        serde_json::to_string_pretty(&workspaces).expect("序列化工作区失败"),
+    )
+    .expect("写入 workspaces.json 失败");
+
     println!(
-        "已生成基线数据：{}（快照 {} 字节）；知识库 {}",
+        "已生成基线数据：{}（快照 {} 字节），启动即打开笔记；知识库 {}",
         dir,
         status.bytes.unwrap_or(0),
         vault.display()

@@ -72,7 +72,7 @@ cargo test -p wb-host --lib --release -- --ignored --nocapture bench_search_vaul
 
 - 用例都带 `#[ignore]`，不进普通门禁；数字与口径记在 `docs/性能与缺陷分析-2026-12-09.md`。
 - `wb-host` 的检索基准会往临时目录写约 16 MB 文件；本机杀毒软件会让同一二进制两次运行相差近一倍，所以看最小值与相对关系，别拿来当绝对承诺。
-- 实机两条（空载 CPU / 滚动帧率）走 `scripts/baseline/`：`seed_baseline` 示例生成 5000 任务 + 1000 通知 + 5000 字笔记，`idle_cpu.ps1` 采 60 秒 CPU，`scroll_fps.ps1` 自动滚 5 秒后由 `analyze_frames.py` 统计帧间隔。帧日志靠 `WB_FRAME_LOG=<文件>` 打开（应用每次 `Render` 追加一行），不设环境变量时零开销。细节见 `scripts/baseline/README.md`。
+- 实机两条（空载 CPU / 滚动帧率）走 `scripts/baseline/`：`seed_baseline` 示例生成 5000 任务 + 1000 通知 + 5000 字笔记，`idle_cpu.ps1` 采 60 秒 CPU，`scroll_fps.ps1` 自动滚 5 秒后由 `analyze_frames.py` 统计帧间隔。帧日志靠 `WB_FRAME_LOG=<文件>` 打开（应用每次 `Render` 追加一行），不设环境变量时零开销。两个脚本都无人值守：seed 会写 `workspaces.json` / `lastNotePath` / `kbMode`，滚动脚本用 `SendInput` 发真实移动事件再发滚轮（`SetCursorPos` 不产生 `WM_MOUSEMOVE`，只发滚轮会「帧在刷、内容不动」）。细节见 `scripts/baseline/README.md`。
 
 ## 提交
 
