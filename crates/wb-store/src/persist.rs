@@ -547,7 +547,7 @@ fn save_snapshot_unlocked(snap: WorkbenchSnapshot, messages_serial: u64) -> Resu
 /// Same as [`save_snapshot_unlocked`] but into an explicit data directory, so tests
 /// can exercise the two-file save (index + transcript sidecar) without touching the
 /// user's real data dir. The production path resolves `store_path()` and calls this.
-fn save_snapshot_into(
+pub(crate) fn save_snapshot_into(
     dir: &Path,
     mut snap: WorkbenchSnapshot,
     messages_serial: u64,

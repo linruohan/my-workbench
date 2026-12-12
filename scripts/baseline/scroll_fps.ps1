@@ -7,8 +7,8 @@
   [int]$Warmup = 12,
   # 滚轮节奏（格/秒）。25 格/秒接近人手连续滚动。
   [int]$WheelPerSecond = 25,
-  # 采样窗口尺寸。默认窗口 1280 宽时，分栏态预览列只有一条缝；
-  # 放大到 1800 让左右两栏都接近真实阅读宽度（本机屏幕 2048x1152）。
+  # 采样窗口尺寸。默认窗口 1280 宽时分栏态的预览列只剩一条缝，
+  # 放大到 1800 让左右两栏都接近真实阅读宽度。
   [int]$Width = 1800,
   [int]$Height = 1000,
   # 光标落点（客户区比例）。X 决定滚哪一栏：分栏态右侧预览列约在 0.62–0.95。
@@ -31,37 +31,14 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class WbWin {
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
-  [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] i, int size);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
-  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public MOUSEINPUT mi; }
-  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT {
-    public int dx; public int dy; public uint mouseData; public uint dwFlags;
-    public uint time; public IntPtr dwExtraInfo;
-  }
-  /// SendInput 的绝对坐标是 0..65535 的归一化值；注意 SetCursorPos 不产生
-  /// WM_MOUSEMOVE，GPUI 只认真正收到移动事件后的位置，所以滚轮前必须先 Move。
-  public static void Move(int sw, int sh, int x, int y) {
-    var i = new INPUT[1];
-    i[0].type = 0;
-    i[0].mi.dwFlags = 0x0001 | 0x8000;
-    i[0].mi.dx = (int)((x * 65535L) / (sw - 1));
-    i[0].mi.dy = (int)((y * 65535L) / (sh - 1));
-    SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
-  }
-  public static void Wheel(int delta) {
-    var i = new INPUT[1];
-    i[0].type = 0;
-    i[0].mi.dwFlags = 0x0800;
-    i[0].mi.mouseData = (uint)delta;
-    SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
-  }
 }
 "@
 
@@ -71,6 +48,11 @@ $frameLog = Join-Path $dataPath "frames.log"
 Remove-Item $frameLog -ErrorAction SilentlyContinue
 $env:WB_DATA_DIR = $dataPath
 $env:WB_FRAME_LOG = $frameLog
+
+# 本次运行前已经在跑的守护进程记下来；应用会为工作区拉起 wb-gluon，主进程被杀后
+# 它仍会活着。残留的守护进程在后台持续跑，会让采样抖动越来越大（实测累积三个后，
+# 同一份构建的帧数从 390 掉到 90）。收尾只回收「本次新增」的。
+$gluonBefore = @(Get-Process wb-gluon -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
 
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $winW = [Math]::Min($Width, $screen.Width - 40)
@@ -91,10 +73,6 @@ try {
   # 0x0004 SWP_NOZORDER：只调尺寸位置，不改层叠顺序
   [WbWin]::SetWindowPos($hwnd, [IntPtr]::Zero, 80, 60, $winW, $winH, 0x0004) | Out-Null
   Start-Sleep -Seconds ($Warmup - 3)
-  $proc.Refresh()
-  [WbWin]::ShowWindow($hwnd, 9) | Out-Null   # SW_RESTORE
-  [WbWin]::SetForegroundWindow($hwnd) | Out-Null
-  Start-Sleep -Milliseconds 800
 
   $client = New-Object WbWin+RECT
   [WbWin]::GetClientRect($hwnd, [ref]$client) | Out-Null
@@ -104,46 +82,82 @@ try {
   $ch = $client.B
   $cursorX = $origin.X + [int]($cw * $CursorX)
   $cursorY = $origin.Y + [int]($ch * $CursorY)
-  Write-Host "客户区 $cw x $ch（原点 $($origin.X),$($origin.Y)）；光标落点 $cursorX,$cursorY"
+  Write-Host "客户区 $cw x $ch（原点 $($origin.X),$($origin.Y)）；滚轮落点 $cursorX,$cursorY"
 
   $shotBefore = Join-Path $dataPath "scroll-before.png"
   $shotAfter = Join-Path $dataPath "scroll-after.png"
+
+  # PrintWindow 抓的是窗口自己，即使它被别的应用挡住也能拍到内容
+  # （PW_RENDERFULLCONTENT = 2，DX 合成的窗口需要这一位）。
   function Save-Shot([string]$path) {
-    $bmp = New-Object System.Drawing.Bitmap $cw, $ch
+    $r = New-Object WbWin+RECT
+    [WbWin]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+    $w = $r.R - $r.L
+    $h = $r.B - $r.T
+    if ($w -le 0 -or $h -le 0) { throw "窗口尺寸异常：$w x $h" }
+    $bmp = New-Object System.Drawing.Bitmap $w, $h
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($origin.X, $origin.Y, 0, 0, $bmp.Size)
+    $hdc = $g.GetHdc()
+    $ok = [WbWin]::PrintWindow($hwnd, $hdc, 2)
+    $g.ReleaseHdc($hdc)
+    $g.Dispose()
     $bmp.Save($path)
-    $g.Dispose(); $bmp.Dispose()
+    $bmp.Dispose()
+    if (-not $ok) { Write-Warning "PrintWindow 失败：$path" }
   }
 
-  [WbWin]::Move($screen.Width, $screen.Height, $cursorX, $cursorY)
-  Start-Sleep -Milliseconds 600
   Save-Shot $shotBefore
 
-  $interval = [int](1000 / [Math]::Max(1, $WheelPerSecond))
-  $deadline = (Get-Date).AddSeconds($ScrollSeconds)
+  # WM_MOUSEWHEEL 直接投递给目标窗口：lParam 是屏幕坐标，wParam 高 16 位是滚动量。
+  # 不走 SendInput，是因为它只发给前台窗口，而前台很可能是用户的编辑器；
+  # 强行抢前台会被 Windows 拒绝（SetForegroundWindow 返回 true 但什么也没发生），
+  # 于是滚轮全发给了别的窗口，采到的是「应用只在后台 tick 重绘」的假数据。
+  $wheelPoint = [IntPtr][int64]([int64]$cursorY -shl 16 -bor ([int64]$cursorX -band 0xFFFF))
+  $wheelData = [IntPtr][int64]([uint32]4294967176 -shl 16)   # -120 << 16
+  $interval = 1000.0 / [Math]::Max(1, $WheelPerSecond)
+  $ticks = [int]($ScrollSeconds * $WheelPerSecond)
   $sent = 0
-  Write-Host "开始滚动（$ScrollSeconds 秒，约 $WheelPerSecond 格/秒）…"
-  while ((Get-Date) -lt $deadline) {
-    [WbWin]::Wheel(-120)
+  Write-Host "开始滚动（$ScrollSeconds 秒，目标 $WheelPerSecond 格/秒）…"
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  for ($i = 0; $i -lt $ticks; $i++) {
+    # 按绝对截止时间补齐，而不是「发一次睡一下」：`Start-Sleep` 的粒度和调度抖动
+    # 会把 48ms 睡成 65ms、偶尔 80ms（实测），帧间隔里就凭空多出一堆假慢帧。
+    $due = ($i + 1) * $interval
+    while ($clock.Elapsed.TotalMilliseconds -lt ($due - 2.0)) {
+      [System.Threading.Thread]::Sleep(1)
+    }
+    while ($clock.Elapsed.TotalMilliseconds -lt $due) {
+      $spin = $spin + 1
+    }
+    [WbWin]::PostMessage($hwnd, 0x020A, $wheelData, $wheelPoint) | Out-Null
     $sent++
-    Start-Sleep -Milliseconds $interval
   }
+  $clock.Stop()
+  # Start-Sleep 的实际精度受系统定时器影响，名义节奏和实际能差一倍；
+  # 把实测节奏交给分析脚本，才能把「等输入」和「真偏慢」分开。
+  $actualHz = $sent / [Math]::Max(0.001, $clock.Elapsed.TotalSeconds)
+  $actualMs = [int](1000 / [Math]::Max(0.001, $actualHz))
   Start-Sleep -Milliseconds 600
   Save-Shot $shotAfter
-  Write-Host "滚动结束（$sent 格），停止应用…"
+  Write-Host (
+    "滚动结束（{0} 格 / {1:N2} 秒，实测约 {2:N0} 格/秒，间隔约 {3}ms），停止应用…" -f
+    $sent, $clock.Elapsed.TotalSeconds, $actualHz, $actualMs
+  )
 }
 finally {
   if ($proc -and -not $proc.HasExited) {
     Stop-Process -Id $proc.Id -Force
   }
+  # 只杀本次运行新出现的守护进程，用户自己开着的实例与它拉起的守护进程不动。
+  Get-Process wb-gluon -ErrorAction SilentlyContinue |
+    Where-Object { $gluonBefore -notcontains $_.Id } |
+    ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
 }
 
 Write-Host ""
 Write-Host "分析帧日志："
-# 只取滚动那段的尾部：再往后是「滚动已停、等输入」，间隔里几乎全是等待，
-# 会把 p95/p99 抬高成 100ms 级，看起来像掉帧。
-python (Join-Path $PSScriptRoot "analyze_frames.py") $frameLog --last-seconds $ScrollSeconds
+# 尾部剔 0.9 秒：滚动停后有 600ms 等待 + 截图，这段时间基本没有渲染。
+python (Join-Path $PSScriptRoot "analyze_frames.py") $frameLog --last-seconds $ScrollSeconds --input-ms $actualMs --trim-tail-seconds 0.9
 Write-Host ""
 Write-Host "滚动前后截图（对比确认确实滚动了，而不是停在原位重绘）："
 Write-Host "  $shotBefore"

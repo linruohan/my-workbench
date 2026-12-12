@@ -758,12 +758,15 @@ impl KnowledgePane {
         if de < 1.0 && dp < 1.0 {
             return;
         }
-        let source = self.editor.read(cx).value().to_string();
-        if source.is_empty() {
-            return;
-        }
         // 大纲只在文档变化后重建一次；滚动时直接查缓存。
+        //
+        // 这里不能无条件 `value().to_string()`：这个 tick 32ms 一拍，5000 字的笔记
+        // 等于每秒克隆 31 次整篇正文（含一次大 String 分配与释放），纯滚动时全浪费。
         if self.outline_dirty {
+            let source = self.editor.read(cx).value().to_string();
+            if source.is_empty() {
+                return;
+            }
             self.outline = markdown_scroll_outline(&source);
             self.outline_dirty = false;
         }
