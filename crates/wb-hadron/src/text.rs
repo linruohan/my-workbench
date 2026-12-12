@@ -1490,9 +1490,9 @@ pub fn extract_completion_query_with_skills(
 
     if let Some((arg_src, query, arg_start)) = last_cmd_arg {
         if !query.starts_with('/') {
-            if arg_src == ArgSource::File {
-                return Some((CompletionTrigger::Arg(arg_src), query, arg_start));
-            } else if !query.contains(char::is_whitespace) {
+            // File args accept any query; every other arg only when the whole
+            // query is a single token (a space means the user moved on).
+            if arg_src == ArgSource::File || !query.contains(char::is_whitespace) {
                 return Some((CompletionTrigger::Arg(arg_src), query, arg_start));
             }
         }

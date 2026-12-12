@@ -431,8 +431,10 @@ impl PtyTerminal {
             writer: Arc::clone(&writer),
         };
 
-        let mut config = Config::default();
-        config.scrolling_history = scrollback.max(100);
+        let config = Config {
+            scrolling_history: scrollback.max(100),
+            ..Config::default()
+        };
         let term = Term::new(config, &GridSize { cols, rows }, listener);
         let term = Arc::new(Mutex::new(term));
         let dirty = Arc::new(AtomicBool::new(true));

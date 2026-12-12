@@ -5,6 +5,7 @@
 mod app;
 mod appearance;
 mod command_palette;
+mod frame_trace;
 mod rename_dialog;
 mod session_tabs;
 mod state;

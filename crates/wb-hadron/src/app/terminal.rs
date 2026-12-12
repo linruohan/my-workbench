@@ -20,61 +20,55 @@ impl super::Chamber {
             .map(|(_, _, w, h)| term_dims((w, h)));
 
         if self.terminals.is_empty() {
-            match dims {
-                Some((cols, rows)) => {
-                    let root = crate::vcs::repo_root_of(&self.path).to_path_buf();
-                    let custom_shell = self.prefs.terminal_shell.as_deref();
-                    let scrollback = self.prefs.terminal_scrollback;
-                    let title = crate::pty::terminal_tab_title(&root, custom_shell, 1);
-                    term::info(
-                        Source::Chamber,
-                        &format!(
-                            "terminal: initializing tab '{title}' in '{}' ({}x{})",
-                            root.display(),
-                            cols,
-                            rows
-                        ),
-                    );
-                    match crate::pty::PtyTerminal::new_with_options(
-                        &root,
+            // No frame has measured the screen yet, so `dims` is `None`; skip
+            // the spawn, force a repaint, and size the PTY on the next tick.
+            if let Some((cols, rows)) = dims {
+                let root = crate::vcs::repo_root_of(&self.path).to_path_buf();
+                let custom_shell = self.prefs.terminal_shell.as_deref();
+                let scrollback = self.prefs.terminal_scrollback;
+                let title = crate::pty::terminal_tab_title(&root, custom_shell, 1);
+                term::info(
+                    Source::Chamber,
+                    &format!(
+                        "terminal: initializing tab '{title}' in '{}' ({}x{})",
+                        root.display(),
                         cols,
-                        rows,
-                        custom_shell,
-                        scrollback,
-                    ) {
-                        Ok(mut term) => {
-                            term::info(
-                                Source::Chamber,
-                                &format!("terminal: created tab '{title}'"),
-                            );
-                            term.title = title.clone();
-                            self.terminals.push(TerminalTab {
-                                title,
-                                term: Some(term),
-                                error: None,
-                            });
-                            self.active_terminal_index = 0;
-                            // The panel is still settling its width as the window
-                            // opens; keep re-measuring so we track it to the final
-                            // size (see `terminal_warmup`).
-                            self.terminal_warmup = 20;
-                        }
-                        Err(err) => {
-                            term::error(
-                                Source::Chamber,
-                                &format!("terminal: error creating tab '{title}': {err}"),
-                            );
-                            self.terminals.push(TerminalTab {
-                                title,
-                                term: None,
-                                error: Some(err),
-                            });
-                        }
+                        rows
+                    ),
+                );
+                match crate::pty::PtyTerminal::new_with_options(
+                    &root,
+                    cols,
+                    rows,
+                    custom_shell,
+                    scrollback,
+                ) {
+                    Ok(mut term) => {
+                        term::info(Source::Chamber, &format!("terminal: created tab '{title}'"));
+                        term.title = title.clone();
+                        self.terminals.push(TerminalTab {
+                            title,
+                            term: Some(term),
+                            error: None,
+                        });
+                        self.active_terminal_index = 0;
+                        // The panel is still settling its width as the window
+                        // opens; keep re-measuring so we track it to the final
+                        // size (see `terminal_warmup`).
+                        self.terminal_warmup = 20;
+                    }
+                    Err(err) => {
+                        term::error(
+                            Source::Chamber,
+                            &format!("terminal: error creating tab '{title}': {err}"),
+                        );
+                        self.terminals.push(TerminalTab {
+                            title,
+                            term: None,
+                            error: Some(err),
+                        });
                     }
                 }
-                // No frame has measured the screen yet — force one so we can size
-                // the PTY before spawning it.
-                None => {}
             }
             cx.notify();
 

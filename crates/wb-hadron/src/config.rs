@@ -3,6 +3,11 @@
 //! whenever the layout changes, so the user's workspace is preserved across
 //! sessions. Pure (no GPUI) so it is unit-tested.
 
+// These `from_str` helpers return `Option` (unknown values are ignored rather than
+// reported), so they cannot implement `std::str::FromStr`'s `Result` contract; the
+// name mirrors the upstream Hadron API and callers rely on the `Option` shape.
+#![allow(clippy::should_implement_trait)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

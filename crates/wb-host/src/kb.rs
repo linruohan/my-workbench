@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 use walkdir::WalkDir;
 use wb_domain::{is_kb_extension, is_text_extension};
 
@@ -16,7 +16,17 @@ pub struct KbEntry {
     pub name: String,
     pub is_dir: bool,
     pub relative: String,
+    /// 列目录时顺手拿到的 `(len, mtime)`，搜索缓存用它当键，热路径就少掉每文件
+    /// 一次 `metadata()`（本机 2000 个文件约 90ms，杀毒软件还会放大）。界面用不到，
+    /// 不进序列化，旧调用方仍是默认值。
+    #[serde(skip)]
+    pub len: u64,
+    #[serde(skip)]
+    pub mtime: Option<SystemTime>,
 }
+
+/// A file's `(len, mtime)` captured while listing the vault.
+pub type KbFileStamp = (u64, Option<SystemTime>);
 
 /// One content / path hit from a lightweight vault scan (no SQLite FTS).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,6 +318,8 @@ pub fn list_files_recursive(root: &Path, max: usize) -> Result<Vec<KbEntry>> {
             name,
             is_dir: false,
             relative,
+            len: meta.len(),
+            mtime: meta.modified().ok(),
         });
     }
     Ok(out)
@@ -416,12 +428,15 @@ pub fn search_kb_content_cancellable(
     should_stop: impl Fn() -> bool + Sync,
 ) -> Result<Vec<KbSearchHit>> {
     let entries = list_files_recursive(root, max_files)?;
-    let pairs: Vec<(String, String)> = entries
-        .into_iter()
-        .map(|entry| (entry.path, entry.relative))
-        .collect();
-    Ok(search_kb_entries_cancellable(
+    let mut stamps = HashMap::with_capacity(entries.len());
+    let mut pairs = Vec::with_capacity(entries.len());
+    for entry in entries {
+        stamps.insert(entry.path.clone(), (entry.len, entry.mtime));
+        pairs.push((entry.path, entry.relative));
+    }
+    Ok(search_kb_entries_with_stamps(
         &pairs,
+        Some(&stamps),
         query,
         max_hits,
         should_stop,
@@ -435,6 +450,10 @@ struct CachedBody {
     text: Arc<str>,
     /// Monotonic stamp of the last hit/insert, used for eviction.
     used: u64,
+    /// When the body was last confirmed against the filesystem. A listing stamp can
+    /// go stale while the list stays open (an external editor saved the file), so a
+    /// cached body is trusted without a `stat` only for this long.
+    verified: Instant,
     bytes: usize,
 }
 
@@ -445,24 +464,37 @@ struct TextCache {
     tick: u64,
 }
 
-/// 16MB / 2048 files is far more than a personal vault of notes needs, and
-/// bounds what the search cache can cost in RAM on a huge directory.
-const TEXT_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
-const TEXT_CACHE_MAX_FILES: usize = 2048;
+/// Caps what the search cache can cost in RAM. 64MB / 10k files is sized to hold a
+/// whole personal vault: at 2048 files a 5000-note vault thrashed — every search
+/// evicted the half it had just cached, so the hot path degenerated into a full
+/// re-read (836ms instead of 4ms, measured 2026-12-12).
+const TEXT_CACHE_MAX_BYTES: usize = 64 * 1024 * 1024;
+const TEXT_CACHE_MAX_FILES: usize = 10_000;
+
+/// 列表戳只在这么久的窗口内被无条件信任：列表可能开着一直不刷新，而外部编辑器
+/// 直接改盘上的文件。超过窗口的命中先 stat 校验一次，内容没变仍然不读盘。
+const CACHE_REVALIDATE_AFTER: Duration = Duration::from_secs(2);
 
 fn text_cache() -> &'static Mutex<TextCache> {
     static CACHE: OnceLock<Mutex<TextCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(TextCache::default()))
 }
 
-fn cached_body(path: &Path, len: u64, mtime: Option<SystemTime>) -> Option<Arc<str>> {
+fn cached_body(
+    path: &Path,
+    len: u64,
+    mtime: Option<SystemTime>,
+    younger_than: Option<Duration>,
+) -> Option<Arc<str>> {
     let mut guard = text_cache().lock().unwrap_or_else(|e| e.into_inner());
     guard.tick = guard.tick.wrapping_add(1);
     let tick = guard.tick;
+    let fresh_enough =
+        |body: &CachedBody| younger_than.is_none_or(|max_age| body.verified.elapsed() <= max_age);
     if guard
         .map
         .get(path)
-        .is_some_and(|body| body.len == len && body.mtime == mtime)
+        .is_some_and(|body| body.len == len && body.mtime == mtime && fresh_enough(body))
     {
         if let Some(body) = guard.map.get_mut(path) {
             body.used = tick;
@@ -492,6 +524,7 @@ fn store_body(path: &Path, len: u64, mtime: Option<SystemTime>, text: Arc<str>) 
             bytes: text.len(),
             text,
             used: tick,
+            verified: Instant::now(),
         },
     );
     while guard.map.len() > TEXT_CACHE_MAX_FILES || guard.bytes > TEXT_CACHE_MAX_BYTES {
@@ -519,16 +552,37 @@ pub fn invalidate_cached_body(path: &Path) {
 }
 
 /// Read a file through the cache: a keystroke-per-query search then costs one
-/// disk read per file instead of one per keystroke.
-fn cached_text(path: &Path, meta: &fs::Metadata) -> Option<Arc<str>> {
-    let len = meta.len();
-    let mtime = meta.modified().ok();
-    if let Some(hit) = cached_body(path, len, mtime) {
+/// disk read per file instead of one per keystroke. `len` / `mtime` come from the
+/// directory listing, so a fresh listing means a cache hit never touches the
+/// filesystem; a listing that may have gone stale costs one `stat` per file
+/// (see [`CACHE_REVALIDATE_AFTER`]).
+fn cached_text(path: &Path, len: u64, mtime: Option<SystemTime>) -> Option<Arc<str>> {
+    if let Some(hit) = cached_body(path, len, mtime, Some(CACHE_REVALIDATE_AFTER)) {
+        return Some(hit);
+    }
+    // 列表戳可能已经旧了（列表开着时被外部编辑器改过）：stat 一次拿最新戳，
+    // 命中就还是零读盘。静默期的首次搜索每文件最多一次 stat，打字期间则没有。
+    let meta = fs::metadata(path).ok()?;
+    let fresh_len = meta.len();
+    if fresh_len > MAX_SEARCH_BYTES {
+        return None;
+    }
+    let fresh_mtime = meta.modified().ok();
+    if let Some(hit) = cached_body(path, fresh_len, fresh_mtime, None) {
         return Some(hit);
     }
     let text = read_text(path).ok()?;
     let body: Arc<str> = Arc::from(text.as_str());
-    store_body(path, len, mtime, body.clone());
+    // 读完之后再取一次新鲜戳落缓存：列目录的戳可能比内容旧几毫秒，用旧戳记
+    // 新内容会让刚改过的文件一直命中旧副本。只有「未命中」才走这一步，命中
+    // 路径仍然零 stat。
+    let fresh = fs::metadata(path).ok();
+    let fresh_len = fresh.as_ref().map(|m| m.len()).unwrap_or(fresh_len);
+    let fresh_mtime = fresh
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .or(fresh_mtime);
+    store_body(path, fresh_len, fresh_mtime, body.clone());
     Some(body)
 }
 
@@ -537,6 +591,7 @@ fn cached_text(path: &Path, meta: &fs::Metadata) -> Option<Arc<str>> {
 fn match_entry(
     entry_path: &str,
     entry_relative: &str,
+    stamp: Option<KbFileStamp>,
     needle: QueryNeedle<'_>,
 ) -> Option<KbSearchHit> {
     let path = Path::new(entry_path);
@@ -552,13 +607,20 @@ fn match_entry(
         line: 0,
         snippet: entry_relative.to_string(),
     };
-    let Ok(meta) = path.metadata() else {
+    // 列目录时已经带上了 `(len, mtime)`，热路径不再逐文件 stat；只有没带戳的
+    // 老调用方（例如传裸路径列表）才回退一次。
+    let stamp = stamp.or_else(|| {
+        fs::metadata(path)
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()))
+    });
+    let Some((len, mtime)) = stamp else {
         return name_hit.then(name_only);
     };
-    if meta.len() > MAX_SEARCH_BYTES {
+    if len > MAX_SEARCH_BYTES {
         return name_hit.then(name_only);
     }
-    let Some(text) = cached_text(path, &meta) else {
+    let Some(text) = cached_text(path, len, mtime) else {
         return name_hit.then(name_only);
     };
     // 非 ASCII 查询整篇只折一次小写（折叠不改换行数），逐行直接 contains；
@@ -616,12 +678,37 @@ pub fn search_kb_entries_cancellable(
     max_hits: usize,
     should_stop: impl Fn() -> bool + Sync,
 ) -> Vec<KbSearchHit> {
+    search_kb_entries_with_stamps(entries, None, query, max_hits, should_stop)
+}
+
+/// Same as [`search_kb_entries_cancellable`], but callers pass the `(len, mtime)`
+/// recorded while listing the vault. That removes the per-file `metadata()` from the
+/// hot path: a 2000-file vault costs ~90ms of `stat` calls alone on this machine.
+/// Entries missing from `stamps` fall back to a single `stat`.
+pub fn search_kb_indexed_cancellable(
+    entries: &[(String, String)],
+    stamps: &HashMap<String, KbFileStamp>,
+    query: &str,
+    max_hits: usize,
+    should_stop: impl Fn() -> bool + Sync,
+) -> Vec<KbSearchHit> {
+    search_kb_entries_with_stamps(entries, Some(stamps), query, max_hits, should_stop)
+}
+
+fn search_kb_entries_with_stamps(
+    entries: &[(String, String)],
+    stamps: Option<&HashMap<String, KbFileStamp>>,
+    query: &str,
+    max_hits: usize,
+    should_stop: impl Fn() -> bool + Sync,
+) -> Vec<KbSearchHit> {
     let q = query.trim();
     if q.is_empty() || max_hits == 0 {
         return Vec::new();
     }
     let q_lower = q.to_lowercase();
     let needle = QueryNeedle::new(&q_lower);
+    let stamp_of = |path: &str| stamps.and_then(|map| map.get(path).copied());
     let workers = search_workers(entries.len());
     if workers <= 1 {
         let mut hits = Vec::with_capacity(max_hits.min(32));
@@ -629,7 +716,8 @@ pub fn search_kb_entries_cancellable(
             if hits.len() >= max_hits || should_stop() {
                 break;
             }
-            if let Some(hit) = match_entry(entry_path, entry_relative, needle) {
+            if let Some(hit) = match_entry(entry_path, entry_relative, stamp_of(entry_path), needle)
+            {
                 hits.push(hit);
             }
         }
@@ -648,7 +736,9 @@ pub fn search_kb_entries_cancellable(
                     if stop() || local.len() >= max_hits {
                         break;
                     }
-                    if let Some(hit) = match_entry(entry_path, entry_relative, needle) {
+                    if let Some(hit) =
+                        match_entry(entry_path, entry_relative, stamp_of(entry_path), needle)
+                    {
                         local.push((base + offset, hit));
                     }
                 }
@@ -759,6 +849,69 @@ mod search_tests {
         fs::write(&note, "第三版 gamma，变长了\n").unwrap();
         assert_eq!(search_kb_content(&dir, "gamma", 50, 10).unwrap().len(), 1);
         assert_eq!(search_kb_content(&dir, "gamma", 50, 10).unwrap()[0].line, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn listing_stamps_feed_the_indexed_search() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-stamp-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.md"), "alpha needle\n").unwrap();
+        fs::write(dir.join("b.md"), "beta\n").unwrap();
+
+        // 列目录时就带上 (len, mtime)，搜索才能免掉每文件一次 stat。
+        let entries = list_files_recursive(&dir, 50).unwrap();
+        assert_eq!(entries.len(), 2);
+        for entry in &entries {
+            let actual = fs::metadata(&entry.path).unwrap();
+            assert_eq!(entry.len, actual.len(), "{}", entry.path);
+            assert_eq!(entry.mtime, actual.modified().ok(), "{}", entry.path);
+        }
+
+        let pairs: Vec<(String, String)> = entries
+            .iter()
+            .map(|e| (e.path.clone(), e.relative.clone()))
+            .collect();
+        let stamps: HashMap<String, KbFileStamp> = entries
+            .iter()
+            .map(|e| (e.path.clone(), (e.len, e.mtime)))
+            .collect();
+        let indexed = search_kb_indexed_cancellable(&pairs, &stamps, "needle", 10, || false);
+        let plain = search_kb_entries_cancellable(&pairs, "needle", 10, || false);
+        assert_eq!(indexed.len(), 1);
+        assert_eq!(indexed[0].relative, plain[0].relative);
+
+        // 外部改了文件后重新列目录：新戳（长度变了）让缓存失效，零 stat 也不读旧内容。
+        let note = dir.join("a.md");
+        fs::write(&note, "alpha replaced\n").unwrap();
+        let relisted = list_files_recursive(&dir, 50).unwrap();
+        let relisted_pairs: Vec<(String, String)> = relisted
+            .iter()
+            .map(|e| (e.path.clone(), e.relative.clone()))
+            .collect();
+        let relisted_stamps: HashMap<String, KbFileStamp> = relisted
+            .iter()
+            .map(|e| (e.path.clone(), (e.len, e.mtime)))
+            .collect();
+        assert_eq!(
+            search_kb_indexed_cancellable(
+                &relisted_pairs,
+                &relisted_stamps,
+                "replaced",
+                10,
+                || false
+            )
+            .len(),
+            1
+        );
+
+        // 列表没刷新（旧戳）时，缓存只在 CACHE_REVALIDATE_AFTER 窗口内被信任；
+        // 过了窗口要 stat 校验并重读，不能一直拿着旧副本。
+        let stale = stamps.clone();
+        std::thread::sleep(CACHE_REVALIDATE_AFTER + std::time::Duration::from_millis(100));
+        let refreshed = search_kb_indexed_cancellable(&pairs, &stale, "replaced", 10, || false);
+        assert_eq!(refreshed.len(), 1, "旧列表过了校验窗口要能重读到新内容");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -881,15 +1034,22 @@ mod bench {
             );
             fs::write(dir.join(format!("note-{i}.md")), body).unwrap();
         }
-        let entries: Vec<(String, String)> = list_files_recursive(&dir, 100_000)
-            .unwrap()
-            .into_iter()
+        // 面板的真实路径：列目录一次拿 `(len, mtime)`，之后每次按键只按戳查缓存。
+        let started = std::time::Instant::now();
+        let listed = list_files_recursive(&dir, 100_000).unwrap();
+        let list_cost = started.elapsed();
+        let entries: Vec<(String, String)> = listed
+            .iter()
             .filter(|entry| !entry.is_dir)
-            .map(|entry| (entry.path, entry.relative))
+            .map(|entry| (entry.path.clone(), entry.relative.clone()))
+            .collect();
+        let stamps: HashMap<String, KbFileStamp> = listed
+            .iter()
+            .map(|entry| (entry.path.clone(), (entry.len, entry.mtime)))
             .collect();
 
         let started = std::time::Instant::now();
-        let cold = search_kb_entries_cancellable(&entries, "token-1500", 80, || false);
+        let cold = search_kb_indexed_cancellable(&entries, &stamps, "token-1500", 80, || false);
         let cold_cost = started.elapsed();
 
         // 连跑几次取最小值：临时目录刚写完，杀毒软件会让前几次的 stat 明显偏慢，
@@ -898,19 +1058,20 @@ mod bench {
         let mut warm = Vec::new();
         for _ in 0..5 {
             let started = std::time::Instant::now();
-            warm = search_kb_entries_cancellable(&entries, "token-1500", 80, || false);
+            warm = search_kb_indexed_cancellable(&entries, &stamps, "token-1500", 80, || false);
             warm_best = warm_best.min(started.elapsed());
         }
         let warm_cost = warm_best;
 
         // 命中面很宽的词：验证并行扫描在「最后一个文件才命中」时也要读完。
         let started = std::time::Instant::now();
-        let wide = search_kb_entries_cancellable(&entries, "笔记正文", 80, || false);
+        let wide = search_kb_indexed_cancellable(&entries, &stamps, "笔记正文", 80, || false);
         let wide_cost = started.elapsed();
 
         println!(
-            "bench host/{} files: cold={:?} (hits {}) warm={:?} (hits {}) wide={:?} (hits {})",
+            "bench host/{} files: list={:?} cold={:?} (hits {}) warm={:?} (hits {}) wide={:?} (hits {})",
             entries.len(),
+            list_cost,
             cold_cost,
             cold.len(),
             warm_cost,
@@ -921,5 +1082,60 @@ mod bench {
         assert_eq!(cold.len(), 1);
         assert_eq!(wide.len(), 80);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 决定「要不要上 FTS5」的规模扫描：单库 2000 / 5000 / 10000 篇同尺寸笔记，
+    /// 看冷搜索（首次全量读盘）什么时候过 1 秒。文档里挂起 FTS5 的前提就是
+    /// 「库大到扫描超过 1 秒」，这个基准把这个判断变成可复现的数字。
+    ///
+    /// 跑法：`cargo test -p wb-host --lib --release -- --ignored --nocapture bench_search_vault_scaling`
+    #[test]
+    #[ignore = "性能基线，用 --ignored 手动跑（会写几百 MB 临时文件）"]
+    fn bench_search_vault_scaling() {
+        let filler = "笔记正文，包含一些常见的词与句子。".repeat(60);
+        for files in [2000usize, 5000, 10_000] {
+            let dir =
+                std::env::temp_dir().join(format!("wb-kb-scale-{}-{}", files, wb_domain::now_ms()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            for i in 0..files {
+                let body = format!(
+                    "# 笔记 {i}
+{filler}
+唯一标记 token-{i}
+",
+                    filler = filler
+                );
+                fs::write(dir.join(format!("note-{i}.md")), body).unwrap();
+            }
+            let listed = list_files_recursive(&dir, 100_000).unwrap();
+            let pairs: Vec<(String, String)> = listed
+                .iter()
+                .map(|e| (e.path.clone(), e.relative.clone()))
+                .collect();
+            let stamps: HashMap<String, KbFileStamp> = listed
+                .iter()
+                .map(|e| (e.path.clone(), (e.len, e.mtime)))
+                .collect();
+            let target = format!("token-{}", files - 1);
+
+            let started = std::time::Instant::now();
+            let cold = search_kb_indexed_cancellable(&pairs, &stamps, &target, 80, || false);
+            let cold_cost = started.elapsed();
+            let mut warm_best = std::time::Duration::from_secs(60);
+            for _ in 0..3 {
+                let started = std::time::Instant::now();
+                search_kb_indexed_cancellable(&pairs, &stamps, &target, 80, || false);
+                warm_best = warm_best.min(started.elapsed());
+            }
+            let bytes: u64 = listed.iter().map(|e| e.len).sum();
+            println!(
+                "bench scale files={files} bytes={:.1}MB cold={cold_cost:?} warm={warm_best:?} hits={}",
+                bytes as f64 / 1024.0 / 1024.0,
+                cold.len()
+            );
+            assert_eq!(cold.len(), 1);
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }

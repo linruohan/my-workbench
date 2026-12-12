@@ -2154,7 +2154,7 @@ mod tests {
         let theta = 0.25;
         let phi = 1.20;
         let (yaw, pitch) = focus_angles_for_spherical(theta, phi);
-        assert!(yaw >= 0.0 && yaw <= 2.0 * PI);
+        assert!((0.0..=2.0 * PI).contains(&yaw));
         assert_eq!(pitch, theta);
     }
 }

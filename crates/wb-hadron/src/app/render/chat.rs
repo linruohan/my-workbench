@@ -27,6 +27,7 @@ pub(super) struct SkillBlockNotice {
 /// - Mode mismatch: `"@<quark> is in <cur> mode and cannot run '<skill>' (requires <req> mode); skipping."`
 /// - Denied skill: `"@<quark> does not have skill '<skill>' enabled (deny_skills); skipping."`
 ///   or `"@<quark> locks out '<skill>' tasks (deny_skills); skipping."`
+///
 /// Also strips an optional leading `"@orchestrator "` prefix added by `reroute_blocked`.
 pub(super) fn parse_skill_block_notice(body: &str) -> Option<SkillBlockNotice> {
     let trimmed = body.trim();

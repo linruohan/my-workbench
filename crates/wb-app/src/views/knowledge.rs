@@ -18,14 +18,15 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use wb_domain::{
     FindFlags, body_links_to, extract_wikilinks, find_spans, format_local_stamp,
     is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
 };
 use wb_host::{
-    create_markdown, list_files_recursive, read_text, search_kb_content_cancellable,
-    search_kb_entries_cancellable, write_text,
+    KbFileStamp, create_markdown, list_files_recursive, read_text, search_kb_content_cancellable,
+    search_kb_indexed_cancellable, write_text,
 };
 
 actions!(
@@ -91,6 +92,9 @@ pub struct KnowledgePane {
     state: AppState,
     /// Absolute path and path relative to the library root.
     files: Vec<(String, String)>,
+    /// `(len, mtime)` captured with `files`: the search reuses it as its cache key
+    /// instead of one `stat` per file per keystroke.
+    file_meta: Arc<HashMap<String, KbFileStamp>>,
     /// Bumps when the file list or content-search hits change.
     listing_rev: u64,
     tree_sig: String,
@@ -181,6 +185,7 @@ impl KnowledgePane {
         let mut this = Self {
             state,
             files: Vec::new(),
+            file_meta: Arc::new(HashMap::new()),
             listing_rev: 0,
             tree_sig: String::new(),
             tree_nodes: Vec::new(),
@@ -312,6 +317,7 @@ impl KnowledgePane {
         // 面板已经为 wikilink 维护了一份文件列表，搜索直接复用；只有列表还没
         // 加载好时才回退到走盘扫描。
         let cached_files = self.files.clone();
+        let cached_meta = Arc::clone(&self.file_meta);
         // 每次输入递增代次：被取代的扫描在下一个文件前退出，不再把整库扫完。
         let generation = self
             .search_gen
@@ -336,9 +342,13 @@ impl KnowledgePane {
                         })
                         .unwrap_or_default()
                     } else {
-                        search_kb_entries_cancellable(&cached_files, &query_for_search, 80, || {
-                            gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation
-                        })
+                        search_kb_indexed_cancellable(
+                            &cached_files,
+                            &cached_meta,
+                            &query_for_search,
+                            80,
+                            || gen_watch.load(std::sync::atomic::Ordering::SeqCst) != generation,
+                        )
                     }
                 })
                 .await;
@@ -962,6 +972,7 @@ impl KnowledgePane {
         self.backlink_hits.clear();
         let Some(root_key) = root_key else {
             self.files.clear();
+            self.file_meta = Arc::new(HashMap::new());
             self.listing_rev = self.listing_rev.wrapping_add(1);
             self.outgoing_dirty = true;
             return;
@@ -977,7 +988,16 @@ impl KnowledgePane {
                 if current.as_deref() != Some(root_key.as_str()) {
                     return;
                 }
-                this.files = entries.into_iter().map(|e| (e.path, e.relative)).collect();
+                this.files = entries
+                    .iter()
+                    .map(|e| (e.path.clone(), e.relative.clone()))
+                    .collect();
+                this.file_meta = Arc::new(
+                    entries
+                        .into_iter()
+                        .map(|e| (e.path, (e.len, e.mtime)))
+                        .collect(),
+                );
                 this.listing_rev = this.listing_rev.wrapping_add(1);
                 this.outgoing_dirty = true;
                 cx.notify();
@@ -2551,6 +2571,7 @@ fn ensure_file_tree(pane: &mut KnowledgePane, filter_raw: &str, filter: &str, fi
 
 impl Render for KnowledgePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::frame_trace::frame_tick("knowledge");
         let pending = self.state.with(|s| s.kb_current_file.clone());
         if let Some(path) = pending {
             if self.current.as_deref() != Some(path.as_str()) {

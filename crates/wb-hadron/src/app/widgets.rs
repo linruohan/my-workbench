@@ -1834,10 +1834,7 @@ pub(super) fn markdown_style(
     word_wrap: bool,
 ) -> gpui_kit::component::text::TextViewStyle {
     let base_size = ui_font_size.unwrap_or(14.0);
-    let mut style = gpui_kit::component::text::TextViewStyle::default();
-    style.heading_base_font_size = px(base_size);
-    style.highlight_theme = github_syntax_theme();
-    style.table = {
+    let table = {
         let mut s = gpui_kit::StyleRefinement::default()
             .border_1()
             .border_color(theme::border())
@@ -1856,18 +1853,24 @@ pub(super) fn markdown_style(
     if !word_wrap {
         cb.overflow.x = Some(gpui_kit::Overflow::Scroll);
     }
-    style.code_block = cb;
     // Inline code and `/command` tokens (rewritten to `` **`/cmd`** `` by
     // `mentions::resolve_mention_names_with_human`): upstream `TextView` paints inline
     // code with `theme::accent()` (purple `#a87ffb` on `#1f1f1f`), clickable `@file`
     // links with `cx.theme().link` (`theme::file_link()`, yellow `#e5c07b`), and
     // resolved `@mention`s with a pink `<mark color="#f472b640">` pill highlight.
-    style.inline_code = gpui_kit::HighlightStyle {
+    let inline_code = gpui_kit::HighlightStyle {
         color: Some(theme::accent().into()),
         background_color: Some(theme::bg_elevated().into()),
         ..Default::default()
     };
-    style
+    gpui_kit::component::text::TextViewStyle {
+        heading_base_font_size: px(base_size),
+        highlight_theme: github_syntax_theme(),
+        table,
+        code_block: cb,
+        inline_code,
+        ..Default::default()
+    }
 }
 
 /// A glass card for the Session panels, matching the chat/roster panels.

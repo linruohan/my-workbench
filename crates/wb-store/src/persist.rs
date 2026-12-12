@@ -1,7 +1,6 @@
 use crate::paths::{
     AGENT_MESSAGES_FILE, CREDENTIALS_FILE, EXPORTS_DIR, PREFS_FILE, PROVIDERS_FILE, STORE_FILE,
-    THEME_FILE, agent_messages_path, ensure_data_dir, prefs_path, resolve_data_dir, store_path,
-    theme_path,
+    THEME_FILE, ensure_data_dir, prefs_path, resolve_data_dir, store_path, theme_path,
 };
 use crate::repository::MemoryWorkbenchRepository;
 use crate::snapshot::WorkbenchSnapshot;
@@ -397,9 +396,22 @@ pub fn save_snapshot(snap: WorkbenchSnapshot, agent_messages_serial: u64) -> Res
     save_snapshot_unlocked(snap, agent_messages_serial)
 }
 
-fn save_snapshot_unlocked(mut snap: WorkbenchSnapshot, messages_serial: u64) -> Result<SaveStatus> {
+fn save_snapshot_unlocked(snap: WorkbenchSnapshot, messages_serial: u64) -> Result<SaveStatus> {
     let path = store_path()?;
-    let messages_path = agent_messages_path()?;
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    save_snapshot_into(dir, snap, messages_serial)
+}
+
+/// Same as [`save_snapshot_unlocked`] but into an explicit data directory, so tests
+/// can exercise the two-file save (index + transcript sidecar) without touching the
+/// user's real data dir. The production path resolves `store_path()` and calls this.
+fn save_snapshot_into(
+    dir: &Path,
+    mut snap: WorkbenchSnapshot,
+    messages_serial: u64,
+) -> Result<SaveStatus> {
+    let path = dir.join(STORE_FILE);
+    let messages_path = dir.join(AGENT_MESSAGES_FILE);
     // 主快照永远不带消息；消息只走单独的侧文件。
     let messages = std::mem::take(&mut snap.agent_messages);
     let write_messages = messages_serial != messages_serial_on_disk() || !messages_path.is_file();
@@ -1172,5 +1184,86 @@ mod tests {
         let left = list_backups(dir.path());
         assert_eq!(left.len(), MAX_ROLLING_BACKUPS);
         assert!(left.iter().all(|p| !p.to_string_lossy().contains("12-01")));
+    }
+
+    /// §5 的最后一条回归：子智能体保存自己的会话后，主进程对任务的改动仍要在盘上。
+    /// 两个“进程”用独立载入/保存模拟：子智能体写侧文件时用磁盘最新任务做快照，
+    /// 主进程之后只写索引，不重写会话。
+    #[test]
+    fn subagent_transcript_save_keeps_main_task_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+
+        let mut main = MemoryWorkbenchRepository::new();
+        let task = main.create_task("旧标题", None);
+        let task_id = task.id.clone();
+        save_snapshot_into(
+            dir.path(),
+            main.export_snapshot(),
+            main.agent_messages_serial(),
+        )
+        .unwrap();
+
+        // 主进程改标题：消息没变，只写索引，不碰侧文件。
+        let mut edited = main.get_task(&task_id).unwrap().clone();
+        edited.title = "主进程改过的标题".into();
+        main.upsert_task(edited);
+        save_snapshot_into(
+            dir.path(),
+            main.export_snapshot_index_only(),
+            main.agent_messages_serial(),
+        )
+        .unwrap();
+
+        // 子智能体进程：载入到的是最新任务标题，追加一条消息后整份保存。
+        let (mut child, _, _) = load_store_at(&path);
+        assert_eq!(child.get_task(&task_id).unwrap().title, "主进程改过的标题");
+        child.upsert_agent_message(AgentMessage {
+            id: "m-sub-1".into(),
+            thread_id: "sub-thread".into(),
+            role: wb_domain::AgentRole::Assistant,
+            content: "子智能体写下的那一行".into(),
+            tool_name: None,
+            tool_call_id: None,
+            tool_calls_json: None,
+            duration_ms: None,
+            created_at: 1,
+        });
+        save_snapshot_into(
+            dir.path(),
+            child.export_snapshot(),
+            child.agent_messages_serial(),
+        )
+        .unwrap();
+
+        // 主进程（重新载入，会话代次与盘上一致）继续改任务，再存一次。
+        let (mut main2, _, _) = load_store_at(&path);
+        let mut edited = main2.get_task(&task_id).unwrap().clone();
+        edited.title = "子智能体之后再改".into();
+        main2.upsert_task(edited);
+        save_snapshot_into(
+            dir.path(),
+            main2.export_snapshot_index_only(),
+            main2.agent_messages_serial(),
+        )
+        .unwrap();
+
+        let (final_repo, notice, _) = load_store_at(&path);
+        assert!(notice.is_none(), "{notice:?}");
+        assert_eq!(
+            final_repo.get_task(&task_id).unwrap().title,
+            "子智能体之后再改"
+        );
+        assert!(
+            final_repo
+                .list_agent_messages()
+                .iter()
+                .any(|m| m.id == "m-sub-1" && m.content == "子智能体写下的那一行"),
+            "子智能体的会话记录要留在侧文件里"
+        );
+        // 主快照本身不带消息：只由侧文件存放，任务 tick 不会反复写它。
+        let raw = fs::read_to_string(&path).unwrap();
+        let snap: WorkbenchSnapshot = serde_json::from_str(&raw).unwrap();
+        assert!(snap.agent_messages.is_empty());
     }
 }

@@ -17,7 +17,7 @@ cargo fmt
 cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 ```
 
-> `wb-hadron` 的门禁单独放宽：`all` 仍是 `allow`（保持上游风格），只打开 `correctness` / `suspicious` / `perf` 三组为 warn（见 `crates/wb-hadron/Cargo.toml`）；`--lib` 有依赖上游运行环境的测试，不随 workspace 一起跑。跨度改动时建议先单独 `cargo clippy -p wb-hadron --all-targets`，一次只看一组告警。
+> `wb-hadron` 的门禁单独放宽：`all` 仍是 `allow`（保持上游风格），打开 `correctness` / `suspicious` / `perf` / `style` 四组为 warn（见 `crates/wb-hadron/Cargo.toml`）；`--lib` 有依赖上游运行环境的测试，不随 workspace 一起跑。跨度改动时建议先单独 `cargo clippy -p wb-hadron --all-targets`，一次只看一组告警。
 >
 > **Git Bash 注意**：直接在 Git Bash 里 `cargo test/clippy` 会命中 `/usr/bin/link`（coreutils）而不是 MSVC 链接器，报 `link: missing operand`。请用 “x64 Native Tools Command Prompt” 打开，或先 `call vcvars64.bat` 再跑；只跑 `cargo fmt --check` 不受影响。
 
@@ -66,11 +66,13 @@ cargo test -p wb-domain --lib -- --ignored --nocapture bench_
 cargo test -p wb-store  --lib -- --ignored --nocapture bench_
 cargo test -p wb-host   --lib -- --ignored --nocapture bench_
 cargo test -p wb-app --bin my-workbench -- --ignored --nocapture bench_
+# FTS5 触发线：2000 / 5000 / 10000 篇的冷热搜索（写几百 MB 临时文件，release 才有意义）
+cargo test -p wb-host --lib --release -- --ignored --nocapture bench_search_vault_scaling
 ```
 
 - 用例都带 `#[ignore]`，不进普通门禁；数字与口径记在 `docs/性能与缺陷分析-2026-12-09.md`。
 - `wb-host` 的检索基准会往临时目录写约 16 MB 文件；本机杀毒软件会让同一二进制两次运行相差近一倍，所以看最小值与相对关系，别拿来当绝对承诺。
-- 空载 CPU 与滚动帧率必须在实机开窗口采样，暂时没有脚本。
+- 实机两条（空载 CPU / 滚动帧率）走 `scripts/baseline/`：`seed_baseline` 示例生成 5000 任务 + 1000 通知 + 5000 字笔记，`idle_cpu.ps1` 采 60 秒 CPU，`scroll_fps.ps1` 自动滚 5 秒后由 `analyze_frames.py` 统计帧间隔。帧日志靠 `WB_FRAME_LOG=<文件>` 打开（应用每次 `Render` 追加一行），不设环境变量时零开销。细节见 `scripts/baseline/README.md`。
 
 ## 提交
 

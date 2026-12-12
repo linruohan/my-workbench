@@ -56,3 +56,4 @@ all = { level = "allow", priority = -1 }
 correctness = "warn"
 suspicious = "warn"
 perf = "warn"
+style = "warn"

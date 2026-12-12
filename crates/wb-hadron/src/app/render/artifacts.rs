@@ -97,11 +97,3 @@ impl Chamber {
             )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_artifact_view_smoke() {
-        assert!(true);
-    }
-}

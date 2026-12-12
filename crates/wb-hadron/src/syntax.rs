@@ -584,11 +584,12 @@ pub fn highlight_code_line_element(line: &str, file_hint: Option<&str>) -> gpui_
     let highlights: Vec<(Range<usize>, HighlightStyle)> = spans
         .into_iter()
         .map(|(range, kind)| {
-            let mut style = HighlightStyle::default();
-            style.color = Some(Hsla::from(token_color(kind)));
-            if kind == SyntaxTokenKind::Comment {
-                style.font_style = Some(gpui_kit::FontStyle::Italic);
-            }
+            let style = HighlightStyle {
+                color: Some(Hsla::from(token_color(kind))),
+                font_style: (kind == SyntaxTokenKind::Comment)
+                    .then_some(gpui_kit::FontStyle::Italic),
+                ..Default::default()
+            };
             (range, style)
         })
         .collect();

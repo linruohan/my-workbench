@@ -11,6 +11,7 @@
 //!      the whole window every frame it runs. There is none.
 //!   2. **Blur** (backdrop-blur, blurred drop-shadows) — a large-kernel per-frame resample.
 //!      There is none; "glass" here is alpha + a hairline sheen, never a blur of what's behind.
+//!
 //! With those gone, repaints only happen on real change (or a throttled ~10fps while the
 //! terminal streams), so alpha layers and static linear-gradient washes are affordable. GPUI
 //! has no radial gradient, so the field is built from *layered* linear washes, not orbs.
