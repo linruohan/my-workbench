@@ -320,6 +320,7 @@ wb-domain
 - **标签页计数**：`TasksPane::tag_count_cache` 按 `data_revision` 缓存 `(Tag, 计数)`，不再每帧为每个标签遍历 `task_tags`。
 - **文件上限**：知识库文件树 / 链接解析 / 反向链接 `KB_FILE_LIMIT = 10_000`，命令面板文件列表 2000；命令面板的正文搜索仍是 400 篇冷扫描，待索引化。
 - **定时任务错过**：tick 先把超过 90 秒宽容期的任务推进到下一次未来时点并记 `Skipped`（通知里写下次时间），不再停在「已错过」等用户手动点。
+- **列表虚拟化**：任务列表 / 计划页、知识库文件树、右栏文件树都换成 gpui 虚拟列表（`gpui_kit::ListState` + `gpui_kit::list`），只构造视口内的行。行模型先摊平成数据再渲染：任务页的「某一天」组头也是一行（两种列表共用一个 `ListState`，`Task` 装箱）；知识库树按 `tree_sig + 展开集合 + 是否筛选` 缓存 `KbTreeRow`；右栏文件树每帧摊平 `FileTreeRow`（含 git 状态），行数用 `Cell` 记录（`terminal_pane` 是 `&self`）。`ListState.reset` 只在行数变化时调用。
 
 实测基准与改动清单见 [`开发报告.md`](../开发报告.md) 第 11 节。
 

@@ -475,7 +475,7 @@ impl super::Chamber {
                         .child(list)
                         .into_any_element()
                 } else {
-                    use crate::sys::{sorted_children, FileTreeNode};
+                    use crate::sys::FileTreeNode;
 
                     let filter_query = self
                         .file_tree_filter_input
@@ -634,443 +634,24 @@ impl super::Chamber {
 
                     let force_expand_all = !filter_query.is_empty();
 
-                    fn render_node(
-                        name: &str,
-                        node: &FileTreeNode,
-                        depth: usize,
-                        cx: &mut Context<Chamber>,
-                        repo_root: &std::path::PathBuf,
-                        current_path: String,
-                        expanded_set: &std::collections::HashSet<String>,
-                        git_statuses: &std::collections::HashMap<String, crate::vcs::GitStatus>,
-                        has_clipboard: bool,
-                        force_expand_all: bool,
-                    ) -> gpui_kit::AnyElement {
-                        let mut list = v_flex().w_full();
-                        // root node has empty name and we don't render it directly
-                        if name.is_empty() {
-                            for (child_name, child_node) in sorted_children(node) {
-                                let child_path = child_name.clone();
-                                list = list.child(render_node(
-                                    child_name,
-                                    child_node,
-                                    depth,
-                                    cx,
-                                    repo_root,
-                                    child_path,
-                                    expanded_set,
-                                    git_statuses,
-                                    has_clipboard,
-                                    force_expand_all,
-                                ));
-                            }
-                            return list.into_any_element();
-                        }
-
-                        let is_expanded = force_expand_all || expanded_set.contains(&current_path);
-
-                        let git_status = git_statuses.get(&node.full_path);
-
-                        let text_color = if node.is_ignored {
-                            theme::text_muted()
-                        } else {
-                            match git_status {
-                                Some(crate::vcs::GitStatus::Modified) => theme::git_modified(),
-                                Some(crate::vcs::GitStatus::Added) => theme::git_added(),
-                                Some(crate::vcs::GitStatus::Deleted) => theme::git_deleted(),
-                                None => theme::text(),
-                            }
-                        };
-
-                        let git_badge = if !node.is_ignored {
-                            match git_status {
-                                Some(crate::vcs::GitStatus::Modified) => Some(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(gpui_kit::FontWeight::BOLD)
-                                        .text_color(theme::git_modified())
-                                        .child("M"),
-                                ),
-                                Some(crate::vcs::GitStatus::Added) => Some(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(gpui_kit::FontWeight::BOLD)
-                                        .text_color(theme::git_added())
-                                        .child("+"),
-                                ),
-                                Some(crate::vcs::GitStatus::Deleted) => Some(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(gpui_kit::FontWeight::BOLD)
-                                        .text_color(theme::git_deleted())
-                                        .child("D"),
-                                ),
-                                None => None,
-                            }
-                        } else {
-                            None
-                        };
-
-                        // Stable per-path id — see the roster row: a context menu on
-                        // an id-less element shares its state with every sibling.
-                        let row = h_flex()
-                            .id(SharedString::from(format!("tree-row-{}", node.full_path)))
-                            .w_full()
-                            .px_2()
-                            .py_1()
-                            .pl(gpui_kit::px(depth as f32 * 12.0 + 8.0))
-                            .rounded_sm()
-                            .hover(|s| s.bg(theme::bg_surface_raised()))
-                            .cursor_pointer()
-                            .justify_between()
-                            .items_center()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .min_w_0()
-                                    .child(if node.is_file {
-                                        let icon_path =
-                                            crate::symbols::file_icon_path(&node.full_path);
-                                        let mut el =
-                                            gpui_kit::img(icon_path).size_3p5().flex_none();
-                                        if node.is_ignored {
-                                            el = el.opacity(0.4);
-                                        }
-                                        el.into_any_element()
-                                    } else {
-                                        let folder_name = std::path::Path::new(&node.full_path)
-                                            .file_name()
-                                            .and_then(|f| f.to_str())
-                                            .unwrap_or(name);
-                                        let icon_path = crate::symbols::folder_icon_path(
-                                            folder_name,
-                                            is_expanded,
-                                        );
-                                        let mut el =
-                                            gpui_kit::img(icon_path).size_3p5().flex_none();
-                                        if node.is_ignored {
-                                            el = el.opacity(0.4);
-                                        }
-                                        el.into_any_element()
-                                    })
-                                    .child(
-                                        div()
-                                            .text_color(text_color)
-                                            .font_family(cx.theme().mono_font_family.clone())
-                                            .text_size(cx.theme().mono_font_size)
-                                            .truncate()
-                                            .child(name.to_string()),
-                                    ),
-                            )
-                            .children(git_badge);
-
-                        if node.is_file {
-                            let file_name = node.full_path.clone();
-                            let file_path = node.full_path.clone();
-                            let repo = repo_root.clone();
-                            let on_dbl_click = cx.listener(
-                                move |this, event: &gpui_kit::MouseDownEvent, _window, cx| {
-                                    if event.button == gpui_kit::MouseButton::Left
-                                        && event.click_count == 2
-                                    {
-                                        if let Some(content) =
-                                            crate::sys::read_workspace_file(&repo, &file_name)
-                                        {
-                                            this.parsed_markdown.borrow_mut().remove(&usize::MAX);
-                                            this.file_tree_open =
-                                                Some((file_name.clone(), content));
-                                            cx.notify();
-                                        }
-                                    }
-                                },
-                            );
-
-                            let path_clone = file_path.clone();
-                            let parent_dir = std::path::Path::new(&file_path)
-                                .parent()
-                                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                                .unwrap_or_default();
-                            let view = cx.entity().clone();
-
-                            list = list.child(
-                                row.on_mouse_down(gpui_kit::MouseButton::Left, on_dbl_click)
-                                    .context_menu(move |mut menu, _, _| {
-                                        let actions: Vec<(&str, ContextMenuAction)> = vec![
-                                            (
-                                                "Open File",
-                                                ContextMenuAction::OpenFile(path_clone.clone()),
-                                            ),
-                                            (
-                                                "Open in Editor",
-                                                ContextMenuAction::OpenInEditor(path_clone.clone()),
-                                            ),
-                                            (
-                                                "Open in Folder",
-                                                ContextMenuAction::OpenInFolder(path_clone.clone()),
-                                            ),
-                                            (
-                                                "Mention @path in Chat",
-                                                ContextMenuAction::InsertFileMention(
-                                                    path_clone.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Copy Path",
-                                                ContextMenuAction::CopyPath(path_clone.clone()),
-                                            ),
-                                            (
-                                                "Copy Relative Path",
-                                                ContextMenuAction::CopyRelativePath(
-                                                    path_clone.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "New File…",
-                                                ContextMenuAction::NewFileIn(parent_dir.clone()),
-                                            ),
-                                            (
-                                                "New Folder…",
-                                                ContextMenuAction::NewFolderIn(parent_dir.clone()),
-                                            ),
-                                            (
-                                                "Copy",
-                                                ContextMenuAction::CopyFileItem(path_clone.clone()),
-                                            ),
-                                            (
-                                                "Cut",
-                                                ContextMenuAction::CutFileItem(path_clone.clone()),
-                                            ),
-                                        ];
-                                        for (label, act) in actions {
-                                            let v = view.clone();
-                                            menu = menu.item(PopupMenuItem::new(label).on_click(
-                                                move |_, window, cx| {
-                                                    let a = act.clone();
-                                                    v.update(cx, |this, cx| {
-                                                        this.handle_file_tree_context_action(
-                                                            a, window, cx,
-                                                        );
-                                                    });
-                                                    window.refresh();
-                                                },
-                                            ));
-                                        }
-                                        if has_clipboard {
-                                            let v = view.clone();
-                                            let dest = parent_dir.clone();
-                                            menu = menu.item(PopupMenuItem::new("Paste").on_click(
-                                                move |_, window, cx| {
-                                                    v.update(cx, |this, cx| {
-                                                        this.handle_file_tree_context_action(
-                                                            ContextMenuAction::PasteFileItem(
-                                                                dest.clone(),
-                                                            ),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    });
-                                                    window.refresh();
-                                                },
-                                            ));
-                                        }
-                                        let tail_actions: Vec<(&str, ContextMenuAction)> = vec![
-                                            (
-                                                "Duplicate",
-                                                ContextMenuAction::DuplicateFileItem(
-                                                    path_clone.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Rename…",
-                                                ContextMenuAction::RenameFileItem(
-                                                    path_clone.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Delete",
-                                                ContextMenuAction::DeleteFileItem(
-                                                    path_clone.clone(),
-                                                ),
-                                            ),
-                                        ];
-                                        for (label, act) in tail_actions {
-                                            let v = view.clone();
-                                            menu = menu.item(PopupMenuItem::new(label).on_click(
-                                                move |_, window, cx| {
-                                                    let a = act.clone();
-                                                    v.update(cx, |this, cx| {
-                                                        this.handle_file_tree_context_action(
-                                                            a, window, cx,
-                                                        );
-                                                    });
-                                                    window.refresh();
-                                                },
-                                            ));
-                                        }
-                                        menu
-                                    }),
-                            );
-                        } else {
-                            let toggle_path = current_path.clone();
-                            let on_click = cx.listener(
-                                move |this, event: &gpui_kit::MouseDownEvent, _window, cx| {
-                                    if event.button == gpui_kit::MouseButton::Left {
-                                        if this.file_tree_expanded.contains(&toggle_path) {
-                                            this.file_tree_expanded.remove(&toggle_path);
-                                        } else {
-                                            this.file_tree_expanded.insert(toggle_path.clone());
-                                        }
-                                        this.refresh_file_tree();
-                                        cx.notify();
-                                    }
-                                },
-                            );
-
-                            let folder_path = node.full_path.clone();
-                            let view = cx.entity().clone();
-
-                            list = list.child(
-                                row.on_mouse_down(gpui_kit::MouseButton::Left, on_click)
-                                    .context_menu(move |mut menu, _, _| {
-                                        let actions: Vec<(&str, ContextMenuAction)> = vec![
-                                            (
-                                                "New File…",
-                                                ContextMenuAction::NewFileIn(folder_path.clone()),
-                                            ),
-                                            (
-                                                "New Folder…",
-                                                ContextMenuAction::NewFolderIn(folder_path.clone()),
-                                            ),
-                                            (
-                                                "Open in Editor",
-                                                ContextMenuAction::OpenInEditor(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Open in Folder",
-                                                ContextMenuAction::OpenInFolder(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Mention @path in Chat",
-                                                ContextMenuAction::InsertFileMention(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Copy Path",
-                                                ContextMenuAction::CopyPath(folder_path.clone()),
-                                            ),
-                                            (
-                                                "Copy Relative Path",
-                                                ContextMenuAction::CopyRelativePath(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Copy",
-                                                ContextMenuAction::CopyFileItem(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Cut",
-                                                ContextMenuAction::CutFileItem(folder_path.clone()),
-                                            ),
-                                        ];
-                                        for (label, act) in actions {
-                                            let v = view.clone();
-                                            menu = menu.item(PopupMenuItem::new(label).on_click(
-                                                move |_, window, cx| {
-                                                    let a = act.clone();
-                                                    v.update(cx, |this, cx| {
-                                                        this.handle_file_tree_context_action(
-                                                            a, window, cx,
-                                                        );
-                                                    });
-                                                    window.refresh();
-                                                },
-                                            ));
-                                        }
-                                        if has_clipboard {
-                                            let v = view.clone();
-                                            let dest = folder_path.clone();
-                                            menu = menu.item(PopupMenuItem::new("Paste").on_click(
-                                                move |_, window, cx| {
-                                                    v.update(cx, |this, cx| {
-                                                        this.handle_file_tree_context_action(
-                                                            ContextMenuAction::PasteFileItem(
-                                                                dest.clone(),
-                                                            ),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    });
-                                                    window.refresh();
-                                                },
-                                            ));
-                                        }
-                                        let tail_actions: Vec<(&str, ContextMenuAction)> = vec![
-                                            (
-                                                "Duplicate",
-                                                ContextMenuAction::DuplicateFileItem(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Rename…",
-                                                ContextMenuAction::RenameFileItem(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                            (
-                                                "Delete",
-                                                ContextMenuAction::DeleteFileItem(
-                                                    folder_path.clone(),
-                                                ),
-                                            ),
-                                        ];
-                                        for (label, act) in tail_actions {
-                                            let v = view.clone();
-                                            menu = menu.item(PopupMenuItem::new(label).on_click(
-                                                move |_, window, cx| {
-                                                    let a = act.clone();
-                                                    v.update(cx, |this, cx| {
-                                                        this.handle_file_tree_context_action(
-                                                            a, window, cx,
-                                                        );
-                                                    });
-                                                    window.refresh();
-                                                },
-                                            ));
-                                        }
-                                        menu
-                                    }),
-                            );
-
-                            if is_expanded {
-                                for (child_name, child_node) in sorted_children(node) {
-                                    let child_path = format!("{}/{}", current_path, child_name);
-                                    list = list.child(render_node(
-                                        child_name,
-                                        child_node,
-                                        depth + 1,
-                                        cx,
-                                        repo_root,
-                                        child_path,
-                                        expanded_set,
-                                        git_statuses,
-                                        has_clipboard,
-                                        force_expand_all,
-                                    ));
-                                }
-                            }
-                        }
-                        list.into_any_element()
+                    // 摊平成可见行（只有数据），交给虚拟列表按视口渲染。
+                    let mut rows = Vec::with_capacity(self.file_tree_paths.len());
+                    flatten_file_tree(
+                        &mut rows,
+                        &root_node,
+                        0,
+                        "",
+                        &self.file_tree_expanded,
+                        force_expand_all,
+                        &self.git_statuses,
+                    );
+                    if self.file_tree_list_len.get() != rows.len() {
+                        self.file_tree_list.reset(rows.len());
+                        self.file_tree_list_len.set(rows.len());
                     }
+                    let rows = std::rc::Rc::new(rows);
+                    let row_entity = cx.weak_entity();
+                    let row_repo = repo_root.clone();
 
                     v_flex()
                         .id("file-tree-list")
@@ -1081,38 +662,23 @@ impl super::Chamber {
                         .child(toolbar)
                         .when_some(pending_bar, |v, bar| v.child(bar))
                         .child(
-                            div()
-                                .flex_1()
-                                .min_h_0()
-                                .min_w_0()
-                                .relative()
-                                .child(
-                                    div()
-                                        .id("file-tree-scroll-content")
-                                        .size_full()
-                                        .overflow_y_scroll()
-                                        .track_scroll(&self.file_tree_scroll)
-                                        .p_2()
-                                        .pb_8()
-                                        .child(render_node(
-                                            "",
-                                            &root_node,
-                                            0,
-                                            cx,
-                                            &repo_root,
-                                            String::new(),
-                                            &self.file_tree_expanded,
-                                            &self.git_statuses,
+                            div().flex_1().min_h_0().min_w_0().p_2().pb_8().child(
+                                gpui_kit::list(
+                                    self.file_tree_list.clone(),
+                                    move |ix, _window, app| match rows.get(ix) {
+                                        Some(row) => render_file_tree_row(
+                                            row,
+                                            &row_entity,
+                                            app,
+                                            &row_repo,
                                             has_clipboard,
-                                            force_expand_all,
-                                        )),
+                                        ),
+                                        None => div().into_any_element(),
+                                    },
                                 )
-                                .child(
-                                    div().absolute().top_0().bottom_0().right_0().child(
-                                        Scrollbar::vertical(&self.file_tree_scroll)
-                                            .mode(ScrollbarMode::Always),
-                                    ),
-                                ),
+                                .flex_1()
+                                .min_h_0(),
+                            ),
                         )
                         .into_any_element()
                 }
@@ -2555,9 +2121,439 @@ impl TerminalTabState {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 右栏文件树：摊平行 + 单行渲染
+//
+// 原来 `render_node` 在 `terminal_pane` 里边递归边构造元素：工作区几千条时一帧
+// 要建几千个元素（每个都挂监听与右键菜单）。这里先把可见行摊平成数据，
+// 再由虚拟列表只渲染视口内的那几行。
+// ---------------------------------------------------------------------------
+
+/// 一行文件树（已按展开状态摊平）。
+#[derive(Clone)]
+pub(super) struct FileTreeRow {
+    pub name: String,
+    pub path: String,
+    pub depth: usize,
+    pub is_file: bool,
+    pub is_ignored: bool,
+    pub is_expanded: bool,
+    pub git_status: Option<crate::vcs::GitStatus>,
+}
+
+/// 把可见的树行摊平，只带渲染需要的数据。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn flatten_file_tree(
+    out: &mut Vec<FileTreeRow>,
+    node: &crate::sys::FileTreeNode,
+    depth: usize,
+    parent_path: &str,
+    expanded: &std::collections::HashSet<String>,
+    force_expand_all: bool,
+    git_statuses: &std::collections::HashMap<String, crate::vcs::GitStatus>,
+) {
+    for (name, child) in crate::sys::sorted_children(node) {
+        let path = if parent_path.is_empty() {
+            name.clone()
+        } else {
+            format!("{parent_path}/{name}")
+        };
+        let is_expanded = !child.is_file && (force_expand_all || expanded.contains(&path));
+        out.push(FileTreeRow {
+            name: name.clone(),
+            path: child.full_path.clone(),
+            depth,
+            is_file: child.is_file,
+            is_ignored: child.is_ignored,
+            is_expanded,
+            git_status: git_statuses.get(&child.full_path).copied(),
+        });
+        if is_expanded {
+            flatten_file_tree(
+                out,
+                child,
+                depth + 1,
+                &path,
+                expanded,
+                force_expand_all,
+                git_statuses,
+            );
+        }
+    }
+}
+
+/// 渲染文件树的一行：文件双击打开、目录点击展开/收起，行尾带 git 角标。
+pub(super) fn render_file_tree_row(
+    row: &FileTreeRow,
+    entity: &gpui_kit::WeakEntity<super::Chamber>,
+    app: &mut gpui_kit::App,
+    repo_root: &std::path::Path,
+    has_clipboard: bool,
+) -> gpui_kit::AnyElement {
+    let name = row.name.as_str();
+    let git_status = row.git_status;
+    let text_color = if row.is_ignored {
+        theme::text_muted()
+    } else {
+        match git_status {
+            Some(crate::vcs::GitStatus::Modified) => theme::git_modified(),
+            Some(crate::vcs::GitStatus::Added) => theme::git_added(),
+            Some(crate::vcs::GitStatus::Deleted) => theme::git_deleted(),
+            None => theme::text(),
+        }
+    };
+
+    let git_badge = if !row.is_ignored {
+        match git_status {
+            Some(crate::vcs::GitStatus::Modified) => Some(
+                div()
+                    .text_xs()
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .text_color(theme::git_modified())
+                    .child("M"),
+            ),
+            Some(crate::vcs::GitStatus::Added) => Some(
+                div()
+                    .text_xs()
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .text_color(theme::git_added())
+                    .child("+"),
+            ),
+            Some(crate::vcs::GitStatus::Deleted) => Some(
+                div()
+                    .text_xs()
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .text_color(theme::git_deleted())
+                    .child("D"),
+            ),
+            None => None,
+        }
+    } else {
+        None
+    };
+
+    // Stable per-path id — a context menu on an id-less element shares its state
+    // with every sibling.
+    let row_el = h_flex()
+        .id(SharedString::from(format!("tree-row-{}", row.path)))
+        .w_full()
+        .px_2()
+        .py_1()
+        .pl(gpui_kit::px(row.depth as f32 * 12.0 + 8.0))
+        .rounded_sm()
+        .hover(|s| s.bg(theme::bg_surface_raised()))
+        .cursor_pointer()
+        .justify_between()
+        .items_center()
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(if row.is_file {
+                    let icon_path = crate::symbols::file_icon_path(&row.path);
+                    let mut el = gpui_kit::img(icon_path).size_3p5().flex_none();
+                    if row.is_ignored {
+                        el = el.opacity(0.4);
+                    }
+                    el.into_any_element()
+                } else {
+                    let folder_name = std::path::Path::new(&row.path)
+                        .file_name()
+                        .and_then(|f| f.to_str())
+                        .unwrap_or(name);
+                    let icon_path = crate::symbols::folder_icon_path(folder_name, row.is_expanded);
+                    let mut el = gpui_kit::img(icon_path).size_3p5().flex_none();
+                    if row.is_ignored {
+                        el = el.opacity(0.4);
+                    }
+                    el.into_any_element()
+                })
+                .child(
+                    div()
+                        .text_color(text_color)
+                        .font_family(app.theme().mono_font_family.clone())
+                        .text_size(app.theme().mono_font_size)
+                        .truncate()
+                        .child(name.to_string()),
+                ),
+        )
+        .children(git_badge);
+
+    if row.is_file {
+        let file_name = row.path.clone();
+        let file_path = row.path.clone();
+        let repo = repo_root.to_path_buf();
+        let weak = entity.clone();
+        let on_dbl_click = move |event: &gpui_kit::MouseDownEvent,
+                                 _window: &mut Window,
+                                 app: &mut gpui_kit::App| {
+            if event.button == gpui_kit::MouseButton::Left && event.click_count == 2 {
+                if let Some(content) = crate::sys::read_workspace_file(&repo, &file_name) {
+                    if let Some(view) = weak.upgrade() {
+                        view.update(app, |this, cx| {
+                            this.parsed_markdown.borrow_mut().remove(&usize::MAX);
+                            this.file_tree_open = Some((file_name.clone(), content));
+                            cx.notify();
+                        });
+                    }
+                }
+            }
+        };
+
+        let path_clone = file_path.clone();
+        let parent_dir = std::path::Path::new(&file_path)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        let view = entity.clone();
+
+        row_el
+            .on_mouse_down(gpui_kit::MouseButton::Left, on_dbl_click)
+            .context_menu(move |mut menu, _, _| {
+                let actions: Vec<(&str, ContextMenuAction)> = vec![
+                    ("Open File", ContextMenuAction::OpenFile(path_clone.clone())),
+                    (
+                        "Open in Editor",
+                        ContextMenuAction::OpenInEditor(path_clone.clone()),
+                    ),
+                    (
+                        "Open in Folder",
+                        ContextMenuAction::OpenInFolder(path_clone.clone()),
+                    ),
+                    (
+                        "Mention @path in Chat",
+                        ContextMenuAction::InsertFileMention(path_clone.clone()),
+                    ),
+                    ("Copy Path", ContextMenuAction::CopyPath(path_clone.clone())),
+                    (
+                        "Copy Relative Path",
+                        ContextMenuAction::CopyRelativePath(path_clone.clone()),
+                    ),
+                    (
+                        "New File…",
+                        ContextMenuAction::NewFileIn(parent_dir.clone()),
+                    ),
+                    (
+                        "New Folder…",
+                        ContextMenuAction::NewFolderIn(parent_dir.clone()),
+                    ),
+                    ("Copy", ContextMenuAction::CopyFileItem(path_clone.clone())),
+                    ("Cut", ContextMenuAction::CutFileItem(path_clone.clone())),
+                ];
+                for (label, act) in actions {
+                    let v = view.clone();
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let a = act.clone();
+                        if let Some(view) = v.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.handle_file_tree_context_action(a, window, cx);
+                            });
+                        }
+                        window.refresh();
+                    }));
+                }
+                if has_clipboard {
+                    let v = view.clone();
+                    let dest = parent_dir.clone();
+                    menu = menu.item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
+                        if let Some(view) = v.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.handle_file_tree_context_action(
+                                    ContextMenuAction::PasteFileItem(dest.clone()),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                        window.refresh();
+                    }));
+                }
+                let tail_actions: Vec<(&str, ContextMenuAction)> = vec![
+                    (
+                        "Duplicate",
+                        ContextMenuAction::DuplicateFileItem(path_clone.clone()),
+                    ),
+                    (
+                        "Rename…",
+                        ContextMenuAction::RenameFileItem(path_clone.clone()),
+                    ),
+                    (
+                        "Delete",
+                        ContextMenuAction::DeleteFileItem(path_clone.clone()),
+                    ),
+                ];
+                for (label, act) in tail_actions {
+                    let v = view.clone();
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let a = act.clone();
+                        if let Some(view) = v.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.handle_file_tree_context_action(a, window, cx);
+                            });
+                        }
+                        window.refresh();
+                    }));
+                }
+                menu
+            })
+            .into_any_element()
+    } else {
+        let toggle_path = row.path.clone();
+        let weak = entity.clone();
+        let on_click = move |event: &gpui_kit::MouseDownEvent,
+                             _window: &mut Window,
+                             app: &mut gpui_kit::App| {
+            if event.button == gpui_kit::MouseButton::Left {
+                if let Some(view) = weak.upgrade() {
+                    view.update(app, |this, cx| {
+                        if this.file_tree_expanded.contains(&toggle_path) {
+                            this.file_tree_expanded.remove(&toggle_path);
+                        } else {
+                            this.file_tree_expanded.insert(toggle_path.clone());
+                        }
+                        this.refresh_file_tree();
+                        cx.notify();
+                    });
+                }
+            }
+        };
+
+        let folder_path = row.path.clone();
+        let view = entity.clone();
+
+        row_el
+            .on_mouse_down(gpui_kit::MouseButton::Left, on_click)
+            .context_menu(move |mut menu, _, _| {
+                let actions: Vec<(&str, ContextMenuAction)> = vec![
+                    (
+                        "New File…",
+                        ContextMenuAction::NewFileIn(folder_path.clone()),
+                    ),
+                    (
+                        "New Folder…",
+                        ContextMenuAction::NewFolderIn(folder_path.clone()),
+                    ),
+                    (
+                        "Open in Editor",
+                        ContextMenuAction::OpenInEditor(folder_path.clone()),
+                    ),
+                    (
+                        "Open in Folder",
+                        ContextMenuAction::OpenInFolder(folder_path.clone()),
+                    ),
+                    (
+                        "Mention @path in Chat",
+                        ContextMenuAction::InsertFileMention(folder_path.clone()),
+                    ),
+                    (
+                        "Copy Path",
+                        ContextMenuAction::CopyPath(folder_path.clone()),
+                    ),
+                    (
+                        "Copy Relative Path",
+                        ContextMenuAction::CopyRelativePath(folder_path.clone()),
+                    ),
+                    ("Copy", ContextMenuAction::CopyFileItem(folder_path.clone())),
+                    ("Cut", ContextMenuAction::CutFileItem(folder_path.clone())),
+                ];
+                for (label, act) in actions {
+                    let v = view.clone();
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let a = act.clone();
+                        if let Some(view) = v.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.handle_file_tree_context_action(a, window, cx);
+                            });
+                        }
+                        window.refresh();
+                    }));
+                }
+                if has_clipboard {
+                    let v = view.clone();
+                    let dest = folder_path.clone();
+                    menu = menu.item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
+                        if let Some(view) = v.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.handle_file_tree_context_action(
+                                    ContextMenuAction::PasteFileItem(dest.clone()),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                        window.refresh();
+                    }));
+                }
+                let tail_actions: Vec<(&str, ContextMenuAction)> = vec![
+                    (
+                        "Duplicate",
+                        ContextMenuAction::DuplicateFileItem(folder_path.clone()),
+                    ),
+                    (
+                        "Rename…",
+                        ContextMenuAction::RenameFileItem(folder_path.clone()),
+                    ),
+                    (
+                        "Delete",
+                        ContextMenuAction::DeleteFileItem(folder_path.clone()),
+                    ),
+                ];
+                for (label, act) in tail_actions {
+                    let v = view.clone();
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let a = act.clone();
+                        if let Some(view) = v.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.handle_file_tree_context_action(a, window, cx);
+                            });
+                        }
+                        window.refresh();
+                    }));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flatten_file_tree_follows_expanded_dirs() {
+        let mut root = crate::sys::FileTreeNode::default();
+        for path in ["src/main.rs", "src/render/terminal.rs", "README.md"] {
+            root.insert(path, false, false);
+        }
+        root.resolve_ignores();
+        let empty = std::collections::HashSet::new();
+        let statuses = std::collections::HashMap::new();
+
+        // 全收起：根级目录一行、文件一行，目录下面的内容不摊平。
+        let mut rows = Vec::new();
+        flatten_file_tree(&mut rows, &root, 0, "", &empty, false, &statuses);
+        assert_eq!(
+            rows.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            vec!["src", "README.md"]
+        );
+        assert!(!rows[0].is_expanded);
+
+        // 展开 src：子目录与文件按 depth=1 进来，未展开的子目录仍收起。
+        let mut expanded = std::collections::HashSet::new();
+        expanded.insert("src".to_string());
+        let mut rows = Vec::new();
+        flatten_file_tree(&mut rows, &root, 0, "", &expanded, false, &statuses);
+        assert_eq!(
+            rows.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            vec!["src", "src/render", "src/main.rs", "README.md"]
+        );
+        assert!(rows[0].is_expanded);
+        assert!(!rows[1].is_expanded);
+        assert_eq!(rows[2].depth, 1);
+        assert!(rows[2].is_file);
+    }
 
     #[test]
     fn test_terminal_tab_addition_and_auto_focus() {

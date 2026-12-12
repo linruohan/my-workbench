@@ -5,7 +5,6 @@ use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState, TabSize};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::text::{
@@ -18,6 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use wb_domain::{
@@ -112,6 +112,12 @@ pub struct KnowledgePane {
     tree_nodes: Vec<KbTreeNode>,
     /// Slash-separated directory keys that are expanded in the file tree.
     expanded: HashSet<String>,
+    /// 文件树扁平化后的行（虚拟列表按行下标取），`tree_flat_sig` 变了才重建。
+    tree_rows: Rc<Vec<KbTreeRow>>,
+    tree_flat_sig: String,
+    /// 文件树的虚拟列表：库大（上千篇）时不再每帧把全部行拼成元素。
+    tree_list: gpui_kit::ListState,
+    tree_list_len: usize,
     loaded_root: Option<String>,
     editor: Entity<EditorState>,
     preview: Entity<TextViewState>,
@@ -202,6 +208,10 @@ impl KnowledgePane {
             tree_sig: String::new(),
             tree_nodes: Vec::new(),
             expanded: HashSet::new(),
+            tree_rows: Rc::new(Vec::new()),
+            tree_flat_sig: String::new(),
+            tree_list: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.)),
+            tree_list_len: 0,
             loaded_root: None,
             editor: editor.clone(),
             preview,
@@ -2452,110 +2462,130 @@ fn sort_kb_tree(nodes: &mut [KbTreeNode]) {
     }
 }
 
-#[derive(Clone, Copy)]
-struct KbTreeCtx<'a> {
-    force_open: bool,
-    expanded: &'a HashSet<String>,
-    current: Option<&'a str>,
-    find_query: Option<&'a str>,
-    entity: &'a WeakEntity<KnowledgePane>,
+/// 文件树的一行（已按展开状态摊平）。
+#[derive(Clone)]
+struct KbTreeRow {
+    depth: usize,
+    key: String,
+    name: String,
+    is_dir: bool,
+    /// 目录是否展开（文件恒为 false）。
+    open: bool,
+    file_path: Option<String>,
+    snippet: Option<String>,
 }
 
-fn kb_tree_rows(
+/// 把树按「当前展开了哪些目录」摊平成行。
+///
+/// 原来 `kb_tree_rows` 边递归边构造元素，库上千篇时每次 notify 都要把可见行
+/// 全部重建成元素；摊平后只有行数据，虚拟列表只构造视口内的那几行。
+fn flatten_kb_tree(
     nodes: &[KbTreeNode],
     depth: usize,
-    ctx: &KbTreeCtx<'_>,
-    cx: &mut Context<KnowledgePane>,
-) -> Vec<AnyElement> {
-    let mut rows = Vec::new();
-    let accent = cx.theme().accent;
-    let muted = cx.theme().muted_foreground;
-    let radius = cx.theme().radius;
+    force_open: bool,
+    expanded: &HashSet<String>,
+    out: &mut Vec<KbTreeRow>,
+) {
     for node in nodes {
         let is_dir = node.file_path.is_none();
-        let open = is_dir && (ctx.force_open || ctx.expanded.contains(&node.key));
-        let active = node.file_path.as_deref() == ctx.current;
-        let label = if is_dir {
-            format!("{} {}", if open { "▾" } else { "▸" }, node.name)
-        } else {
-            node.name.clone()
-        };
-        let key = node.key.clone();
-        let file_path = node.file_path.clone();
-        let row_entity = ctx.entity.clone();
-        let find_query = ctx.find_query.map(str::to_string);
-        let query_for_click = find_query.clone();
-        let row = v_flex()
-            .id(SharedString::from(format!("kb-tree-{key}")))
-            .gap_0p5()
-            .py_1()
-            .pr_2()
-            .pl(px(8. + depth as f32 * 14.))
-            .rounded(radius)
-            .text_xs()
-            .overflow_x_hidden()
-            .when(active, |row| row.bg(accent))
-            .hover(|row| row.bg(accent))
-            .cursor_pointer()
-            .child(
+        let open = is_dir && (force_open || expanded.contains(&node.key));
+        out.push(KbTreeRow {
+            depth,
+            key: node.key.clone(),
+            name: node.name.clone(),
+            is_dir,
+            open,
+            file_path: node.file_path.clone(),
+            snippet: node.snippet.clone(),
+        });
+        if open {
+            flatten_kb_tree(&node.children, depth + 1, force_open, expanded, out);
+        }
+    }
+}
+
+/// 渲染文件树的一行。点击目录收起/展开，点击文件打开并跳到筛选命中。
+fn kb_tree_row_element(
+    row: &KbTreeRow,
+    current: Option<&str>,
+    find_query: Option<&str>,
+    accent: Hsla,
+    muted: Hsla,
+    radius: Pixels,
+    entity: &WeakEntity<KnowledgePane>,
+) -> AnyElement {
+    let active = row.file_path.as_deref() == current;
+    let label = if row.is_dir {
+        format!("{} {}", if row.open { "▾" } else { "▸" }, row.name)
+    } else {
+        row.name.clone()
+    };
+    let is_dir = row.is_dir;
+    let key = row.key.clone();
+    let file_path = row.file_path.clone();
+    let row_entity = entity.clone();
+    let query_for_click = find_query.map(str::to_string);
+    v_flex()
+        .id(SharedString::from(format!("kb-tree-{}", row.key)))
+        .gap_0p5()
+        .py_1()
+        .pr_2()
+        .pl(px(8. + row.depth as f32 * 14.))
+        .rounded(radius)
+        .text_xs()
+        .overflow_x_hidden()
+        .when(active, |row| row.bg(accent))
+        .hover(|row| row.bg(accent))
+        .cursor_pointer()
+        .child(
+            div()
+                .w_full()
+                .overflow_x_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .when(is_dir, |name| name.text_color(muted))
+                .child(label),
+        )
+        .when_some(row.snippet.clone(), |col, snippet| {
+            col.child(
                 div()
                     .w_full()
                     .overflow_x_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .when(is_dir, |name| name.text_color(muted))
-                    .child(label),
+                    .text_xs()
+                    .text_color(muted)
+                    .child(snippet),
             )
-            .when_some(node.snippet.clone(), |col, snippet| {
-                col.child(
-                    div()
-                        .w_full()
-                        .overflow_x_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(snippet),
-                )
-            })
-            .on_click(move |_, window, app| {
-                let Some(view) = row_entity.upgrade() else {
-                    return;
-                };
-                if let Some(path) = file_path.clone() {
-                    let query = query_for_click.clone();
-                    view.update(app, |this, cx| {
-                        this.open_file(&path, window, cx);
-                        if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
-                            this.find.update(cx, |input, cx| {
-                                input.set_value(query, window, cx);
-                            });
-                            this.find_next(window, cx);
-                        }
-                    });
-                } else {
-                    let key = key.clone();
-                    view.update(app, |this, cx| {
-                        if !this.expanded.remove(&key) {
-                            this.expanded.insert(key);
-                        }
-                        cx.notify();
-                    });
-                }
-            });
-        rows.push(row.into_any_element());
-        if open {
-            let child = KbTreeCtx {
-                force_open: ctx.force_open,
-                expanded: ctx.expanded,
-                current: ctx.current,
-                find_query: find_query.as_deref(),
-                entity: ctx.entity,
+        })
+        .on_click(move |_, window, app| {
+            let Some(view) = row_entity.upgrade() else {
+                return;
             };
-            rows.extend(kb_tree_rows(&node.children, depth + 1, &child, cx));
-        }
-    }
-    rows
+            if let Some(path) = file_path.clone() {
+                let query = query_for_click.clone();
+                view.update(app, |this, cx| {
+                    this.open_file(&path, window, cx);
+                    if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
+                        this.find.update(cx, |input, cx| {
+                            input.set_value(query, window, cx);
+                        });
+                        this.find_next(window, cx);
+                    }
+                });
+            } else {
+                let key = key.clone();
+                view.update(app, |this, cx| {
+                    if !this.expanded.remove(&key) {
+                        this.expanded.insert(key);
+                    }
+                    // 展开状态变了：本帧就要按新状态摊平，不能等到下次 notify。
+                    this.tree_flat_sig.clear();
+                    cx.notify();
+                });
+            }
+        })
+        .into_any_element()
 }
 
 fn ensure_file_tree(pane: &mut KnowledgePane, filter_raw: &str, filter: &str, filtering: bool) {
@@ -2589,6 +2619,35 @@ fn ensure_file_tree(pane: &mut KnowledgePane, filter_raw: &str, filter: &str, fi
     pane.tree_sig = sig;
 }
 
+impl KnowledgePane {
+    /// 按当前展开集合 / 筛选状态摊平文件树。树内容、展开项、筛选都没变就直接返回。
+    fn ensure_tree_rows(&mut self, force_open: bool) {
+        let mut keys: Vec<&str> = self.expanded.iter().map(String::as_str).collect();
+        keys.sort_unstable();
+        let sig = format!(
+            "{}\u{1f}{}\u{1f}{}",
+            self.tree_sig,
+            force_open,
+            keys.join("\u{1f}")
+        );
+        if sig == self.tree_flat_sig {
+            return;
+        }
+        let mut rows = Vec::with_capacity(self.tree_nodes.len());
+        flatten_kb_tree(&self.tree_nodes, 0, force_open, &self.expanded, &mut rows);
+        self.tree_rows = Rc::new(rows);
+        self.tree_flat_sig = sig;
+    }
+
+    /// 行数变了才 `reset`：`reset` 要重新测量所有行。
+    fn sync_tree_list_len(&mut self, len: usize) {
+        if self.tree_list_len != len {
+            self.tree_list.reset(len);
+            self.tree_list_len = len;
+        }
+    }
+}
+
 impl Render for KnowledgePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_trace::frame_tick("knowledge");
@@ -2611,16 +2670,12 @@ impl Render for KnowledgePane {
         ensure_file_tree(self, &filter_raw, &filter, filtering);
         let entity = cx.weak_entity();
         let current = self.current.clone();
-        let tree_ctx = KbTreeCtx {
-            force_open: filtering,
-            expanded: &self.expanded,
-            current: current.as_deref(),
-            find_query: filtering
-                .then_some(filter_raw.trim())
-                .filter(|q| !q.is_empty()),
-            entity: &entity,
-        };
-        let tree_rows = kb_tree_rows(&self.tree_nodes, 0, &tree_ctx, cx);
+        let find_query = filtering
+            .then_some(filter_raw.trim())
+            .filter(|q| !q.is_empty())
+            .map(str::to_string);
+        self.ensure_tree_rows(filtering);
+        let tree_rows = self.tree_rows.clone();
         let library_label = self.library_label();
         let library_roots = self.library_roots();
         let current_root = self.root().map(|p| p.to_string_lossy().into_owned());
@@ -2727,19 +2782,42 @@ impl Render for KnowledgePane {
                         }
                     })
                     .child(Input::new(&self.filter).cleanable(true))
-                    .child({
-                        let mut list = v_flex().gap_0p5().flex_1().overflow_y_scrollbar();
-                        if tree_rows.is_empty() {
-                            list =
-                                list.child(div().text_xs().text_color(muted).child(if filtering {
-                                    "没有匹配的文件"
-                                } else {
-                                    "库中没有可打开的文件"
-                                }));
-                        } else {
-                            list = list.children(tree_rows);
-                        }
-                        list
+                    .child(if tree_rows.is_empty() {
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(if filtering {
+                                "没有匹配的文件"
+                            } else {
+                                "库中没有可打开的文件"
+                            })
+                            .into_any_element()
+                    } else {
+                        // 文件树走虚拟列表：库上千篇时只构造视口内的行。
+                        self.sync_tree_list_len(tree_rows.len());
+                        let row_entity = entity.clone();
+                        let row_current = current.clone();
+                        let row_find = find_query.clone();
+                        let accent = cx.theme().accent;
+                        let radius = cx.theme().radius;
+                        let rows = tree_rows.clone();
+                        gpui_kit::list(self.tree_list.clone(), move |ix, _window, _cx| {
+                            match rows.get(ix) {
+                                Some(row) => kb_tree_row_element(
+                                    row,
+                                    row_current.as_deref(),
+                                    row_find.as_deref(),
+                                    accent,
+                                    muted,
+                                    radius,
+                                    &row_entity,
+                                ),
+                                None => div().into_any_element(),
+                            }
+                        })
+                        .flex_1()
+                        .min_h_0()
+                        .into_any_element()
                     }),
             )
             .child(
@@ -3335,13 +3413,60 @@ fn markdown_scroll_outline(source: &str) -> ScrollOutline {
 #[cfg(test)]
 mod tests {
     use super::{
-        KbMode, apply_preview_task_toggle, build_kb_tree, file_uri_to_path, highlights_for_preview,
-        kb_heading_accent, kb_heading_accents, kb_heading_size, markdown_heading_range,
-        markdown_scroll_outline, parse_wiki_href, preview_markdown_in, resolve_preview_image_path,
-        wikilinks_for_preview_in,
+        KbMode, apply_preview_task_toggle, build_kb_tree, file_uri_to_path, flatten_kb_tree,
+        highlights_for_preview, kb_heading_accent, kb_heading_accents, kb_heading_size,
+        markdown_heading_range, markdown_scroll_outline, parse_wiki_href, preview_markdown_in,
+        resolve_preview_image_path, wikilinks_for_preview_in,
     };
     use gpui_kit::px;
     use std::path::PathBuf;
+
+    #[test]
+    fn flatten_tree_follows_expanded_dirs() {
+        let entries = vec![
+            ("C:/kb/a.md".to_string(), "a.md".to_string(), None),
+            ("C:/kb/dir/b.md".to_string(), "dir/b.md".to_string(), None),
+            (
+                "C:/kb/dir/deep/c.md".to_string(),
+                "dir/deep/c.md".to_string(),
+                None,
+            ),
+        ];
+        let nodes = build_kb_tree(&entries);
+        // 全收起：只有根级两项（a.md 与 dir）。
+        let mut rows = Vec::new();
+        flatten_kb_tree(&nodes, 0, false, &Default::default(), &mut rows);
+        assert_eq!(
+            rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
+            vec!["dir", "a.md"]
+        );
+        assert!(rows.iter().all(|r| r.depth == 0));
+        assert!(rows[0].is_dir && !rows[0].open);
+
+        // 展开 dir：b.md 进列表，deep 仍收起。
+        let mut expanded = std::collections::HashSet::new();
+        expanded.insert("dir".to_string());
+        let mut rows = Vec::new();
+        flatten_kb_tree(&nodes, 0, false, &expanded, &mut rows);
+        assert_eq!(
+            rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
+            vec!["dir", "dir/deep", "dir/b.md", "a.md"]
+        );
+        assert_eq!(rows[1].depth, 1);
+        assert_eq!(rows[2].depth, 1);
+        assert!(rows[0].open && !rows[1].open);
+        assert!(!rows[2].open && !rows[2].is_dir);
+
+        // 筛选时全展开：三层都摊平，深度逐级 +1。
+        let mut rows = Vec::new();
+        flatten_kb_tree(&nodes, 0, true, &Default::default(), &mut rows);
+        assert_eq!(
+            rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
+            vec!["dir", "dir/deep", "dir/deep/c.md", "dir/b.md", "a.md"]
+        );
+        assert_eq!(rows[2].depth, 2);
+        assert!(rows.iter().filter(|r| r.is_dir).all(|r| r.open));
+    }
 
     #[test]
     fn kb_mode_round_trips_and_cycles() {

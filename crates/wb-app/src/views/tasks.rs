@@ -30,6 +30,48 @@ use wb_domain::{
 /// 每帧只借用，不再重新扫描任务表。
 type ChildCounts = Rc<HashMap<String, (usize, usize)>>;
 
+/// 列表模式下的一行：计划页的「某一天」组头，或一条任务。
+///
+/// 虚拟列表按扁平下标取行，所以分组也必须是行；这样计划页和普通列表可以
+/// 共用同一个 `ListState`，不用为分组另写一套滚动逻辑。
+#[derive(Clone)]
+enum TaskListRow {
+    Header {
+        day: String,
+        count: usize,
+    },
+    /// `Task` 本身很胖（约 400 字节）：几千行时整页 Vec 会多占上兆，
+    /// 装箱后每行只多一次分配，换掉的是整页的大块内存。
+    Task {
+        task: Box<Task>,
+        indent: usize,
+    },
+}
+
+type TaskRows = Rc<Vec<(Task, usize)>>;
+type ListRows = Rc<Vec<TaskListRow>>;
+/// `filtered_tasks` 的返回：页标题、任务行、扁平列表行（同一份缓存）。
+type FilteredRows = (String, TaskRows, ListRows);
+
+/// 虚拟列表每一行渲染时需要的只读快照。
+///
+/// 行元素在布局阶段才生成，那时拿不到 `&mut TasksPane`，所以把这帧要用的
+/// 选中态、计时态、标签与拖拽落点一次性打包，闭包里只做取值。
+struct TaskListCtx {
+    child_counts: ChildCounts,
+    tag_index: Rc<HashMap<String, String>>,
+    selected: Option<String>,
+    timer: Option<String>,
+    pending_delete: Option<String>,
+    today: String,
+    focus_mode: bool,
+    drag_active: bool,
+    drag_hover: Option<(String, bool)>,
+    radius: Pixels,
+    muted: Hsla,
+    accent: Hsla,
+}
+
 /// 当前页筛选结果，键是同一次渲染里可能变化的全部输入：
 /// 数据代次、导航、当前项目 / 标签、以及「今天」。
 ///
@@ -42,6 +84,8 @@ struct TaskRowsCache {
     tag_id: Option<String>,
     title: String,
     rows: Rc<Vec<(Task, usize)>>,
+    /// 与 `rows` 同源扁平化后的虚拟列表行，缓存键与 `rows` 完全一致。
+    list_rows: Rc<Vec<TaskListRow>>,
 }
 
 /// 拖拽的任务。`lane` 为空表示今日列表（写 `today_order`），
@@ -127,6 +171,10 @@ pub struct TasksPane {
     /// 再为每个标签遍历整张 `task_tags`，标签页可见时每帧 O(标签 × 关系)。
     tag_count_cache: Option<(u64, Vec<(wb_domain::Tag, usize)>)>,
     rows_cache: Option<TaskRowsCache>,
+    /// 列表 / 计划页共用的虚拟列表：只渲染视口内的行，不把整页行都构造成元素。
+    list_state: gpui_kit::ListState,
+    /// `list_state` 当前注册的行数，用来判断什么时候 `reset`。
+    list_len: usize,
     /// 拖拽时的悬停落点：（目标行 id，插到它下面还是上面）。
     drag_hover: Option<(String, bool)>,
     _subs: Vec<Subscription>,
@@ -283,6 +331,8 @@ impl TasksPane {
             tags_by_task: Rc::new(HashMap::new()),
             tag_count_cache: None,
             rows_cache: None,
+            list_state: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(320.)),
+            list_len: 0,
             drag_hover: None,
             _subs: Vec::new(),
         };
@@ -1201,7 +1251,17 @@ impl TasksPane {
         }
     }
 
-    fn filtered_tasks(&mut self) -> (String, Rc<Vec<(Task, usize)>>) {
+    /// 当前页的任务行与扁平化的虚拟列表行；两者同源同缓存。
+    /// 行数变了才 `reset`：`reset` 会重新测量全部行，代价不小。
+    /// 内容变化（勾选、改名）不会改变大多数行的高度，重绘时按同一行高排即可。
+    fn sync_list_len(&mut self, len: usize) {
+        if self.list_len != len {
+            self.list_state.reset(len);
+            self.list_len = len;
+        }
+    }
+
+    fn filtered_tasks(&mut self) -> FilteredRows {
         self.ensure_task_cache();
         let (rev, nav, project_id, tag_id) = self.state.with(|s| {
             (
@@ -1219,11 +1279,15 @@ impl TasksPane {
             && cache.project_id == project_id
             && cache.tag_id == tag_id
         {
-            return (cache.title.clone(), cache.rows.clone());
+            return (
+                cache.title.clone(),
+                cache.rows.clone(),
+                cache.list_rows.clone(),
+            );
         }
         let state = self.state.clone();
         let all = &self.task_cache;
-        let (title, rows) = state.with(|s| {
+        let (title, rows, list_rows) = state.with(|s| {
             let roots: Vec<Task> = match nav {
                 AppNav::Today => select_today_tasks(all, &today, s.repo.today_order())
                     .into_iter()
@@ -1298,6 +1362,33 @@ impl TasksPane {
                     );
                 }
             }
+            let list_rows: Vec<TaskListRow> = if nav == AppNav::Planner {
+                // 计划页按计划日分组，只展示根任务：组头 + 任务行一起摊平成行。
+                let roots: Vec<Task> = list
+                    .iter()
+                    .filter(|(_, depth)| *depth == 0)
+                    .map(|(task, _)| task.clone())
+                    .collect();
+                let mut rows = Vec::with_capacity(roots.len() + 8);
+                for (day, day_tasks) in group_tasks_by_plan_day(&roots) {
+                    rows.push(TaskListRow::Header {
+                        day,
+                        count: day_tasks.len(),
+                    });
+                    rows.extend(day_tasks.into_iter().map(|task| TaskListRow::Task {
+                        task: Box::new(task),
+                        indent: 0,
+                    }));
+                }
+                rows
+            } else {
+                list.iter()
+                    .map(|(task, indent)| TaskListRow::Task {
+                        task: Box::new(task.clone()),
+                        indent: *indent,
+                    })
+                    .collect()
+            };
             let title = if nav == AppNav::Projects {
                 s.active_project_id
                     .as_ref()
@@ -1313,9 +1404,10 @@ impl TasksPane {
             } else {
                 nav.label().to_string()
             };
-            (title, list)
+            (title, list, list_rows)
         });
         let rows = Rc::new(rows);
+        let list_rows = Rc::new(list_rows);
         self.rows_cache = Some(TaskRowsCache {
             rev,
             today,
@@ -1324,8 +1416,9 @@ impl TasksPane {
             tag_id,
             title: title.clone(),
             rows: rows.clone(),
+            list_rows: list_rows.clone(),
         });
-        (title, rows)
+        (title, rows, list_rows)
     }
 
     /// 悬停落点只在真的变化时刷新：拖过每个像素都 notify 会把列表重绘打爆。
@@ -1922,7 +2015,7 @@ impl TasksPane {
                 .child(Tag::secondary().small().child(format!("{count} 项")))
                 .into_any_element();
         }
-        let (title, tasks) = self.filtered_tasks();
+        let (title, tasks, _) = self.filtered_tasks();
         let show_archive = self.state.with(|s| {
             s.nav == AppNav::Projects
                 && s.active_project_id
@@ -2061,7 +2154,7 @@ impl TasksPane {
 
 impl Render for TasksPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (_, task_rows) = self.filtered_tasks();
+        let (_, task_rows, list_rows) = self.filtered_tasks();
         let entity = cx.weak_entity();
         let today = self.state.today();
         let stats = self.task_stats.clone();
@@ -2137,146 +2230,123 @@ impl Render for TasksPane {
             match self.mode {
                 TasksMode::List => {
                     let is_planner = self.state.with(|s| s.nav == AppNav::Planner);
-                    if is_planner {
-                        if tasks.is_empty() {
-                            Empty::new()
+                    if tasks.is_empty() {
+                        let (title, desc) = if is_planner {
+                            (
+                                "计划是空的",
+                                "用底部快速捕获写「今天 写报告」或「明天 10:00 开会」。",
+                            )
+                        } else if self.state.with(|s| s.prefs.general.show_empty_hints) {
+                            (
+                                "暂无任务",
+                                "在底部输入一句话即可捕获，例如「明天 写周报 #工作 提前10分钟」。",
+                            )
+                        } else {
+                            ("暂无任务", "当前列表是空的。")
+                        };
+                        Empty::new()
                             .header(
                                 EmptyHeader::new()
-                                    .title(EmptyTitle::new().child("计划是空的"))
-                                    .description(EmptyDescription::new().child(
-                                        "用底部快速捕获写「今天 写报告」或「明天 10:00 开会」。",
-                                    )),
+                                    .title(EmptyTitle::new().child(title))
+                                    .description(EmptyDescription::new().child(desc)),
                             )
                             .into_any_element()
-                        } else {
-                            let roots: Vec<Task> = tasks
-                                .iter()
-                                .filter(|(_, d)| *d == 0)
-                                .map(|(t, _)| t.clone())
-                                .collect();
-                            let groups = group_tasks_by_plan_day(&roots);
-                            let sections: Vec<_> = groups
-                                .into_iter()
-                                .map(|(day, day_tasks)| {
-                                    let label = if day == today {
-                                        format!("今天 · {day}")
-                                    } else if day.as_str() < today.as_str() {
-                                        format!("逾期 · {day}")
-                                    } else {
-                                        day.clone()
-                                    };
-                                    let rows: Vec<_> = day_tasks
-                                        .into_iter()
-                                        .map(|task| {
-                                            let selected =
-                                                selected_id.as_deref() == Some(task.id.as_str());
-                                            let timing = active_timer_id.as_deref()
-                                                == Some(task.id.as_str());
-                                            let tag_label = tag_index
-                                                .get(&task.id)
-                                                .cloned()
-                                                .unwrap_or_default();
-                                            let pending_delete = self.pending_delete_id.as_deref()
-                                                == Some(task.id.as_str());
-                                            Self::render_task_row(
-                                                &task,
-                                                &child_counts,
-                                                entity.clone(),
-                                                radius,
-                                                muted,
-                                                accent,
-                                                &today,
-                                                selected,
-                                                0,
-                                                timing,
-                                                tag_label,
-                                                pending_delete,
-                                                focus_mode,
-                                                None,
-                                            )
-                                            .into_any_element()
-                                        })
-                                        .collect();
-                                    v_flex()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .font_bold()
-                                                .text_sm()
-                                                .text_color(muted)
-                                                .mt_2()
-                                                .child(format!("{label} · {}", rows.len())),
-                                        )
-                                        .children(rows)
-                                        .into_any_element()
-                                })
-                                .collect();
-                            v_flex()
-                                .gap_2()
-                                .flex_1()
-                                .overflow_y_scrollbar()
-                                .children(sections)
-                                .into_any_element()
-                        }
-                    } else if tasks.is_empty() {
-                        let hint = self.state.with(|s| s.prefs.general.show_empty_hints);
-                        Empty::new()
-                        .header(
-                            EmptyHeader::new()
-                                .title(EmptyTitle::new().child("暂无任务"))
-                                .description(EmptyDescription::new().child(if hint {
-                                    "在底部输入一句话即可捕获，例如「明天 写周报 #工作 提前10分钟」。"
-                                } else {
-                                    "当前列表是空的。"
-                                })),
-                        )
-                        .into_any_element()
                     } else {
-                        // 只有「今日」有手动顺序：根任务可以拖动排序，子任务跟着父任务走。
-                        let drag_active = cx.has_active_drag() && nav == AppNav::Today;
-                        let drag_hover = self.drag_hover.clone();
-                        let rows: Vec<_> = tasks
-                            .iter()
-                            .map(|(task, indent)| {
-                                let selected = selected_id.as_deref() == Some(task.id.as_str());
-                                let timing = active_timer_id.as_deref() == Some(task.id.as_str());
-                                let tag_label =
-                                    tag_index.get(&task.id).cloned().unwrap_or_default();
-                                let pending_delete =
-                                    self.pending_delete_id.as_deref() == Some(task.id.as_str());
-                                let drag = if drag_active && *indent == 0 {
-                                    let hover = drag_hover
-                                        .as_ref()
-                                        .filter(|(id, _)| id == &task.id)
-                                        .map(|(_, after)| *after);
-                                    Some(TaskDragRow { lane: None, hover })
-                                } else {
-                                    None
-                                };
-                                Self::render_task_row(
-                                    task,
-                                    &child_counts,
-                                    entity.clone(),
-                                    radius,
-                                    muted,
-                                    accent,
-                                    &today,
-                                    selected,
-                                    *indent,
-                                    timing,
-                                    tag_label,
-                                    pending_delete,
-                                    focus_mode,
-                                    drag,
-                                )
-                                .into_any_element()
-                            })
-                            .collect();
+                        // 虚拟列表：只构造视口内的行。之前这里把整页任务逐行拼成元素，
+                        // 「已完成」页几千行时，任何一次 notify 都要重建整棵树。
+                        self.sync_list_len(list_rows.len());
+                        let ctx = TaskListCtx {
+                            child_counts,
+                            tag_index,
+                            selected: selected_id,
+                            timer: active_timer_id,
+                            pending_delete: self.pending_delete_id.clone(),
+                            today: today.clone(),
+                            focus_mode,
+                            // 只有「今日」有手动顺序：根任务可以拖动排序，子任务跟着父任务走。
+                            drag_active: cx.has_active_drag() && nav == AppNav::Today,
+                            drag_hover: self.drag_hover.clone(),
+                            radius,
+                            muted,
+                            accent,
+                        };
+                        let ctx = Rc::new(ctx);
+                        let rows = list_rows.clone();
+                        let row_entity = entity.clone();
                         v_flex()
                             .gap_1()
                             .flex_1()
-                            .overflow_y_scrollbar()
-                            .children(rows)
+                            .min_h_0()
+                            .child(gpui_kit::list(
+                                self.list_state.clone(),
+                                move |ix, _window, _cx| {
+                                    let Some(row) = rows.get(ix) else {
+                                        return div().into_any_element();
+                                    };
+                                    match row {
+                                        TaskListRow::Header { day, count } => {
+                                            let label = if *day == ctx.today {
+                                                format!("今天 · {day}")
+                                            } else if day.as_str() < ctx.today.as_str() {
+                                                format!("逾期 · {day}")
+                                            } else {
+                                                day.clone()
+                                            };
+                                            v_flex()
+                                                .pt_2()
+                                                .pb_1()
+                                                .child(
+                                                    div()
+                                                        .font_bold()
+                                                        .text_sm()
+                                                        .text_color(ctx.muted)
+                                                        .child(format!("{label} · {count}")),
+                                                )
+                                                .into_any_element()
+                                        }
+                                        TaskListRow::Task { task, indent } => {
+                                            let selected =
+                                                ctx.selected.as_deref() == Some(task.id.as_str());
+                                            let timing =
+                                                ctx.timer.as_deref() == Some(task.id.as_str());
+                                            let tag_label = ctx
+                                                .tag_index
+                                                .get(&task.id)
+                                                .cloned()
+                                                .unwrap_or_default();
+                                            let pending_delete = ctx.pending_delete.as_deref()
+                                                == Some(task.id.as_str());
+                                            let drag = if ctx.drag_active && *indent == 0 {
+                                                let hover = ctx
+                                                    .drag_hover
+                                                    .as_ref()
+                                                    .filter(|(id, _)| id == &task.id)
+                                                    .map(|(_, after)| *after);
+                                                Some(TaskDragRow { lane: None, hover })
+                                            } else {
+                                                None
+                                            };
+                                            Self::render_task_row(
+                                                task,
+                                                &ctx.child_counts,
+                                                row_entity.clone(),
+                                                ctx.radius,
+                                                ctx.muted,
+                                                ctx.accent,
+                                                &ctx.today,
+                                                selected,
+                                                *indent,
+                                                timing,
+                                                tag_label,
+                                                pending_delete,
+                                                ctx.focus_mode,
+                                                drag,
+                                            )
+                                            .into_any_element()
+                                        }
+                                    }
+                                },
+                            ))
                             .into_any_element()
                     }
                 }
