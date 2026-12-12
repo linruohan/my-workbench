@@ -311,6 +311,7 @@ wb-domain
 - **会话切换 / 打开会话**：`open_session` 把守护进程探测/拉起放到后台线程（Windows 上创建 `wb-gluon` 进程有开销），点击/切换立即返回；订阅线程带退避重连（`rpc_client::run_subscriber`），守护进程稍后就绪即可收 push，退出时按 field 统一收尾。chamber 构建时把 `has_commits`（一次 git 子进程）与 plan 的 landed commits（每个哈希一次 `git merge-base`）也交给后台扫描：`git_ready` 首帧按 `.git` 是否存在初判（`git_ready_verified=false`，扫描后校正），`plan_landed_commits` 先空、约 400ms 后随 `scan.plan_landed_commits` 就位。自动更新检查改为每进程一次（`UPDATE_CHECKED`），不再每次建 chamber 都 spawn `git ls-remote`。
 - **通知面板**：面板行按 `data_revision` 缓存，开着时每帧只克隆真正要显示的 20 行，筛选条直接读缓存。
 - **项目与标签计数**：统计页才取项目列表；标签页页头用 `tag_count()` 计数，不再为取一个数字克隆整份标签。
+- **多设备合并**：`wb-store::sync::merge_snapshot` 按 id + `updated_at` 合并，删除靠墓碑传播（`tombstones`，90 天 / 4000 条上限），用时与完成日志取大 / 并集，冲突保留本机并另存外部那份。启动合并 `workbench.peer.json`、设置页手动导出 / 合并；全程无网络与账号。
 
 实测基准与改动清单见 [`开发报告.md`](../开发报告.md) 第 11 节。
 
@@ -318,7 +319,7 @@ wb-domain
 
 已落地：任务全主路径、看板与统计、看板列内与今日列表拖拽排序、计划时间线、计划日历 15 列与跳过周末、按小时时间表、重复、计时、提醒与通知中心、定时任务、标签导航与按标签筛选、知识库本机目录与三态编辑、`[[双向链接]]` 与反向链接、知识库正文扫描检索（侧栏 / 命令面板）、Agent 会话与工作区、模型 Provider、免费模型通道、工具面、权限审批、技能 / 记忆 / 钩子 / 命令 / 子智能体 / 插件 / MCP、终端与后台任务、网页会话、图片附件与内置 OCR ONNX、语音 PTT 与 `wb-asr` SenseVoice、系统字体、浅色/深色/跟随系统主题、系统 Toast、系统托盘（关闭最小化 / 托盘退出）、一键备份核心 JSON（带 sha256 清单）、从备份校验恢复、数据目录迁移（重定向 / `WB_DATA_DIR`）。
 
-未落地：SQLite FTS5 索引（实测触发线见 10.1 与性能文档 4.0.7：release 冷搜 2000 篇 0.42s、5000 篇 0.70s、10000 篇 2.05s，个人库常态不在其上）、嵌入检索、SQLite 生产库、Windows ACL 沙箱、PTC `run_code`、workflow / ralph / Cordis、多设备同步的 UI 入口（合并内核已落地，见 `docs/sync.md`）、插件远程市场。
+未落地：SQLite FTS5 索引（实测触发线见 10.1 与性能文档 4.0.7：release 冷搜 2000 篇 0.42s、5000 篇 0.70s、10000 篇 2.05s，个人库常态不在其上）、嵌入检索、SQLite 生产库、Windows ACL 沙箱、PTC `run_code`、workflow / ralph / Cordis、多设备同步的定时 / 自动合并（现在是启动合并 + 设置页手动导出与合并，协议见 `docs/sync.md`）、插件远程市场。
 
 ## 12. 风险与约束
 

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use wb_domain::{
     AgentApproval, AgentEvent, AgentMessage, AgentThread, AgentWorkspace, AppNotification, Note,
-    Project, ProjectBucket, Tag, Task, TimedRunRecord, TimedTask,
+    Project, ProjectBucket, Tag, Task, TimedRunRecord, TimedTask, Tombstone,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -43,4 +43,8 @@ pub struct WorkbenchSnapshot {
     pub agent_approvals: Vec<AgentApproval>,
     #[serde(default)]
     pub agent_events: Vec<AgentEvent>,
+    /// 本机删过的实体。合并时只有这条能让「另一台机器上的旧副本」不被带回来；
+    /// 过期与超出上限的条目在写入仓库时清理，不进 UI。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tombstones: Vec<Tombstone>,
 }

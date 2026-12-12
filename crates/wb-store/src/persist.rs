@@ -174,6 +174,14 @@ fn load_store_at(path: &Path) -> (MemoryWorkbenchRepository, Option<String>, boo
                     }
                 }
             }
+            // 用户把另一台机器的快照放进数据目录时，启动先合并再改名留档。
+            if let Some(line) = apply_peer_file_on_load(&mut repo, dir) {
+                log::info!("{line}");
+                notice = Some(match notice {
+                    Some(prev) => format!("{prev} {line}"),
+                    None => line,
+                });
+            }
             (repo, notice, false)
         }
         Err(err) => {
@@ -207,6 +215,140 @@ fn load_store_at(path: &Path) -> (MemoryWorkbenchRepository, Option<String>, boo
             (repo, Some(notice), false)
         }
     }
+}
+
+/// 用户放进数据目录、等着被合并的「另一台机器的快照」。
+pub const PEER_FILE: &str = "workbench.peer.json";
+const PEER_APPLIED_PREFIX: &str = "peer-applied-";
+const PEER_CONFLICT_PREFIX: &str = "workbench.peer-conflict-";
+const PEER_BAD_PREFIX: &str = "workbench.peer-bad-";
+
+/// 把当前快照写成一份完整快照文件（给网盘 / 另一台机器用）。这不是备份包：
+/// 对方拿到后走「合并」而不是整份覆盖。
+pub fn export_snapshot_to(dest: &Path, snap: &WorkbenchSnapshot) -> Result<usize> {
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("创建目录失败: {}", parent.display()))?;
+    }
+    let json = serde_json::to_string_pretty(snap).context("序列化快照失败")?;
+    write_text_atomic(dest, &json).with_context(|| format!("写入 {} 失败", dest.display()))?;
+    Ok(json.len())
+}
+
+/// 从文件读一份快照并**合并**进 `repo`（不是覆盖），合并结果立刻落盘。
+/// 冲突时把外部那份另存一份，方便用户自己比对。
+pub fn merge_snapshot_from_file(
+    repo: &mut MemoryWorkbenchRepository,
+    path: &Path,
+) -> Result<(crate::sync::MergeReport, Option<PathBuf>)> {
+    let text = fs::read_to_string(path).with_context(|| format!("读取 {} 失败", path.display()))?;
+    let remote: WorkbenchSnapshot = serde_json::from_str(&text)
+        .with_context(|| format!("{} 不是有效的工作台快照", path.display()))?;
+    let mut local = repo.export_snapshot();
+    let report = crate::sync::merge_snapshot(&mut local, remote.clone());
+    repo.import_snapshot(local);
+    repo.mark_agent_messages_dirty();
+    let serial = repo.agent_messages_serial();
+    let store = store_path()?;
+    let dir = store.parent().unwrap_or_else(|| Path::new("."));
+    save_snapshot_into(dir, repo.export_snapshot(), serial)?;
+    repo.clear_dirty();
+    let conflict = if report.conflicts.is_empty() {
+        None
+    } else {
+        let dest = dir.join(format!(
+            "{PEER_CONFLICT_PREFIX}{}.json",
+            wb_domain::format_local_stamp(wb_domain::now_ms())
+        ));
+        if let Ok(json) = serde_json::to_string_pretty(&remote)
+            && write_text_atomic(&dest, &json).is_ok()
+        {
+            Some(dest)
+        } else {
+            None
+        }
+    };
+    Ok((report, conflict))
+}
+
+/// 启动路径：数据目录里有 `workbench.peer.json` 就先合并，再把它改名成
+/// `peer-applied-<stamp>.json`（留档、避免下次重复合并）。
+fn apply_peer_file_on_load(repo: &mut MemoryWorkbenchRepository, dir: &Path) -> Option<String> {
+    let peer = dir.join(PEER_FILE);
+    if !peer.is_file() {
+        return None;
+    }
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let text = match fs::read_to_string(&peer) {
+        Ok(text) => text,
+        Err(e) => {
+            let dest = dir.join(format!("{PEER_BAD_PREFIX}{stamp}.json"));
+            let moved = fs::rename(&peer, &dest).is_ok();
+            return Some(format!(
+                "另一台机器的快照读不出来（{e}）{}，本次未合并。",
+                if moved {
+                    format!("，已改名为 {}", dest.display())
+                } else {
+                    String::new()
+                }
+            ));
+        }
+    };
+    let remote: WorkbenchSnapshot = match serde_json::from_str(&text) {
+        Ok(snap) => snap,
+        Err(e) => {
+            let dest = dir.join(format!("{PEER_BAD_PREFIX}{stamp}.json"));
+            let moved = fs::rename(&peer, &dest).is_ok();
+            return Some(format!(
+                "{PEER_FILE} 不是有效的工作台快照（{e}）{}，本次未合并。",
+                if moved {
+                    format!("，已改名为 {}", dest.display())
+                } else {
+                    String::new()
+                }
+            ));
+        }
+    };
+
+    let mut local = repo.export_snapshot();
+    let report = crate::sync::merge_snapshot(&mut local, remote.clone());
+    repo.import_snapshot(local);
+    repo.mark_agent_messages_dirty();
+    let serial = repo.agent_messages_serial();
+    let save_err = save_snapshot_into(dir, repo.export_snapshot(), serial).err();
+    repo.clear_dirty();
+
+    let mut line = format!(
+        "已合并 {PEER_FILE}：新增 {} / 更新 {} / 本机删除 {} / 冲突 {}。",
+        report.added,
+        report.updated,
+        report.removed,
+        report.conflicts.len()
+    );
+    if !report.conflicts.is_empty() {
+        let dest = dir.join(format!("{PEER_CONFLICT_PREFIX}{stamp}.json"));
+        let kept = serde_json::to_string_pretty(&remote)
+            .ok()
+            .is_some_and(|json| write_text_atomic(&dest, &json).is_ok());
+        if kept {
+            line.push_str(&format!(
+                "两边改过同一项，外部那份已另存为 {}。",
+                dest.display()
+            ));
+        } else {
+            line.push_str("两边改过同一项，但冲突留档写盘失败，请先手动备份数据目录。");
+        }
+    }
+    if let Some(e) = save_err {
+        line.push_str(&format!("合并结果写盘失败（{e}），下次保存会重试。"));
+    } else {
+        let applied = dir.join(format!("{PEER_APPLIED_PREFIX}{stamp}.json"));
+        let _ = fs::rename(&peer, &applied);
+        line.push_str(&format!("源文件已改名为 {}。", applied.display()));
+    }
+    Some(line)
 }
 
 fn quarantine_corrupt(path: &Path, dir: &Path) -> Result<PathBuf> {
@@ -972,6 +1114,111 @@ fn prune_backups(dir: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::paths::ensure_data_dir;
+
+    fn snapshot_json(snap: &WorkbenchSnapshot) -> String {
+        serde_json::to_string_pretty(snap).unwrap()
+    }
+
+    #[test]
+    fn peer_file_merges_into_the_store_and_is_archived() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+
+        // 本机：一条任务还在，一条已经删过（墓碑）。
+        let mut local = crate::MemoryWorkbenchRepository::new();
+        let keep = local.create_task("本机任务", None);
+        let gone = local.create_task("本机删掉的", None);
+        local.delete_task(&gone.id);
+        fs::write(&path, snapshot_json(&local.export_snapshot())).unwrap();
+
+        // 另一台机器：改了本机任务、带来了新任务、还留着本机删过的那条旧副本。
+        let local_snap = local.export_snapshot();
+        let mut edited = local_snap
+            .tasks
+            .iter()
+            .find(|t| t.id == keep.id)
+            .unwrap()
+            .clone();
+        edited.title = "另一台的标题".into();
+        edited.updated_at += 1_000;
+        let mut stale = wb_domain::create_task_draft("本机删掉的", None, None, Some(1));
+        stale.id = gone.id.clone();
+        stale.updated_at = 1;
+        let mut fresh = wb_domain::create_task_draft("远端新增", None, None, None);
+        fresh.updated_at = wb_domain::now_ms();
+        let remote = WorkbenchSnapshot {
+            tasks: vec![edited, stale, fresh],
+            ..Default::default()
+        };
+        fs::write(dir.path().join(PEER_FILE), snapshot_json(&remote)).unwrap();
+
+        let (repo, notice, read_failed) = load_store_at(&path);
+        assert!(!read_failed);
+        let notice = notice.expect("合并要给出提示");
+        assert!(notice.contains("已合并"), "{notice}");
+        let ids: Vec<_> = repo.list_tasks().into_iter().map(|t| t.title).collect();
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert!(ids.iter().any(|title| title == "另一台的标题"));
+        assert!(ids.iter().any(|title| title == "远端新增"));
+        // 墓碑生效：另一台带回来的旧副本没有复活。
+        assert!(!ids.iter().any(|title| title == "本机删掉的"));
+        // 源文件改名留档，下次启动不再合并。
+        assert!(!dir.path().join(PEER_FILE).exists());
+        let archived = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(PEER_APPLIED_PREFIX)
+            });
+        assert!(archived, "peer 文件应改名为 peer-applied-*");
+    }
+
+    #[test]
+    fn broken_peer_file_is_set_aside_not_merged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        let repo = crate::MemoryWorkbenchRepository::new();
+        fs::write(&path, snapshot_json(&repo.export_snapshot())).unwrap();
+        fs::write(dir.path().join(PEER_FILE), "{ not json").unwrap();
+
+        let (_, notice, _) = load_store_at(&path);
+        let notice = notice.expect("坏文件要有提示");
+        assert!(notice.contains("不是有效的工作台快照"), "{notice}");
+        assert!(!dir.path().join(PEER_FILE).exists());
+        let quarantined = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with(PEER_BAD_PREFIX));
+        assert!(quarantined, "坏 peer 文件应改名到 peer-bad-*");
+    }
+
+    #[test]
+    fn merge_from_file_reports_conflicts_and_keeps_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        let mut repo = crate::MemoryWorkbenchRepository::new();
+        let mut mine = repo.create_task("同版本不同内容", None);
+        mine.updated_at = 1_000;
+        repo.upsert_task(mine.clone());
+        fs::write(&path, snapshot_json(&repo.export_snapshot())).unwrap();
+
+        let mut theirs = mine.clone();
+        theirs.title = "远端改的".into();
+        let remote = WorkbenchSnapshot {
+            tasks: vec![theirs],
+            ..Default::default()
+        };
+        let src = dir.path().join("from-other.json");
+        fs::write(&src, snapshot_json(&remote)).unwrap();
+
+        let (report, conflict) = merge_snapshot_from_file(&mut repo, &src).unwrap();
+        assert_eq!(report.conflicts.len(), 1, "{report:?}");
+        let copy = conflict.expect("冲突要另存一份");
+        assert!(copy.exists());
+        assert_eq!(repo.get_task(&mine.id).unwrap().title, "同版本不同内容");
+    }
 
     #[test]
     fn prefs_default_round_trip_in_memory() {

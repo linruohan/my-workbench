@@ -60,6 +60,7 @@ pub struct SettingsPane {
     tools_started: bool,
     agent_json_msg: String,
     data_msg: String,
+    sync_msg: String,
     skills_msg: String,
 }
 
@@ -199,6 +200,7 @@ impl SettingsPane {
             tools_started: false,
             agent_json_msg: String::new(),
             data_msg: String::new(),
+            sync_msg: String::new(),
             skills_msg: String::new(),
         }
     }
@@ -786,6 +788,62 @@ impl SettingsPane {
         });
     }
 
+    /// 导出当前快照到 `exports/`，交给网盘或拷到另一台机器。
+    fn export_snapshot_here(&mut self, cx: &mut Context<Self>) {
+        let snap = self.state.with(|s| s.repo.export_snapshot());
+        let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+        let result = wb_store::ensure_data_dir().map(|dir| {
+            let dest = dir
+                .join(wb_store::EXPORTS_DIR)
+                .join(format!("workbench-snapshot-{stamp}.json"));
+            wb_store::export_snapshot_to(&dest, &snap).map(|bytes| (dest, bytes))
+        });
+        self.sync_msg = match result {
+            Ok(Ok((dest, bytes))) => {
+                cx.open_with_system(&dest);
+                format!("已导出快照（{bytes} 字节）到 {}", dest.display())
+            }
+            Ok(Err(e)) => format!("导出快照失败：{e}"),
+            Err(e) => format!("导出快照失败：{e}"),
+        };
+        cx.notify();
+    }
+
+    /// 选一份外部快照文件并合并进当前数据（不是覆盖）。
+    fn merge_snapshot_pick(&mut self, cx: &mut Context<Self>) {
+        super::prompt_file(cx, |this, picked, cx| {
+            this.sync_msg = match picked {
+                Some(path) => {
+                    let outcome = this
+                        .state
+                        .with_mut(|s| wb_store::merge_snapshot_from_file(&mut s.repo, &path));
+                    match outcome {
+                        Ok((report, conflict)) => {
+                            let mut line = format!(
+                                "已合并 {}：新增 {} / 更新 {} / 本机删除 {} / 冲突 {}。",
+                                path.display(),
+                                report.added,
+                                report.updated,
+                                report.removed,
+                                report.conflicts.len()
+                            );
+                            if let Some(copy) = conflict {
+                                line.push_str(&format!(
+                                    "两边改过同一项，本机版本保留，外部那份另存为 {}。",
+                                    copy.display()
+                                ));
+                            }
+                            line
+                        }
+                        Err(e) => format!("合并失败：{e}"),
+                    }
+                }
+                None => "已取消选择快照文件".into(),
+            };
+            cx.notify();
+        });
+    }
+
     fn migrate_data_default(&mut self, cx: &mut Context<Self>) {
         self.data_msg = match wb_store::migrate_data_dir_to_default() {
             Ok(report) => format!(
@@ -865,6 +923,7 @@ impl SettingsPane {
         let theme_name = cx.theme().theme_name().clone();
         let font_count = self.font_count;
         let data_msg = self.data_msg.clone();
+        let sync_msg = self.sync_msg.clone();
         let agent = AgentForm {
             personality: self.personality.clone(),
             memory_input: self.memory_input.clone(),
@@ -903,7 +962,7 @@ impl SettingsPane {
                 },
             )
             .section("环境"),
-            data_page(state.clone(), entity.clone(), data_msg).section("环境"),
+            data_page(state.clone(), entity.clone(), data_msg, sync_msg).section("环境"),
         ];
         pages.extend(agent_pages(state, entity, agent));
         pages.push(about_page().section("关于"));
@@ -2837,7 +2896,12 @@ fn commands_page() -> SettingPage {
         )
 }
 
-fn data_page(state: AppState, entity: WeakEntity<SettingsPane>, data_msg: String) -> SettingPage {
+fn data_page(
+    state: AppState,
+    entity: WeakEntity<SettingsPane>,
+    data_msg: String,
+    sync_msg: String,
+) -> SettingPage {
     let status = wb_store::data_dir_status().ok();
     let data_dir = status
         .as_ref()
@@ -2868,6 +2932,8 @@ fn data_page(state: AppState, entity: WeakEntity<SettingsPane>, data_msg: String
     let backup_pick = entity.clone();
     let restore_pick = entity.clone();
     let migrate = entity.clone();
+    let export_snapshot = entity.clone();
+    let merge_snapshot = entity.clone();
     let restore = entity;
     SettingPage::new("数据")
         .icon(Icon::new(IconName::HardDrive))
@@ -3010,6 +3076,64 @@ fn data_page(state: AppState, entity: WeakEntity<SettingsPane>, data_msg: String
                             )))
                     })
                     .keywords(["备份", "迁移", "版本", "数据目录"]),
+                ),
+        )
+        .group(
+            SettingGroup::new()
+                .title("与另一台机器同步")
+                .in_nav(false)
+                .description(
+                    "数据始终留在本地：用网盘、Syncthing 或 U 盘把快照带到另一台机器，在这里合并。\
+                     合并按 id 与更新时间取新；删除会带着墓碑一起过去，不会在别处复活；\
+                     两边改过同一项时保留本机、外部那份另存留档。",
+                )
+                .footer(|_, _| {
+                    "也可以把导出的快照直接命名为 workbench.peer.json 放进对方的数据目录，\
+                     对方下次启动会自动合并并在完成后改名留档。"
+                })
+                .item(
+                    SettingItem::render(move |_, _, cx| {
+                        let muted = cx.theme().muted_foreground;
+                        let export_snapshot = export_snapshot.clone();
+                        let merge_snapshot = merge_snapshot.clone();
+                        let sync_msg = sync_msg.clone();
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .flex_wrap()
+                                    .child(
+                                        Button::new("export-snapshot")
+                                            .small()
+                                            .primary()
+                                            .label("导出快照")
+                                            .on_click(move |_, _, cx| {
+                                                export_snapshot
+                                                    .update(cx, |this, cx| {
+                                                        this.export_snapshot_here(cx)
+                                                    })
+                                                    .ok();
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("merge-snapshot")
+                                            .small()
+                                            .label("从文件合并…")
+                                            .on_click(move |_, _, cx| {
+                                                merge_snapshot
+                                                    .update(cx, |this, cx| {
+                                                        this.merge_snapshot_pick(cx)
+                                                    })
+                                                    .ok();
+                                            }),
+                                    ),
+                            )
+                            .when(!sync_msg.is_empty(), |col| {
+                                col.child(div().text_sm().text_color(muted).child(sync_msg))
+                            })
+                    })
+                    .keywords(["同步", "合并", "多设备", "快照"]),
                 ),
         )
 }

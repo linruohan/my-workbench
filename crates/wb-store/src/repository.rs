@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use wb_domain::{
     AgentApproval, AgentEvent, AgentMessage, AgentThread, AgentWorkspace, AppNotification,
     DEFAULT_AGENT_WORKSPACE_TITLE, INBOX_PROJECT_ID, Note, NotificationKind, NotificationStatus,
-    Project, ProjectBucket, Tag, Task, TimedRunRecord, TimedTask, create_id, create_inbox_project,
-    create_task_draft, mark_task_complete, mark_task_incomplete, now_ms, try_advance_repeat,
+    Project, ProjectBucket, Tag, Task, TimedRunRecord, TimedTask, Tombstone, TombstoneKind,
+    create_id, create_inbox_project, create_task_draft, mark_task_complete, mark_task_incomplete,
+    now_ms, try_advance_repeat,
 };
 
 #[derive(Debug, Clone)]
@@ -31,6 +32,9 @@ pub struct MemoryWorkbenchRepository {
     agent_approvals: HashMap<String, AgentApproval>,
     /// Session ledger bucketed by thread, capped with `pop_front`.
     agent_events: HashMap<String, VecDeque<AgentEvent>>,
+    /// 删过的实体，按 `kind + id` 去重。合并时用它把别的设备上的旧副本剔掉；
+    /// 90 天后或超出上限自动清理（见 `record_tombstone`）。
+    tombstones: Vec<Tombstone>,
     /// Bumps only when transcripts change, so a save can skip rewriting
     /// `agent_messages.json` for task/timer edits.
     agent_messages_serial: u64,
@@ -80,6 +84,7 @@ impl MemoryWorkbenchRepository {
             messages_by_thread: HashMap::new(),
             agent_approvals: HashMap::new(),
             agent_events: HashMap::new(),
+            tombstones: Vec::new(),
             agent_messages_serial: 0,
             dirty: false,
             revision: 0,
@@ -164,7 +169,33 @@ impl MemoryWorkbenchRepository {
             },
             agent_approvals: self.list_agent_approvals(),
             agent_events: self.flatten_agent_events(),
+            tombstones: self.tombstones.clone(),
         }
+    }
+
+    /// 记一条墓碑。同一实体重复删除只保留最晚的时间；过期条目顺手清掉，
+    /// 免得列表随使用年限无限增长。
+    pub fn record_tombstone(&mut self, kind: TombstoneKind, id: &str) {
+        let now = now_ms();
+        if let Some(existing) = self
+            .tombstones
+            .iter_mut()
+            .find(|t| t.kind == kind && t.id == id)
+        {
+            existing.deleted_at = existing.deleted_at.max(now);
+        } else {
+            self.tombstones.push(Tombstone {
+                kind,
+                id: id.to_string(),
+                deleted_at: now,
+            });
+        }
+        prune_tombstones(&mut self.tombstones, now);
+        self.touch();
+    }
+
+    pub fn tombstones(&self) -> &[Tombstone] {
+        &self.tombstones
     }
 
     pub fn import_snapshot(&mut self, snap: WorkbenchSnapshot) {
@@ -231,6 +262,8 @@ impl MemoryWorkbenchRepository {
             .map(|a| (a.id.clone(), a))
             .collect();
         self.agent_events = snapshot_agent_events(snap.agent_events);
+        self.tombstones = snap.tombstones;
+        prune_tombstones(&mut self.tombstones, now_ms());
         // 刚载入的内容与磁盘一致，除非之后真的改了消息，否则不必重写侧文件。
         self.agent_messages_serial = crate::persist::messages_serial_on_disk();
         self.dirty = false;
@@ -286,7 +319,12 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn delete_task(&mut self, id: &str) {
-        self.tasks.remove(id);
+        if self.tasks.remove(id).is_some() {
+            self.record_tombstone(TombstoneKind::Task, id);
+        } else {
+            // 子任务在级联里也会走到这里；没删到就不必留墓碑。
+            return;
+        }
         self.task_tags.remove(id);
         self.today_order.retain(|x| x != id);
         for lane in self.board_order.values_mut() {
@@ -378,6 +416,7 @@ impl MemoryWorkbenchRepository {
         }
         self.projects.remove(id);
         self.buckets.remove(id);
+        self.record_tombstone(TombstoneKind::Project, id);
         let task_ids: Vec<String> = self
             .tasks
             .values()
@@ -519,6 +558,7 @@ impl MemoryWorkbenchRepository {
         for tags in self.task_tags.values_mut() {
             tags.remove(id);
         }
+        self.record_tombstone(TombstoneKind::Tag, id);
         self.touch();
         true
     }
@@ -541,6 +581,7 @@ impl MemoryWorkbenchRepository {
     pub fn delete_note(&mut self, id: &str) -> bool {
         let removed = self.notes.remove(id).is_some();
         if removed {
+            self.record_tombstone(TombstoneKind::Note, id);
             self.touch();
         }
         removed
@@ -723,7 +764,9 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn delete_timed_task(&mut self, id: &str) {
-        self.timed_tasks.remove(id);
+        if self.timed_tasks.remove(id).is_some() {
+            self.record_tombstone(TombstoneKind::TimedTask, id);
+        }
         self.timed_runs.remove(id);
         self.touch();
     }
@@ -829,7 +872,9 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn delete_agent_thread(&mut self, id: &str) {
-        self.agent_threads.remove(id);
+        if self.agent_threads.remove(id).is_some() {
+            self.record_tombstone(TombstoneKind::AgentThread, id);
+        }
         self.agent_messages.retain(|_, m| m.thread_id != id);
         self.messages_by_thread.remove(id);
         self.agent_events.remove(id);
@@ -1517,5 +1562,27 @@ mod bench {
             json.len()
         );
         assert!(json.len() > 1000);
+    }
+}
+
+/// 墓碑保留期：再久以前的删除，另一台机器上的副本也不太可能还活着，
+/// 留着只会让快照变大。
+const TOMBSTONE_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+/// 硬上限。个人用量下 4000 条足够覆盖三个月内的删除。
+const MAX_TOMBSTONES: usize = 4000;
+
+pub(crate) fn prune_tombstones_at(tombstones: Vec<Tombstone>, now: i64) -> Vec<Tombstone> {
+    let mut tombstones = tombstones;
+    prune_tombstones(&mut tombstones, now);
+    tombstones
+}
+
+fn prune_tombstones(tombstones: &mut Vec<Tombstone>, now: i64) {
+    let cutoff = now - TOMBSTONE_RETENTION_MS;
+    tombstones.retain(|t| t.deleted_at >= cutoff);
+    if tombstones.len() > MAX_TOMBSTONES {
+        tombstones.sort_by_key(|t| t.deleted_at);
+        let excess = tombstones.len() - MAX_TOMBSTONES;
+        tombstones.drain(..excess);
     }
 }
