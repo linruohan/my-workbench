@@ -148,6 +148,7 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 | --- | --- |
 | 常规设置、Agent 个性化、记忆、钩子、子智能体、命令、MCP、技能开关、插件目录 | `prefs.json` |
 | 主题 | `theme.json` |
+| 工作区列表与活动下标 | `workspaces.json`（临时文件 + rename；目录暂时不可达时条目保留并灰显，启动不回写） |
 | Provider 列表与默认模型 | `providers.json` |
 | API Key | `credentials.json`（仅随请求发送给对应 Provider） |
 | 本地模型 | `%APPDATA%\my-workbench\models\*` |
@@ -312,6 +313,13 @@ wb-domain
 - **通知面板**：面板行按 `data_revision` 缓存，开着时每帧只克隆真正要显示的 20 行，筛选条直接读缓存。
 - **项目与标签计数**：统计页才取项目列表；标签页页头用 `tag_count()` 计数，不再为取一个数字克隆整份标签。
 - **多设备合并**：`wb-store::sync::merge_snapshot` 按 id + `updated_at` 合并，删除靠墓碑传播（`tombstones`，90 天 / 4000 条上限），用时与完成日志取大 / 并集，冲突保留本机并另存外部那份。启动合并 `workbench.peer.json`、设置页手动导出 / 合并；全程无网络与账号。
+- **工作区列表**：`workspaces.json` 原子写（临时文件 + rename），解析失败改名 `workspaces.corrupt-<stamp>.json`。目录「此刻可达」是 `WorkspaceEntry::offline` 现算的状态，**不进配置**：移动硬盘 / 网络盘没挂上时启动一次，条目保留、左栏灰显「（路径不可用）」且拒绝激活，而不是被过滤后回写掉；启动路径也不再重写该文件（只在用户显式增删 / 切换时落盘）。
+- **计时器**：`checkpoint_timer` 用 `wb_domain::clamp_timer_elapsed` 收敛间隔——超过 45 秒说明进程被挂起过（合盖睡眠 / 休眠），只补一个 tick（15 秒），与启动恢复的 20 秒上限同口径。
+- **会话名 / 投影缓存**：`read_session_name` 按 `(len, mtime)` 缓存（改名主动失效）；`prepare_embedded_at` 按「field `(len, mtime)` + team 文件戳」缓存最近两份 `ChamberView`，启动时壳 chamber 与 active 会话的两次投影只做一次。
+- **`[[链接]]` 索引**：`wb_domain::WikilinkIndex` 在文件列表变化时建一次哈希表，编辑按键与反向链接扫描都走它；胜负规则与 `resolve_wikilink` 一致（完整相对路径 > 裸文件名、同级取先）。2000 篇 × 30 链接：线性 26.3ms → 建索引 1.88ms + 查询 1.89ms（`bench_wikilink_index_2000_files`，dev）。
+- **标签页计数**：`TasksPane::tag_count_cache` 按 `data_revision` 缓存 `(Tag, 计数)`，不再每帧为每个标签遍历 `task_tags`。
+- **文件上限**：知识库文件树 / 链接解析 / 反向链接 `KB_FILE_LIMIT = 10_000`，命令面板文件列表 2000；命令面板的正文搜索仍是 400 篇冷扫描，待索引化。
+- **定时任务错过**：tick 先把超过 90 秒宽容期的任务推进到下一次未来时点并记 `Skipped`（通知里写下次时间），不再停在「已错过」等用户手动点。
 
 实测基准与改动清单见 [`开发报告.md`](../开发报告.md) 第 11 节。
 

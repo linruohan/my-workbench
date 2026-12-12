@@ -1,6 +1,6 @@
 //! Knowledge-base path helpers, extension whitelist, and wikilinks.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub fn is_text_extension(ext: &str) -> bool {
     matches!(
@@ -172,11 +172,66 @@ pub fn resolve_wikilink<'a>(target: &str, files: &'a [(String, String)]) -> Opti
     stem_hit
 }
 
+/// `[[链接]]` 解析索引。
+///
+/// [`resolve_wikilink`] 每次线性扫全部文件并给每个文件生成一组临时 `String`；
+/// 知识库在「每次按键」和「反向链接扫描」两条路径上都要反复解析，2000 篇 ×
+/// 30 个链接就是 6 万次分配。这里在文件列表变化时建一次哈希表，之后 O(1)。
+///
+/// 胜负规则与 `resolve_wikilink` 完全一致：完整相对路径命中优先于裸文件名／
+/// 目录后缀，同级命中取文件列表里第一个。
+#[derive(Default)]
+pub struct WikilinkIndex {
+    /// 规范化后的完整相对路径 → 绝对路径。
+    exact: HashMap<String, String>,
+    /// 文件名 / 带扩展名 / 目录后缀等其它键 → 第一个命中的绝对路径。
+    loose: HashMap<String, String>,
+}
+
+impl WikilinkIndex {
+    pub fn build(files: &[(String, String)]) -> Self {
+        let mut index = Self::default();
+        for (abs, rel) in files {
+            let exact = normalize_wikilink_key(rel);
+            if !exact.is_empty() {
+                index.exact.entry(exact).or_insert_with(|| abs.clone());
+            }
+            for key in wikilink_keys_for_relative(rel) {
+                index.loose.entry(key).or_insert_with(|| abs.clone());
+            }
+        }
+        index
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.exact.is_empty() && self.loose.is_empty()
+    }
+
+    pub fn resolve(&self, target: &str) -> Option<&str> {
+        let (note, _) = split_wikilink_target(target);
+        let want = normalize_wikilink_key(note);
+        if want.is_empty() {
+            return None;
+        }
+        self.exact
+            .get(&want)
+            .or_else(|| self.loose.get(&want))
+            .map(String::as_str)
+    }
+}
+
 /// Whether `body` contains a wikilink that resolves to `target_abs` given `files`.
 pub fn body_links_to(body: &str, target_abs: &str, files: &[(String, String)]) -> bool {
+    let index = WikilinkIndex::build(files);
+    body_links_to_indexed(body, target_abs, &index)
+}
+
+/// Same as [`body_links_to`] but reuses a prebuilt index（扫描反向链接时
+/// 对每篇笔记都建一次索引等于把 O(文件²) 又做了一遍）。
+pub fn body_links_to_indexed(body: &str, target_abs: &str, index: &WikilinkIndex) -> bool {
     let target_norm = target_abs.replace('\\', "/").to_ascii_lowercase();
     for link in extract_wikilinks(body) {
-        if let Some(resolved) = resolve_wikilink(&link, files) {
+        if let Some(resolved) = index.resolve(&link) {
             if resolved.replace('\\', "/").to_ascii_lowercase() == target_norm {
                 return true;
             }
@@ -311,6 +366,72 @@ mod tests {
             ("Foo", Some("A section"))
         );
         assert!(resolve_wikilink("missing", &files).is_none());
+    }
+
+    #[test]
+    fn wikilink_index_matches_linear_resolution() {
+        let files = vec![
+            (
+                "C:/vault/notes/deep/Foo.md".into(),
+                "notes/deep/Foo.md".into(),
+            ),
+            ("C:/vault/notes/Foo.md".into(), "notes/Foo.md".into()),
+            ("C:/vault/Bar.md".into(), "Bar.md".into()),
+            ("C:/vault/dup/Foo.md".into(), "dup/Foo.md".into()),
+        ];
+        let index = WikilinkIndex::build(&files);
+        for target in [
+            "Foo",
+            "foo",
+            "notes/Foo",
+            "notes/Foo.md",
+            "Bar",
+            "Bar.md",
+            "dup/Foo#Heading",
+            "missing",
+            "",
+        ] {
+            assert_eq!(
+                index.resolve(target),
+                resolve_wikilink(target, &files),
+                "target={target}"
+            );
+        }
+        // 完整相对路径优先于裸文件名：即使 `Foo` 第一个命中在 `deep/` 下。
+        assert_eq!(index.resolve("notes/Foo"), Some("C:/vault/notes/Foo.md"));
+        assert!(WikilinkIndex::build(&[]).is_empty());
+    }
+
+    /// 跑法：`cargo test -p wb-domain --lib bench_wikilink -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_wikilink_index_2000_files() {
+        let files: Vec<(String, String)> = (0..2000)
+            .map(|i| (format!("C:/vault/n{i}.md"), format!("notes/n{i}.md")))
+            .collect();
+        // 30 个链接：模拟正文里一篇笔记的出链数量。
+        let links: Vec<String> = (0..30).map(|i| format!("n{}", i * 37)).collect();
+
+        let started = std::time::Instant::now();
+        let linear: Vec<Option<String>> = links
+            .iter()
+            .map(|link| resolve_wikilink(link, &files).map(str::to_string))
+            .collect();
+        let linear_cost = started.elapsed();
+
+        let started = std::time::Instant::now();
+        let index = WikilinkIndex::build(&files);
+        let build_cost = started.elapsed();
+        let indexed: Vec<Option<String>> = links
+            .iter()
+            .map(|link| index.resolve(link).map(str::to_string))
+            .collect();
+        let indexed_cost = started.elapsed();
+
+        assert_eq!(linear, indexed);
+        println!(
+            "bench domain/wikilink 2000 files x 30 links: linear={linear_cost:?} index_build={build_cost:?} indexed={indexed_cost:?}"
+        );
     }
 
     #[test]

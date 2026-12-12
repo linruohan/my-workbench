@@ -76,6 +76,9 @@ pub struct WorkbenchNavItem {
     pub menu: Option<Vec<(String, String)>>,
     /// 悬停该行时才出现行尾的动作按钮（例如工作区行的「+」新建会话）。
     pub hover_action: Option<(String, WorkbenchNavIcon)>,
+    /// 不可用行的灰显标记（例如路径当前不可达的工作区）：图标与文字都降一级，
+    /// 点击仍会回传宿主，由宿主决定怎么提示。
+    pub muted: bool,
 }
 
 impl WorkbenchNavItem {
@@ -91,6 +94,7 @@ impl WorkbenchNavItem {
             action: None,
             menu: None,
             hover_action: None,
+            muted: false,
         }
     }
 
@@ -127,6 +131,12 @@ impl WorkbenchNavItem {
     /// 悬停整行时才显示的行尾动作按钮。
     pub fn hover_action(mut self, id: impl Into<String>, icon: WorkbenchNavIcon) -> Self {
         self.hover_action = Some((id.into(), icon));
+        self
+    }
+
+    /// 标记为灰显（不可用）：文字与图标都用 muted 色。
+    pub fn muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
         self
     }
 }
@@ -325,6 +335,7 @@ impl Chamber {
     ) -> impl IntoElement {
         let nav_id = item.id.clone();
         let active = item.active;
+        let muted = item.muted;
         let badge = item.badge.filter(|count| *count > 0);
         // 悬停组名按行唯一：行尾「+」只在鼠标划过这一行时出现。
         let hover_group = SharedString::from(format!("wb-nav-hover-{}", item.id));
@@ -359,7 +370,9 @@ impl Chamber {
                     .items_center()
                     .justify_center()
                     .size(px(24.))
-                    .text_color(if active {
+                    .text_color(if muted {
+                        theme::text_muted()
+                    } else if active {
                         theme::accent()
                     } else {
                         theme::text_muted()
@@ -374,7 +387,9 @@ impl Chamber {
                     .min_w_0()
                     .truncate()
                     .text_sm()
-                    .text_color(if active {
+                    .text_color(if muted {
+                        theme::text_muted()
+                    } else if active {
                         theme::text()
                     } else {
                         theme::text_secondary()

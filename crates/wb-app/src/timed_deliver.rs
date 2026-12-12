@@ -5,7 +5,7 @@ use gpui_kit::*;
 use wb_agent::{ModelReply, begin_user_turn, create_thread, finish_user_turn, resolve_turn_reply};
 use wb_domain::{
     NotificationKind, TimedRunOutcome, TimedRunRecord, TimedTask, build_timed_task_prompt,
-    create_id, mark_timed_task_ran, now_ms,
+    create_id, format_timed_instant, mark_timed_task_ran, now_ms,
 };
 
 /// Mark ran + notify, then enqueue an async Agent turn with the timed prompt.
@@ -126,9 +126,16 @@ pub fn fire_timed_task<T: 'static>(
 }
 
 /// Advance schedule without delivering to Agent.
+///
+/// 手动「跳过」与启动/定时 tick 的「错过太久自动推进」共用：两者都只推进到
+/// 下一次未来时点、留一条 `Skipped` 记录，并说明下次什么时候跑。
 pub fn skip_timed_task(state: &AppState, task: &TimedTask) {
     let now = now_ms();
     let updated = mark_timed_task_ran(task, now);
+    let body = match updated.next_run_at {
+        Some(at) => format!("已跳过本次；下次执行：{}", format_timed_instant(at, now)),
+        None => "已跳过本次；任务已停用（一次性任务不会再次执行）".to_string(),
+    };
     state.with_mut(|s| {
         s.repo.upsert_timed_task(updated);
         s.repo.append_timed_run(TimedRunRecord {
@@ -141,7 +148,7 @@ pub fn skip_timed_task(state: &AppState, task: &TimedTask) {
     state.push_notification(
         NotificationKind::System,
         &format!("已跳过：{}", task.title),
-        "定时任务已跳过本次",
+        &body,
         Some(&task.id),
     );
     state.persist_if_dirty();

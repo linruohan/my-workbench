@@ -318,7 +318,9 @@ impl CommandPalette {
             let files = cx
                 .background_executor()
                 .spawn(async move {
-                    wb_host::list_files_recursive(std::path::Path::new(&root_for_list), 400)
+                    // 快速打开的文件目录：以前上限 400 且静默截断，个人库稍微大一点
+                    // 就「搜不到某个笔记」。这里提到 2000，正文搜索仍是 400。
+                    wb_host::list_files_recursive(std::path::Path::new(&root_for_list), 2_000)
                         .unwrap_or_default()
                 })
                 .await;

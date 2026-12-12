@@ -549,6 +549,26 @@ pub fn settle_timer_segment(task: &mut Task, day: &str, elapsed_ms: i64, now: i6
     task.updated_at = now;
 }
 
+/// 两次计时 checkpoint 的间隔超过它，就认为进程被挂起过（合盖睡眠 / 休眠 /
+/// 被系统冻结），而不是用户真的在干活。正常间隔是 15 秒。
+pub const TIMER_SLEEP_GAP_MS: i64 = 45_000;
+
+/// 睡眠间隔里最多计入这么多：挂起前那一刻确实还在计时。
+pub const TIMER_SLEEP_CREDIT_MS: i64 = 15_000;
+
+/// 把两次 checkpoint 的间隔收敛成「可以计入工时」的那一部分。
+///
+/// 合盖 8 小时再打开，间隔是 8 小时，但那 8 小时不是工作；只补一个 tick，
+/// 剩下的丢掉。UI 线程被一次长操作卡住十几秒属于正常范围，照实计入。
+pub fn clamp_timer_elapsed(elapsed_ms: i64) -> i64 {
+    let elapsed = elapsed_ms.max(0);
+    if elapsed > TIMER_SLEEP_GAP_MS {
+        TIMER_SLEEP_CREDIT_MS.min(elapsed)
+    } else {
+        elapsed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +590,21 @@ mod tests {
         assert_eq!(groups[0].0, "2026-01-01");
         assert_eq!(groups[0].1.len(), 2);
         assert_eq!(groups[1].0, "2026-01-02");
+    }
+
+    #[test]
+    fn timer_sleep_gap_only_credits_one_tick() {
+        // 正常 15 秒一次 checkpoint：照实计入。
+        assert_eq!(clamp_timer_elapsed(15_000), 15_000);
+        // UI 线程被长操作卡住 40 秒仍在正常范围内。
+        assert_eq!(clamp_timer_elapsed(40_000), 40_000);
+        // 合盖 8 小时不是工时，只补一个 tick。
+        assert_eq!(
+            clamp_timer_elapsed(8 * 60 * 60 * 1000),
+            TIMER_SLEEP_CREDIT_MS
+        );
+        // 时钟被往回调：不记负数。
+        assert_eq!(clamp_timer_elapsed(-5_000), 0);
     }
 
     #[test]

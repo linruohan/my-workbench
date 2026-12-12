@@ -13,12 +13,12 @@ use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use wb_domain::{
-    EndMode, TimedIntervalUnit, TimedRunOutcome, TimedRunRecord, TimedRunState, TimedSchedule,
-    TimedSchedulePreset, TimedTask, create_timed_task_draft, format_local_day,
-    format_timed_instant, is_timed_task_auto_due, local_hour_minute, make_custom_schedule_ending,
-    make_once_on_day, make_preset_schedule, now_ms, patch_timed_task, set_timed_task_enabled,
-    timed_order_indices, timed_preset_label, timed_run_outcome_label, timed_run_state,
-    timed_run_state_label, timed_schedule_label,
+    EndMode, TIMED_TASK_MISS_GRACE_MS, TimedIntervalUnit, TimedRunOutcome, TimedRunRecord,
+    TimedRunState, TimedSchedule, TimedSchedulePreset, TimedTask, create_timed_task_draft,
+    format_local_day, format_timed_instant, is_timed_task_auto_due, is_timed_task_missed,
+    local_hour_minute, make_custom_schedule_ending, make_once_on_day, make_preset_schedule, now_ms,
+    patch_timed_task, set_timed_task_enabled, timed_order_indices, timed_preset_label,
+    timed_run_outcome_label, timed_run_state, timed_run_state_label, timed_schedule_label,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -763,6 +763,20 @@ impl TimedPane {
 
     pub fn tick_due(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
+        // 错过超过宽容期（比如睡了一晚、应用一直没开）的任务：之前只停在
+        // 「已错过」，不手动点一次就永远不会再执行，等于静默停摆；
+        // 这里把它推进到下一次未来时点，并留一条「已跳过」记录。
+        let missed: Vec<TimedTask> = self.state.with(|s| {
+            s.repo
+                .list_timed_tasks()
+                .into_iter()
+                .filter(|task| is_timed_task_missed(task, now, TIMED_TASK_MISS_GRACE_MS))
+                .collect()
+        });
+        let skipped = !missed.is_empty();
+        for task in missed {
+            skip_timed_task(&self.state, &task);
+        }
         let due: Vec<_> = self.state.with(|s| {
             s.repo
                 .list_timed_tasks()
@@ -770,6 +784,9 @@ impl TimedPane {
                 .filter(|t| is_timed_task_auto_due(t, now))
                 .collect()
         });
+        if skipped {
+            cx.notify();
+        }
         if due.is_empty() {
             return;
         }

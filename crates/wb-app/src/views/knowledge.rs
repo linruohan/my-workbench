@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use wb_domain::{
-    FindFlags, body_links_to, extract_wikilinks, find_spans, format_local_stamp,
-    is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
+    FindFlags, WikilinkIndex, body_links_to_indexed, extract_wikilinks, find_spans,
+    format_local_stamp, is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
 };
 use wb_host::{
     KbFileStamp, create_markdown, list_files_recursive, read_text, search_kb_content_cancellable,
@@ -47,6 +47,12 @@ actions!(
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(150);
 /// 编辑后多久自动落盘。
 const AUTOSAVE_DELAY: Duration = Duration::from_millis(700);
+
+/// 文件树 / `[[链接]]` 解析 / 反向链接的文件上限。
+///
+/// 以前是 2000 且完全静默：超过的个人库会「文件不见了、链接点了没反应」。
+/// 提到 1 万篇覆盖绝大多数单人库；再大的库需要树做虚拟化 + 分页（见台账）。
+const KB_FILE_LIMIT: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum KbMode {
@@ -92,6 +98,11 @@ pub struct KnowledgePane {
     state: AppState,
     /// Absolute path and path relative to the library root.
     files: Vec<(String, String)>,
+    /// `[[链接]]` 解析索引，与 `files` 同步重建。
+    ///
+    /// 编辑时每个按键都会重算正文里的出链，`resolve_wikilink` 是线性扫全部文件；
+    /// 1 万篇 × 30 个链接就是 30 万次字符串分配。索引建一次后解析是 O(1)。
+    wikilink_index: WikilinkIndex,
     /// `(len, mtime)` captured with `files`: the search reuses it as its cache key
     /// instead of one `stat` per file per keystroke.
     file_meta: Arc<HashMap<String, KbFileStamp>>,
@@ -185,6 +196,7 @@ impl KnowledgePane {
         let mut this = Self {
             state,
             files: Vec::new(),
+            wikilink_index: WikilinkIndex::default(),
             file_meta: Arc::new(HashMap::new()),
             listing_rev: 0,
             tree_sig: String::new(),
@@ -975,6 +987,7 @@ impl KnowledgePane {
         self.backlink_hits.clear();
         let Some(root_key) = root_key else {
             self.files.clear();
+            self.wikilink_index = WikilinkIndex::default();
             self.file_meta = Arc::new(HashMap::new());
             self.listing_rev = self.listing_rev.wrapping_add(1);
             self.outgoing_dirty = true;
@@ -984,7 +997,9 @@ impl KnowledgePane {
         cx.spawn(async move |this, cx| {
             let entries = cx
                 .background_executor()
-                .spawn(async move { list_files_recursive(&root, 2000).unwrap_or_default() })
+                .spawn(
+                    async move { list_files_recursive(&root, KB_FILE_LIMIT).unwrap_or_default() },
+                )
                 .await;
             this.update(cx, |this, cx| {
                 let current = this.root().map(|p| p.to_string_lossy().to_string());
@@ -995,6 +1010,7 @@ impl KnowledgePane {
                     .iter()
                     .map(|e| (e.path.clone(), e.relative.clone()))
                     .collect();
+                this.wikilink_index = WikilinkIndex::build(&this.files);
                 this.file_meta = Arc::new(
                     entries
                         .into_iter()
@@ -1350,11 +1366,10 @@ impl KnowledgePane {
 
     /// Outgoing wikilinks from `body`: (display label, resolved abs path if any).
     fn outgoing_links(&self, body: &str) -> Vec<(String, Option<String>)> {
-        let files = &self.files;
         extract_wikilinks(body)
             .into_iter()
             .map(|target| {
-                let resolved = resolve_wikilink(&target, files).map(str::to_string);
+                let resolved = self.wikilink_index.resolve(&target).map(str::to_string);
                 (target, resolved)
             })
             .collect()
@@ -1390,6 +1405,8 @@ impl KnowledgePane {
 
 fn scan_backlinks(current_abs: &str, files: &[(String, String)]) -> Vec<(String, String)> {
     let mut out = Vec::new();
+    // 索引建一次：否则每篇笔记的 `body_links_to` 都要重新扫全文并生成键。
+    let index = WikilinkIndex::build(files);
     for (abs, rel) in files {
         if abs == current_abs {
             continue;
@@ -1410,7 +1427,7 @@ fn scan_backlinks(current_abs: &str, files: &[(String, String)]) -> Vec<(String,
         let Ok(text) = read_text(Path::new(abs)) else {
             continue;
         };
-        if body_links_to(&text, current_abs, files) {
+        if body_links_to_indexed(&text, current_abs, &index) {
             out.push((abs.clone(), rel.clone()));
         }
     }

@@ -123,6 +123,9 @@ pub struct TasksPane {
     child_counts: ChildCounts,
     /// 任务 id → 预拼好的「#工作 #紧急」，同样按 revision 重算。
     tags_by_task: Rc<HashMap<String, String>>,
+    /// 标签页：`(revision, 标签 + 计数)`。之前每次渲染都 `list_tags()` 克隆排序、
+    /// 再为每个标签遍历整张 `task_tags`，标签页可见时每帧 O(标签 × 关系)。
+    tag_count_cache: Option<(u64, Vec<(wb_domain::Tag, usize)>)>,
     rows_cache: Option<TaskRowsCache>,
     /// 拖拽时的悬停落点：（目标行 id，插到它下面还是上面）。
     drag_hover: Option<(String, bool)>,
@@ -278,6 +281,7 @@ impl TasksPane {
             task_stats: TaskStats::default(),
             child_counts: Rc::new(HashMap::new()),
             tags_by_task: Rc::new(HashMap::new()),
+            tag_count_cache: None,
             rows_cache: None,
             drag_hover: None,
             _subs: Vec::new(),
@@ -1732,16 +1736,29 @@ impl TasksPane {
         accent: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tags = self.state.with(|s| {
-            s.repo
-                .list_tags()
-                .into_iter()
-                .map(|tag| {
-                    let count = s.repo.count_tasks_for_tag(&tag.id);
-                    (tag.id, tag.title, count)
-                })
-                .collect::<Vec<_>>()
-        });
+        let rev = self.state.with(|s| s.repo.data_revision());
+        let cache_stale = self
+            .tag_count_cache
+            .as_ref()
+            .is_none_or(|(cache_rev, _)| *cache_rev != rev);
+        if cache_stale {
+            let cache = self.state.with(|s| {
+                s.repo
+                    .list_tags()
+                    .into_iter()
+                    .map(|tag| {
+                        let count = s.repo.count_tasks_for_tag(&tag.id);
+                        (tag, count)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            self.tag_count_cache = Some((rev, cache));
+        }
+        let tags = self
+            .tag_count_cache
+            .as_ref()
+            .map(|(_, rows)| rows.clone())
+            .unwrap_or_default();
         if tags.is_empty() {
             return Empty::new()
                 .header(
@@ -1755,7 +1772,9 @@ impl TasksPane {
         }
         let editing = self.editing_tag_id.clone();
         let pending = self.pending_delete_tag_id.clone();
-        let rows = tags.into_iter().map(|(id, title, count)| {
+        let rows = tags.into_iter().map(|(tag, count)| {
+            let id = tag.id;
+            let title = tag.title;
             let editing_this = editing.as_deref() == Some(id.as_str());
             let pending_delete = pending.as_deref() == Some(id.as_str());
             h_flex()

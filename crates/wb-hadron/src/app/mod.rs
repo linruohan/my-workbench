@@ -906,8 +906,19 @@ pub fn prepare_embedded_at(repo_root: &Path, field_path: &Path) -> EmbeddedChamb
     let team = repo_path.as_deref().map(load_team).unwrap_or_default();
     let mut global = global_path.as_deref().map(load_team).unwrap_or_default();
     hadron_lattice::merge_wsl_catalogue(&mut global, &field_path);
+    // 会话投影缓存：一次「打开会话」要读整份 field 再投影成 `ChamberView`
+    // （每条事件一个 `MessageRow` + 花费时间线）。在同一工作区的多个会话之间
+    // 来回点是很常见的操作，没变过的 field 没必要重新投影。
+    let stamp = projection_stamp(&field_path, repo_path.as_deref(), global_path.as_deref());
     let events = io::read_events(&field_path).unwrap_or_default();
-    let view = model::project_with_team(&events, &resolve_team(&team, &global), &global);
+    let view = match cached_projection(&field_path, &stamp) {
+        Some(view) => view,
+        None => {
+            let view = model::project_with_team(&events, &resolve_team(&team, &global), &global);
+            remember_projection(field_path.clone(), stamp, view.clone());
+            view
+        }
+    };
 
     EmbeddedChamberInit {
         view,
@@ -916,6 +927,70 @@ pub fn prepare_embedded_at(repo_root: &Path, field_path: &Path) -> EmbeddedChamb
         team,
         global,
         path: field_path,
+    }
+}
+
+/// field 投影的缓存键：文件 `(len, mtime)` + 团队配置的 `(len, mtime)`。
+///
+/// 团队 / 全局目录变了，投影里的身份、花费归属与权限模式也会变，必须失效。
+type ProjectionStamp = (u64, Option<std::time::SystemTime>, u128);
+
+fn file_stamp(path: &Path) -> u128 {
+    let Some(meta) = std::fs::metadata(path).ok() else {
+        return 0;
+    };
+    let len = meta.len() as u128;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    (len << 64) ^ mtime
+}
+
+fn projection_stamp(
+    field: &Path,
+    repo_team: Option<&Path>,
+    global_team: Option<&Path>,
+) -> ProjectionStamp {
+    let meta = std::fs::metadata(field).ok();
+    let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified = meta.as_ref().and_then(|m| m.modified().ok());
+    let team = file_stamp(repo_team.unwrap_or(field))
+        ^ file_stamp(global_team.unwrap_or(field)).rotate_left(7);
+    (len, modified, team)
+}
+
+struct CachedProjection {
+    path: PathBuf,
+    stamp: ProjectionStamp,
+    view: model::ChamberView,
+}
+
+/// 只保留最近两份：打开过的会话可能很多，缓存全部整份视图会把内存吃满。
+fn projection_cache() -> &'static std::sync::Mutex<Vec<CachedProjection>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<CachedProjection>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn cached_projection(path: &Path, stamp: &ProjectionStamp) -> Option<model::ChamberView> {
+    let cache = projection_cache().lock().ok()?;
+    cache
+        .iter()
+        .find(|entry| entry.path == path && &entry.stamp == stamp)
+        .map(|entry| entry.view.clone())
+}
+
+fn remember_projection(path: PathBuf, stamp: ProjectionStamp, view: model::ChamberView) {
+    let Ok(mut cache) = projection_cache().lock() else {
+        return;
+    };
+    cache.retain(|entry| entry.path != path);
+    cache.push(CachedProjection { path, stamp, view });
+    while cache.len() > 2 {
+        cache.remove(0);
     }
 }
 

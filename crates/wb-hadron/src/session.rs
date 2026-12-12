@@ -5,8 +5,11 @@
 //! 额外的 sidecar 文件，也不会有两处状态不一致的问题。
 
 use hadron_lattice::{io, Actor, Event, Kind};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::sync::OnceLock;
 
 /// 默认会话名的长度（需求：8 位随机字符串）。
 pub const SESSION_NAME_LEN: usize = 8;
@@ -43,9 +46,57 @@ pub fn random_session_name() -> String {
 /// 读取 field 里记录过的会话名；多次重命名时以最后一次为准。
 ///
 /// 读取失败（文件不存在 / 损坏）时返回 `None`，调用方自行回退到目录 id。
+///
+/// 结果按 `(len, mtime)` 缓存：打开会话 + 刷新左栏会在同一帧里问同一个 field
+/// 好几次，而上游 `read_events` 命中缓存时返回的是整份事件的深拷贝。
 pub fn read_session_name(field_path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(field_path).ok()?;
+    let len = meta.len();
+    let modified = meta.modified().ok();
+    let cache = name_cache();
+    if let Ok(guard) = cache.lock() {
+        if let Some(entry) = guard.get(field_path) {
+            if entry.len == len && entry.modified == modified {
+                return entry.name.clone();
+            }
+        }
+    }
     let events = io::read_events(field_path).ok()?;
-    session_name_from_events(&events)
+    let name = session_name_from_events(&events);
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= SESSION_NAME_CACHE_CAP && !guard.contains_key(field_path) {
+            guard.clear();
+        }
+        guard.insert(
+            PathBuf::from(field_path),
+            NameCacheEntry {
+                len,
+                modified,
+                name: name.clone(),
+            },
+        );
+    }
+    name
+}
+
+/// 会话名缓存上限：只用来避免同一帧重复解析，不需要很大。
+const SESSION_NAME_CACHE_CAP: usize = 64;
+
+struct NameCacheEntry {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    name: Option<String>,
+}
+
+fn name_cache() -> &'static Mutex<HashMap<PathBuf, NameCacheEntry>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, NameCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn forget_cached_name(field_path: &Path) {
+    if let Ok(mut guard) = name_cache().lock() {
+        guard.remove(field_path);
+    }
 }
 
 /// 从已读入的事件流里取最后一个非空会话名。
@@ -89,7 +140,10 @@ pub fn rename_session(field_path: &Path, name: &str) -> std::io::Result<()> {
         .append(true)
         .open(field_path)?;
     file.write_all(line.as_bytes())?;
-    file.flush()
+    file.flush()?;
+    // 同长度改名时 `(len, mtime)` 也可能没变，主动让缓存失效。
+    forget_cached_name(field_path);
+    Ok(())
 }
 
 /// 保证 field 有会话名：已有名字直接返回，没有就生成 8 位随机名写回。
@@ -153,6 +207,26 @@ mod tests {
             ensure_session_name(&field).as_deref(),
             Some("bugfix-router")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cached_name_follows_external_appends() {
+        let dir = std::env::temp_dir().join(format!(
+            "wb-session-cache-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("tempdir");
+        let field = dir.join("field.jsonl");
+        rename_session(&field, "first").expect("rename");
+        assert_eq!(read_session_name(&field).as_deref(), Some("first"));
+        // 命中缓存后再改：缓存键是 `(len, mtime)`，外部追加必须能看出来。
+        rename_session(&field, "second").expect("rename");
+        assert_eq!(read_session_name(&field).as_deref(), Some("second"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

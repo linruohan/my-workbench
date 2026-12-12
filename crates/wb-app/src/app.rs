@@ -124,18 +124,22 @@ struct WorkspaceEntry {
     /// 显式归档标记（`sessions/archived.json`）。`None` 表示旧工作区：
     /// 文件还不存在，未打开的会话一律视为已归档。
     archived_ids: Option<Vec<String>>,
+    /// 目录当前不可达（移动硬盘 / 网络盘没挂上、被临时改名）。
+    ///
+    /// 可达性只是「现在能不能打开」，不是配置的一部分：不可达时照样保留条目、
+    /// 灰显并拒绝激活，绝不能从 `workspaces.json` 里删掉。
+    offline: bool,
 }
 
 impl WorkspaceEntry {
     /// 由目录路径构造条目，并顺带读出会话名与归档会话列表。
     fn new(root: std::path::PathBuf) -> Self {
-        // 兼容旧版本：旧工作区的 `.hadron/` 先改名为 `.hadron/`，再读取会话数据。
-        wb_hadron::app::migrate_repo_dir(&root);
         let label = root
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| root.to_string_lossy().to_string());
+        let offline = !root.is_dir();
         let mut entry = Self {
             root,
             label,
@@ -143,9 +147,30 @@ impl WorkspaceEntry {
             sessions: Vec::new(),
             archived_open: true,
             archived_ids: None,
+            offline,
         };
+        if entry.offline {
+            return entry;
+        }
+        // 兼容旧版本：旧工作区的 `.wb/` 先改名为 `.hadron/`，再读取会话数据。
+        wb_hadron::app::migrate_repo_dir(&entry.root);
         entry.reload_sessions();
         entry
+    }
+
+    /// 重新探测目录是否可达；从不可达恢复时补上构造时跳过的迁移与会话读取。
+    ///
+    /// 只在用户显式点这个工作区时调用，不在渲染里做：网络路径的 `is_dir()`
+    /// 可能卡在协议超时上，不能每帧问一次。
+    fn refresh_availability(&mut self) -> bool {
+        let offline = !self.root.is_dir();
+        let changed = offline != self.offline;
+        self.offline = offline;
+        if changed && !offline {
+            wb_hadron::app::migrate_repo_dir(&self.root);
+            self.reload_sessions();
+        }
+        changed
     }
 
     /// 活动会话的 field 文件路径：`<repo>/.hadron/field.jsonl`。
@@ -160,6 +185,9 @@ impl WorkspaceEntry {
 
     /// 重新读取该工作区的会话名与归档会话。
     fn reload_sessions(&mut self) {
+        if self.offline {
+            return;
+        }
         self.sessions = load_workspace_sessions(&self.sessions_dir());
         self.archived_ids = std::fs::read(self.archived_ids_path())
             .ok()
@@ -296,27 +324,69 @@ struct WorkspacesFile {
 const WORKSPACES_FILE: &str = "workspaces.json";
 
 /// 读取已保存的工作区列表与活动下标；文件缺失或损坏时返回空列表。
+///
+/// 这里**不过滤**「目录暂时不可达」的工作区：启动时一次 `is_dir() == false`
+/// 就把条目丢掉（再回写文件），移动硬盘、网络盘、OneDrive 没挂载时启动一次，
+/// 用户的工作区入口就永久消失了。可达性是 `WorkspaceEntry::offline` 现算的
+/// 状态，不影响 `workspaces.json` 的内容。
 fn load_workspace_state() -> (Vec<std::path::PathBuf>, usize) {
     let Ok(path) = wb_store::data_file_path(WORKSPACES_FILE) else {
         return (Vec::new(), 0);
     };
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    load_workspace_state_at(&path)
+}
+
+fn load_workspace_state_at(path: &std::path::Path) -> (Vec<std::path::PathBuf>, usize) {
+    let Ok(text) = std::fs::read_to_string(path) else {
         return (Vec::new(), 0);
     };
     match serde_json::from_str::<WorkspacesFile>(&text) {
-        Ok(file) => {
-            // 只保留仍然存在的目录，避免用户删掉文件夹后左栏出现死条目。
-            let roots = file
-                .roots
+        Ok(file) => (
+            file.roots
                 .into_iter()
                 .map(std::path::PathBuf::from)
-                .filter(|root| root.is_dir())
-                .collect();
-            (roots, file.active)
-        }
+                .collect(),
+            file.active,
+        ),
         Err(err) => {
             log::warn!("读取工作区配置失败: {err}");
+            // 与 `workbench.json` 同一套语义：坏文件留档，下一次保存不覆盖它。
+            quarantine_workspaces_file(path);
             (Vec::new(), 0)
+        }
+    }
+}
+
+/// 把损坏的 `workspaces.json` 改名留档（保留最近 5 份）。
+fn quarantine_workspaces_file(path: &std::path::Path) {
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let mut dest = dir.join(format!("workspaces.corrupt-{stamp}.json"));
+    let mut n = 1usize;
+    while dest.exists() {
+        dest = dir.join(format!("workspaces.corrupt-{stamp}-{n}.json"));
+        n += 1;
+    }
+    if let Err(err) = std::fs::rename(path, &dest) {
+        log::warn!("留档损坏的工作区配置失败: {err}");
+        return;
+    }
+    // 只留最近 5 份，旧副本只占磁盘。
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut files: Vec<std::path::PathBuf> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with("workspaces.corrupt-") && name.ends_with(".json")
+                    })
+            })
+            .collect();
+        files.sort();
+        while files.len() > 5 {
+            let _ = std::fs::remove_file(files.remove(0));
         }
     }
 }
@@ -326,21 +396,30 @@ fn save_workspace_state(workspaces: &[WorkspaceEntry], active: usize) {
     let Ok(path) = wb_store::data_file_path(WORKSPACES_FILE) else {
         return;
     };
+    let roots: Vec<String> = workspaces
+        .iter()
+        .map(|entry| entry.root.to_string_lossy().to_string())
+        .collect();
+    if let Err(err) = write_workspace_state_at(&path, &roots, active) {
+        log::warn!("写入工作区配置失败: {err}");
+    }
+}
+
+/// 临时文件 + rename，与 `workbench.json` / `prefs.json` 一致：
+/// 写一半掉电也不会留下半截 JSON（那会被当成损坏文件而丢掉整个工作区列表）。
+fn write_workspace_state_at(
+    path: &std::path::Path,
+    roots: &[String],
+    active: usize,
+) -> std::io::Result<()> {
     let file = WorkspacesFile {
         active,
-        roots: workspaces
-            .iter()
-            .map(|entry| entry.root.to_string_lossy().to_string())
-            .collect(),
+        roots: roots.to_vec(),
     };
-    match serde_json::to_string_pretty(&file) {
-        Ok(text) => {
-            if let Err(err) = std::fs::write(&path, text) {
-                log::warn!("写入工作区配置失败: {err}");
-            }
-        }
-        Err(err) => log::warn!("序列化工作区配置失败: {err}"),
-    }
+    let text = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// 目录选择器归一化后的结果。
@@ -553,13 +632,25 @@ impl WorkbenchApp {
         let (saved_roots, saved_active) = load_workspace_state();
         let mut workspaces: Vec<WorkspaceEntry> =
             saved_roots.into_iter().map(WorkspaceEntry::new).collect();
+        // 上次活动的工作区可能此刻不可达（移动硬盘 / 网络盘没挂上）：
+        // 条目保留，但先切到一个可达的；都不在就留给空态。这里不回写文件。
         let active_workspace = if workspaces.is_empty() {
             0
         } else {
-            saved_active.min(workspaces.len() - 1)
+            let saved = saved_active.min(workspaces.len() - 1);
+            if workspaces[saved].offline {
+                workspaces
+                    .iter()
+                    .position(|entry| !entry.offline)
+                    .unwrap_or(saved)
+            } else {
+                saved
+            }
         };
         // 活动工作区：保证会话有默认名（8 位随机串），再刷新左栏显示。
-        if let Some(entry) = workspaces.get_mut(active_workspace) {
+        if let Some(entry) = workspaces.get_mut(active_workspace)
+            && !entry.offline
+        {
             entry.ensure_active_name();
             entry.reload_sessions();
         }
@@ -568,9 +659,10 @@ impl WorkbenchApp {
         // 不启动守护进程，主区改为「新建工作区」空态。
         let repo_root = workspaces
             .get(active_workspace)
+            .filter(|entry| !entry.offline)
             .map(|entry| entry.root.clone())
             .unwrap_or_else(empty_shell_root);
-        let has_workspace = !workspaces.is_empty();
+        let has_workspace = workspaces.iter().any(|entry| !entry.offline);
 
         // Hadron 聊天区 + 右侧栏：初始化字体/快捷键并构建嵌入式 Chamber。
         // field 落在当前工作区的 `.hadron/field.jsonl`。
@@ -587,10 +679,9 @@ impl WorkbenchApp {
 
         // 设置页签与左侧栏点击回调统一注入；切换工作区重建 chamber 时会复用。
         configure_chamber(&chamber, &settings, window, cx);
-        // 有工作区时立刻落盘，之后的启动就能记住；空态不写，保留首次启动的语义。
-        if has_workspace {
-            save_workspace_state(&workspaces, active_workspace);
-        }
+        // 启动路径不写回 `workspaces.json`：之前为了记住首次添加的目录而每次启动
+        // 都重写一份，一旦加载时过滤掉了不可达目录，就把它们永久留掉了。
+        // 现在只在用户显式增删/切换工作区时落盘。
         // 首次启动（空工作区）直接把主区切到 Agent 位，让「新建工作区」引导可见。
         if !has_workspace {
             state.with_mut(|s| s.nav = AppNav::Agent);
@@ -725,7 +816,7 @@ impl WorkbenchApp {
             _tray: tray_icon,
         };
         // 有工作区时把默认会话打开在前台；启动阶段不切页，保留用户上次所在页面。
-        if has_workspace {
+        if has_workspace && !app.workspaces[active_workspace].offline {
             app.open_session(active_workspace, "active", false, window, cx);
         }
         app
@@ -815,10 +906,13 @@ impl WorkbenchApp {
             let Some((task_id, started)) = s.active_timer.clone() else {
                 return;
             };
-            let elapsed = now.saturating_sub(started);
-            if elapsed < 1_000 {
+            let raw = now.saturating_sub(started);
+            if raw < 1_000 {
                 return;
             }
+            // 合盖睡眠 / 休眠后的第一个 tick，间隔可能是几小时；那段时间不是工作。
+            // 启动恢复路径本来就只补 20s，这里用同一口径：只记一个 tick。
+            let elapsed = wb_domain::clamp_timer_elapsed(raw);
             if let Some(mut task) = s.repo.get_task(&task_id).cloned() {
                 wb_domain::settle_timer_segment(&mut task, &today, elapsed, now);
                 s.repo.upsert_task(task);
@@ -1036,6 +1130,10 @@ impl WorkbenchApp {
             .and_then(|raw| raw.parse::<usize>().ok())
         {
             if index >= self.workspaces.len() {
+                return;
+            }
+            // 不可达的工作区不新开会话：那会在未挂载的路径上建目录。
+            if self.workspaces[index].offline {
                 return;
             }
             if index != self.active_workspace {
@@ -1432,6 +1530,9 @@ impl WorkbenchApp {
                 self.workspaces.len() - 1
             }
         };
+        // 新增工作区必须立刻落盘：`activate_workspace` 只在「真的切换了下标」时写，
+        // 而首次添加时前后下标都是 0，不写的话下次启动就丢了。
+        save_workspace_state(&self.workspaces, index);
         self.activate_workspace(index, session_id, window, cx);
     }
 
@@ -1446,9 +1547,27 @@ impl WorkbenchApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(entry) = self.workspaces.get(index).cloned() else {
+        let Some(mut entry) = self.workspaces.get(index).cloned() else {
             return;
         };
+        // 只在用户显式切换时重新探一次可达性（
+        // 移动硬盘后插、网络盘重连后点一下就能恢复，不用重启应用）。
+        if self.workspaces[index].refresh_availability() {
+            entry = self.workspaces[index].clone();
+        }
+        if entry.offline {
+            self.state.push_notification(
+                wb_domain::NotificationKind::System,
+                "工作区不可用",
+                &format!(
+                    "路径当前不可达：{}\n插上磁盘或恢复网络后再点一次。",
+                    entry.root.display()
+                ),
+                None,
+            );
+            cx.notify();
+            return;
+        }
         if index != self.active_workspace {
             // 后续 `file://` 链接都相对新工作区解析。
             wb_hadron::app::set_embedded_workspace(&entry.root);
@@ -1723,18 +1842,28 @@ impl Render for WorkbenchApp {
         let mut workspace_items = Vec::new();
         for (index, entry) in self.workspaces.iter().enumerate() {
             let is_active = index == self.active_workspace;
-            workspace_items.push(
-                WorkbenchNavItem::new(
-                    format!("workspace:{index}"),
-                    entry.label.clone(),
-                    WorkbenchNavIcon::Project,
-                )
-                // 切到 Agent 页时，高亮留给当前会话那一行。
-                .active(is_active && nav != AppNav::Agent)
+            let offline = entry.offline;
+            let label = if offline {
+                format!("{}（路径不可用）", entry.label)
+            } else {
+                entry.label.clone()
+            };
+            let mut row = WorkbenchNavItem::new(
+                format!("workspace:{index}"),
+                label,
+                WorkbenchNavIcon::Project,
+            )
+            // 切到 Agent 页时，高亮留给当前会话那一行。
+            .active(is_active && nav != AppNav::Agent)
+            .muted(offline);
+            // 不可达的工作区不提供「+」（会在这条路径上建目录/拉守护进程）。
+            if !offline {
                 // 划过工作区行时行尾出现「+」：在该工作区新开一个会话。
-                .hover_action(format!("new-session:{index}"), WorkbenchNavIcon::NewProject),
-            );
-            if !is_active {
+                row =
+                    row.hover_action(format!("new-session:{index}"), WorkbenchNavIcon::NewProject);
+            }
+            workspace_items.push(row);
+            if !is_active || offline {
                 continue;
             }
             let open_ids: Vec<String> = self
@@ -1842,7 +1971,7 @@ impl Render for WorkbenchApp {
             // Agent 主区：有工作区时是 hadron 聊天区（上方一条会话标签栏，可并行切换）；
             // 没有工作区时显示「新建工作区」空态。
             AppNav::Agent => {
-                if self.workspaces.is_empty() {
+                if self.workspaces.iter().all(|entry| entry.offline) {
                     empty_workspace_state(cx).into_any_element()
                 } else if self.open_sessions.is_empty() {
                     no_session_state(cx).into_any_element()
@@ -2472,5 +2601,97 @@ impl Render for WorkbenchApp {
                         }),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // 只点名需要的符号：`use super::*` 会把 `use gpui_kit::*` 里的 `test` 模块
+    // 也带进作用域，遮蔽 `#[test]` 属性展开时用到的 `test` crate（表现为
+    // `recursion limit reached while expanding #[test]`）。
+    use super::{
+        WorkspaceEntry, WorkspacesFile, load_workspace_state_at, write_workspace_state_at,
+    };
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        // 并行测试可能在同一毫秒内开工，必须再加一个序号，否则两次
+        // `temp_path` 会落到同一个目录，一个测试的先清掉另一个的文件。
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "wb-app-{}-{}-{seq}",
+            std::process::id(),
+            wb_domain::now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    #[test]
+    fn workspace_state_keeps_unreachable_roots() {
+        let path = temp_path("workspaces.json");
+        // 一个此刻肯定不存在的目录：模拟移动硬盘/网络盘没挂上。
+        let missing = path
+            .parent()
+            .unwrap()
+            .join(format!("missing-{}", wb_domain::now_ms()));
+        let text = serde_json::to_string(&WorkspacesFile {
+            active: 0,
+            roots: vec![missing.to_string_lossy().to_string()],
+        })
+        .unwrap();
+        std::fs::write(&path, text).unwrap();
+
+        let (roots, active) = load_workspace_state_at(&path);
+        assert_eq!(active, 0);
+        assert_eq!(roots, vec![missing.clone()]);
+        assert!(path.exists(), "加载不得改写或删除工作区配置");
+
+        let entry = WorkspaceEntry::new(missing.clone());
+        assert!(entry.offline);
+        assert!(entry.sessions.is_empty());
+        assert!(
+            !missing.join(".hadron").exists(),
+            "不可达路径上不能建 .hadron"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn workspace_state_writes_atomically() {
+        let path = temp_path("workspaces.json");
+        let roots = vec!["C:/a".to_string(), "C:/b".to_string()];
+        write_workspace_state_at(&path, &roots, 1).unwrap();
+        assert!(
+            !path.with_extension("json.tmp").exists(),
+            "临时文件应已改名"
+        );
+
+        let (loaded, active) = load_workspace_state_at(&path);
+        assert_eq!(active, 1);
+        assert_eq!(loaded.len(), 2);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn corrupt_workspace_state_is_quarantined() {
+        let path = temp_path("workspaces.json");
+        std::fs::write(&path, "{ not json").unwrap();
+
+        let (roots, active) = load_workspace_state_at(&path);
+        assert!(roots.is_empty());
+        assert_eq!(active, 0);
+        assert!(!path.exists(), "坏文件应被改名留档，不能留在原位被覆盖");
+        let quarantined = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("workspaces.corrupt-")
+            });
+        assert!(quarantined);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }
