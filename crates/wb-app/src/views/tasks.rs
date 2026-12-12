@@ -175,6 +175,9 @@ pub struct TasksPane {
     list_state: gpui_kit::ListState,
     /// `list_state` 当前注册的行数，用来判断什么时候 `reset`。
     list_len: usize,
+    /// 上次滚动到可见的选中任务：选中变化（命令面板 / 通知跳转）时把它滚进视口，
+    /// 同一选中不重复滚，用户手动滚动后也不会被拽回来。
+    revealed_selection: Option<String>,
     /// 拖拽时的悬停落点：（目标行 id，插到它下面还是上面）。
     drag_hover: Option<(String, bool)>,
     _subs: Vec<Subscription>,
@@ -333,6 +336,7 @@ impl TasksPane {
             rows_cache: None,
             list_state: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(320.)),
             list_len: 0,
+            revealed_selection: None,
             drag_hover: None,
             _subs: Vec::new(),
         };
@@ -2255,6 +2259,21 @@ impl Render for TasksPane {
                         // 虚拟列表：只构造视口内的行。之前这里把整页任务逐行拼成元素，
                         // 「已完成」页几千行时，任何一次 notify 都要重建整棵树。
                         self.sync_list_len(list_rows.len());
+                        // 选中项可能来自命令面板 / 通知：换了一个选中就滚到它。
+                        // 目标行可能还没测量过，第二帧按真实行高再对一次。
+                        if let Some(sel) = selected_id.as_deref()
+                            && self.revealed_selection.as_deref() != Some(sel)
+                        {
+                            if let Some(ix) = list_rows.iter().position(|row| {
+                                matches!(row, TaskListRow::Task { task, .. } if task.id == sel)
+                            }) {
+                                self.list_state.scroll_to_reveal_item(ix);
+                                cx.defer_in(window, move |this, _, _| {
+                                    this.list_state.scroll_to_reveal_item(ix);
+                                });
+                            }
+                            self.revealed_selection = Some(sel.to_string());
+                        }
                         let ctx = TaskListCtx {
                             child_counts,
                             tag_index,

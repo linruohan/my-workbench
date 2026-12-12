@@ -1017,6 +1017,66 @@ mod search_tests {
 mod bench {
     use super::*;
 
+    /// 命令面板的正文搜索：原来每次按键都 `search_kb_content`（重扫目录 + 只扫前
+    /// 400 篇），现在复用列目录结果走 `search_kb_indexed_cancellable`（2000 篇）。
+    ///
+    /// 跑法：`cargo test -p wb-host --lib -- --ignored --nocapture bench_palette_search`
+    #[test]
+    #[ignore]
+    fn bench_palette_search_indexed_vs_scan_2000_files() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-palette-bench-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let filler = "笔记正文，包含一些常见的词与句子。".repeat(60);
+        for i in 0..2000 {
+            let body = format!(
+                "# 笔记 {i}
+{filler}
+唯一标记 token-{i}
+{filler}
+",
+                filler = filler
+            );
+            fs::write(dir.join(format!("note-{i}.md")), body).unwrap();
+        }
+        let listed = list_files_recursive(&dir, 100_000).unwrap();
+        let entries: Vec<(String, String)> = listed
+            .iter()
+            .filter(|entry| !entry.is_dir)
+            .map(|entry| (entry.path.clone(), entry.relative.clone()))
+            .collect();
+        let stamps: HashMap<String, KbFileStamp> = listed
+            .iter()
+            .map(|entry| (entry.path.clone(), (entry.len, entry.mtime)))
+            .collect();
+
+        // 原路径：每次按键重新扫盘，只扫前 400 篇。
+        let started = std::time::Instant::now();
+        let scan = search_kb_content(&dir, "token-1500", 400, 12).unwrap_or_default();
+        let scan_cost = started.elapsed();
+
+        // 新路径：复用列目录结果与正文缓存。
+        let mut indexed_best = std::time::Duration::from_secs(60);
+        let mut indexed = Vec::new();
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            indexed = search_kb_indexed_cancellable(&entries, &stamps, "token-1500", 12, || false);
+            indexed_best = indexed_best.min(started.elapsed());
+        }
+        println!(
+            "bench host/palette {} files: scan400={:?} (hits {}) indexed={:?} (hits {})",
+            entries.len(),
+            scan_cost,
+            scan.len(),
+            indexed_best,
+            indexed.len()
+        );
+        // 第 1500 号文件在前 400 篇之外：原路径搜不到，新路径能搜到。
+        assert!(scan.is_empty());
+        assert_eq!(indexed.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// §5 基线：知识库检索在「冷缓存 / 热缓存」下的耗时。
     /// 跑法：`cargo test -p wb-host --lib --release -- --ignored --nocapture bench_`
     #[test]

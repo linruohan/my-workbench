@@ -118,6 +118,8 @@ pub struct KnowledgePane {
     /// 文件树的虚拟列表：库大（上千篇）时不再每帧把全部行拼成元素。
     tree_list: gpui_kit::ListState,
     tree_list_len: usize,
+    /// 上次滚动到可见的选中文件：打开文件（含命令面板跳转）时把树滚到它。
+    revealed_current: Option<String>,
     loaded_root: Option<String>,
     editor: Entity<EditorState>,
     preview: Entity<TextViewState>,
@@ -212,6 +214,7 @@ impl KnowledgePane {
             tree_flat_sig: String::new(),
             tree_list: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.)),
             tree_list_len: 0,
+            revealed_current: None,
             loaded_root: None,
             editor: editor.clone(),
             preview,
@@ -2639,6 +2642,44 @@ impl KnowledgePane {
         self.tree_flat_sig = sig;
     }
 
+    /// 选中的文件变了就把它露出来；文件在收起的目录里时先展开父目录链，
+    /// 否则树里根本没有这一行。返回是否发生了新的定位请求。
+    fn reveal_current_file(&mut self) -> bool {
+        let Some(current) = self.current.clone() else {
+            self.revealed_current = None;
+            return false;
+        };
+        if self.revealed_current.as_deref() == Some(current.as_str()) {
+            return false;
+        }
+        self.revealed_current = Some(current.clone());
+        let Some((_, relative)) = self.files.iter().find(|(abs, _)| abs == &current) else {
+            return false;
+        };
+        let parts: Vec<&str> = relative
+            .split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .collect();
+        if parts.len() < 2 {
+            return true;
+        }
+        let mut changed = false;
+        let mut key = String::new();
+        for part in &parts[..parts.len() - 1] {
+            if !key.is_empty() {
+                key.push('/');
+            }
+            key.push_str(part);
+            if self.expanded.insert(key.clone()) {
+                changed = true;
+            }
+        }
+        if changed {
+            self.tree_flat_sig.clear();
+        }
+        true
+    }
+
     /// 行数变了才 `reset`：`reset` 要重新测量所有行。
     fn sync_tree_list_len(&mut self, len: usize) {
         if self.tree_list_len != len {
@@ -2674,6 +2715,7 @@ impl Render for KnowledgePane {
             .then_some(filter_raw.trim())
             .filter(|q| !q.is_empty())
             .map(str::to_string);
+        let reveal_current = self.reveal_current_file();
         self.ensure_tree_rows(filtering);
         let tree_rows = self.tree_rows.clone();
         let library_label = self.library_label();
@@ -2795,6 +2837,17 @@ impl Render for KnowledgePane {
                     } else {
                         // 文件树走虚拟列表：库上千篇时只构造视口内的行。
                         self.sync_tree_list_len(tree_rows.len());
+                        if reveal_current
+                            && let Some(ix) = tree_rows.iter().position(|row| {
+                                row.file_path.as_deref() == current.as_deref()
+                            })
+                        {
+                            self.tree_list.scroll_to_reveal_item(ix);
+                            // 目标行可能还没测量过，第二帧按真实行高再对一次。
+                            cx.defer_in(window, move |this, _, _| {
+                                this.tree_list.scroll_to_reveal_item(ix);
+                            });
+                        }
                         let row_entity = entity.clone();
                         let row_current = current.clone();
                         let row_find = find_query.clone();

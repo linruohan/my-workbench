@@ -7,11 +7,21 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, *};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use wb_agent::permission_mode_label;
 use wb_domain::{AgentEvent, AgentPermissionMode, NotificationKind, create_id, now_ms};
 use wb_host::{ensure_session_worktree, merge_session_worktree, set_agent_cwd};
+
+/// 知识库文件列表与 `(len, mtime)`：正文搜索复用它，不再每次按键重扫目录。
+struct KbSearchIndex {
+    root: String,
+    entries: Vec<(String, String)>,
+    stamps: HashMap<String, wb_host::KbFileStamp>,
+}
 
 #[derive(Clone)]
 struct PaletteItem {
@@ -38,7 +48,10 @@ pub struct CommandPalette {
     thread_hits: Vec<PaletteItem>,
     thread_for: String,
     /// 每次输入递增：去抖后只有最后一版会真正扫库/扫会话。
-    search_gen: u64,
+    /// `Arc<AtomicU64>` 让后台扫描也能读到最新代次、提前退出。
+    search_gen: Arc<AtomicU64>,
+    /// 最近一次列目录的结果，作为正文搜索的索引（根变了就回落成扫盘）。
+    kb_index: Option<Arc<KbSearchIndex>>,
     _subs: Vec<Subscription>,
 }
 
@@ -62,7 +75,8 @@ impl CommandPalette {
             body_for: String::new(),
             thread_hits: Vec::new(),
             thread_for: String::new(),
-            search_gen: 0,
+            search_gen: Arc::new(AtomicU64::new(0)),
+            kb_index: None,
             _subs: Vec::new(),
         };
         this.refresh_catalog(cx);
@@ -314,12 +328,13 @@ impl CommandPalette {
             return;
         };
         let root_for_list = root.clone();
+        let root_for_index = root.clone();
         cx.spawn(async move |this, cx| {
             let files = cx
                 .background_executor()
                 .spawn(async move {
                     // 快速打开的文件目录：以前上限 400 且静默截断，个人库稍微大一点
-                    // 就「搜不到某个笔记」。这里提到 2000，正文搜索仍是 400。
+                    // 就「搜不到某个笔记」。这里提到 2000，正文搜索复用同一份索引。
                     wb_host::list_files_recursive(std::path::Path::new(&root_for_list), 2_000)
                         .unwrap_or_default()
                 })
@@ -329,7 +344,11 @@ impl CommandPalette {
                     return;
                 }
                 this.catalog.retain(|item| item.kind != "知识库");
+                let mut entries = Vec::with_capacity(files.len());
+                let mut stamps = HashMap::with_capacity(files.len());
                 for file in files.into_iter().filter(|entry| !entry.is_dir) {
+                    entries.push((file.path.clone(), file.relative.clone()));
+                    stamps.insert(file.path.clone(), (file.len, file.mtime));
                     this.catalog.push(PaletteItem {
                         id: format!("kb-{}", file.path),
                         label: file.relative,
@@ -341,6 +360,11 @@ impl CommandPalette {
                         kb_path: Some(file.path),
                     });
                 }
+                this.kb_index = Some(Arc::new(KbSearchIndex {
+                    root: root_for_index,
+                    entries,
+                    stamps,
+                }));
                 cx.notify();
             })
             .ok();
@@ -351,8 +375,7 @@ impl CommandPalette {
     fn schedule_body_search(&mut self, cx: &mut Context<Self>) {
         let raw = self.query.read(cx).value().to_string();
         let query = raw.trim().to_string();
-        self.search_gen = self.search_gen.wrapping_add(1);
-        let generation = self.search_gen;
+        let generation = self.search_gen.fetch_add(1, Ordering::Relaxed) + 1;
         if query.chars().count() < 2 {
             self.body_for.clear();
             self.body_hits.clear();
@@ -368,13 +391,17 @@ impl CommandPalette {
         });
         let query_for_search = query.clone();
         let state = self.state.clone();
+        let index = self.kb_index.clone();
+        let gen_handle = self.search_gen.clone();
         cx.spawn(async move |this, cx| {
             // 200ms 去抖：连续敲键只让最后一版落到磁盘扫描上。
             cx.background_executor()
                 .timer(Duration::from_millis(200))
                 .await;
             let still_current = this
-                .update(cx, |this, _| this.search_gen == generation)
+                .update(cx, |this, _| {
+                    this.search_gen.load(Ordering::Relaxed) == generation
+                })
                 .unwrap_or(false);
             if !still_current {
                 return;
@@ -382,15 +409,33 @@ impl CommandPalette {
             let (hits, threads) = cx
                 .background_executor()
                 .spawn(async move {
-                    let hits = match root {
-                        Some(root) => wb_host::search_kb_content(
+                    // 有列目录结果就直接走索引（暖缓存的正文按 `(len, mtime)` 校验，
+                    // 不再每次按键重扫目录）；根变了或列表还没回来才回落扫盘。
+                    let indexed = index
+                        .as_ref()
+                        .filter(|idx| root.as_deref() == Some(idx.root.as_str()));
+                    let hits = if let Some(idx) = indexed {
+                        let gen_for_scan = gen_handle.clone();
+                        wb_host::search_kb_indexed_cancellable(
+                            &idx.entries,
+                            &idx.stamps,
+                            &query_for_search,
+                            12,
+                            move || gen_for_scan.load(Ordering::Relaxed) != generation,
+                        )
+                    } else if let Some(root) = root {
+                        // 被取代的扫描在下一个文件前退出，不再白扫整库。
+                        let gen_for_scan = gen_handle.clone();
+                        wb_host::search_kb_content_cancellable(
                             std::path::Path::new(&root),
                             &query_for_search,
                             400,
                             12,
+                            move || gen_for_scan.load(Ordering::Relaxed) != generation,
                         )
-                        .unwrap_or_default(),
-                        None => Vec::new(),
+                        .unwrap_or_default()
+                    } else {
+                        Vec::new()
                     };
                     // 会话历史：命中线程取标题 + 片段，上限 6 条。
                     let threads: Vec<(String, String)> = state.with(|s| {
@@ -415,7 +460,7 @@ impl CommandPalette {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if this.search_gen != generation {
+                if this.search_gen.load(Ordering::Relaxed) != generation {
                     return;
                 }
                 if this.query.read(cx).value().trim() != query {
