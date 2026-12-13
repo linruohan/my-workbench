@@ -1,4 +1,5 @@
 use crate::snapshot::WorkbenchSnapshot;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use wb_domain::{
     AgentApproval, AgentEvent, AgentMessage, AgentThread, AgentWorkspace, AppNotification,
@@ -7,6 +8,29 @@ use wb_domain::{
     create_id, create_inbox_project, create_task_draft, mark_task_complete, mark_task_incomplete,
     now_ms, try_advance_repeat,
 };
+
+/// 会话正文搜索索引：把每条非空消息的小写正文预先算好，按 `agent_messages_serial`
+/// 失效。搜索命令面板每次按键都要遍历全部历史消息，原先每条消息现算一次
+/// `to_lowercase()`（一次堆分配），400 会话 / 3200 条时约 2.8ms；索引只在消息
+/// 变动后重建，查询只剩 `contains`，供 matching 与 excerpt 共用。
+#[derive(Debug, Clone, Default)]
+struct AgentBodyIndex {
+    /// `None` 表示尚未构建；用哨兵而非 0，避免磁盘 serial 也是 0 时
+    /// import 清空后误判为命中、读到空索引。
+    serial: Option<u64>,
+    /// 顺序与 `messages_by_thread` 的插入顺序一致，保证 excerpt 取「第一条命中」不变。
+    entries: Vec<AgentBodyEntry>,
+    /// thread id → entries 下标（插入顺序），excerpt 用。
+    by_thread: HashMap<String, Vec<usize>>,
+}
+
+#[derive(Debug, Clone)]
+struct AgentBodyEntry {
+    thread_id: String,
+    lower: String,
+    /// `content.replace('\n', " ")`，片段截取用它，保持原文大小写。
+    body: String,
+}
 
 #[derive(Debug, Clone)]
 pub struct MemoryWorkbenchRepository {
@@ -38,6 +62,8 @@ pub struct MemoryWorkbenchRepository {
     /// Bumps only when transcripts change, so a save can skip rewriting
     /// `agent_messages.json` for task/timer edits.
     agent_messages_serial: u64,
+    /// 惰性构建的正文搜索索引；只在 serial 变化时重建。
+    body_index: RefCell<AgentBodyIndex>,
     dirty: bool,
     /// Bumps on every mutation so views can reuse a sorted task list.
     revision: u64,
@@ -86,6 +112,7 @@ impl MemoryWorkbenchRepository {
             agent_events: HashMap::new(),
             tombstones: Vec::new(),
             agent_messages_serial: 0,
+            body_index: RefCell::new(AgentBodyIndex::default()),
             dirty: false,
             revision: 0,
         }
@@ -266,6 +293,8 @@ impl MemoryWorkbenchRepository {
         prune_tombstones(&mut self.tombstones, now_ms());
         // 刚载入的内容与磁盘一致，除非之后真的改了消息，否则不必重写侧文件。
         self.agent_messages_serial = crate::persist::messages_serial_on_disk();
+        // serial 由磁盘值重设，可能与索引里记的旧值碰撞，显式失效避免读到旧正文。
+        *self.body_index.borrow_mut() = AgentBodyIndex::default();
         self.dirty = false;
         self.revision = self.revision.wrapping_add(1);
     }
@@ -892,20 +921,59 @@ impl MemoryWorkbenchRepository {
         v
     }
 
+    /// 取得当前正文索引；serial 变化时按 `messages_by_thread` 的插入顺序重建。
+    /// 返回 `Ref` 让 matching 与 excerpt 共用同一次构建。
+    fn body_index(&self) -> std::cell::Ref<'_, AgentBodyIndex> {
+        // 先把 serial 读成标量：if 条件里的临时 `Ref` 会活到整个 if 结束，
+        // 那样 block 里的 `borrow_mut()` 会因重复借用而 panic。
+        let cached_serial = self.body_index.borrow().serial;
+        if cached_serial != Some(self.agent_messages_serial) {
+            let mut entries = Vec::new();
+            let mut by_thread = HashMap::new();
+            for (thread_id, ids) in &self.messages_by_thread {
+                let mut slots = Vec::with_capacity(ids.len());
+                for id in ids {
+                    let Some(message) = self.agent_messages.get(id) else {
+                        continue;
+                    };
+                    if message.content.is_empty() {
+                        continue;
+                    }
+                    slots.push(entries.len());
+                    entries.push(AgentBodyEntry {
+                        thread_id: thread_id.clone(),
+                        lower: message.content.to_lowercase(),
+                        body: message.content.replace('\n', " "),
+                    });
+                }
+                if !slots.is_empty() {
+                    by_thread.insert(thread_id.clone(), slots);
+                }
+            }
+            *self.body_index.borrow_mut() = AgentBodyIndex {
+                serial: Some(self.agent_messages_serial),
+                entries,
+                by_thread,
+            };
+        }
+        self.body_index.borrow()
+    }
+
     /// Threads whose message bodies contain `query`.
     ///
-    /// Searching by walking this map avoids cloning every message, which for a
-    /// large history costs far more than the search itself. Matching ignores
-    /// case, so callers may pass the raw query.
+    /// 走小写正文索引：查询只做 `contains`，不再为每条消息现算 `to_lowercase()`。
+    /// Matching ignores case, so callers may pass the raw query.
     pub fn agent_thread_ids_matching(&self, query: &str) -> std::collections::HashSet<String> {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
             return std::collections::HashSet::new();
         }
-        self.agent_messages
-            .values()
-            .filter(|m| !m.content.is_empty() && m.content.to_lowercase().contains(&needle))
-            .map(|m| m.thread_id.clone())
+        let index = self.body_index();
+        index
+            .entries
+            .iter()
+            .filter(|entry| entry.lower.contains(&needle))
+            .map(|entry| entry.thread_id.clone())
             .collect()
     }
 
@@ -915,17 +983,15 @@ impl MemoryWorkbenchRepository {
         if needle.is_empty() {
             return None;
         }
-        let hit = self.messages_by_thread.get(thread_id).and_then(|ids| {
-            ids.iter().find_map(|id| {
-                let message = self.agent_messages.get(id)?;
-                (!message.content.is_empty() && message.content.to_lowercase().contains(&needle))
-                    .then_some(message)
-            })
+        let index = self.body_index();
+        let entry = index.by_thread.get(thread_id)?.iter().find_map(|&i| {
+            let entry = &index.entries[i];
+            entry.lower.contains(&needle).then_some(entry)
         })?;
-        let body = hit.content.replace('\n', " ");
-        let at = body.to_lowercase().find(&needle).unwrap_or(0);
+        // `body` 只把 '\n' 换成空格（同为 1 char / 1 byte），字节偏移与 lower 一致。
+        let at = entry.lower.find(&needle).unwrap_or(0);
         let start = at.saturating_sub(12);
-        let text: String = body.chars().skip(start).take(48).collect();
+        let text: String = entry.body.chars().skip(start).take(48).collect();
         Some(format!("…{text}"))
     }
 
@@ -1376,6 +1442,40 @@ mod tests {
     }
 
     #[test]
+    fn body_search_index_invalidates_on_message_changes() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        repo.upsert_agent_message(test_message("m1", "t1", "alpha needle"));
+        assert!(repo.agent_thread_ids_matching("needle").contains("t1"));
+
+        // 改正文：旧命中要消失，新词要能搜到（索引按 serial 重建）。
+        repo.upsert_agent_message(test_message("m1", "t1", "alpha haystack"));
+        assert!(!repo.agent_thread_ids_matching("needle").contains("t1"));
+        assert!(repo.agent_thread_ids_matching("haystack").contains("t1"));
+        assert!(
+            repo.agent_message_excerpt("t1", "haystack")
+                .is_some_and(|e| e.contains("haystack"))
+        );
+
+        // 删线程：消息被清掉后不再命中。
+        repo.clear_agent_messages("t1");
+        assert!(!repo.agent_thread_ids_matching("haystack").contains("t1"));
+    }
+
+    #[test]
+    fn body_search_index_invalidates_on_import() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        repo.upsert_agent_message(test_message("m1", "t1", "needle one"));
+        assert!(repo.agent_thread_ids_matching("needle").contains("t1"));
+
+        let mut snap = repo.export_snapshot();
+        snap.agent_messages = vec![test_message("m2", "t2", "needle two")];
+        repo.import_snapshot(snap);
+        // import 把 serial 重设成磁盘值，可能与旧索引撞号；必须读到新正文。
+        assert!(!repo.agent_thread_ids_matching("needle").contains("t1"));
+        assert!(repo.agent_thread_ids_matching("needle").contains("t2"));
+    }
+
+    #[test]
     fn clear_agent_messages_drops_queue_and_approvals() {
         let mut repo = MemoryWorkbenchRepository::new();
         let now = now_ms();
@@ -1655,6 +1755,49 @@ mod bench {
 
         assert!(repo.tombstones().len() <= MAX_TOMBSTONES);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// §下一轮起点① 基线：400 会话 × 8 条消息里搜正文，并模拟命令面板
+    /// 对每个命中线程取片段。跑法：`cargo test -p wb-store --lib -- --ignored --nocapture bench_agent_thread_body_search`。
+    #[test]
+    #[ignore = "性能基线，用 --ignored 手动跑"]
+    fn bench_agent_thread_body_search_3200() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        for t in 0..400 {
+            let tid = format!("t{t}");
+            for m in 0..8 {
+                let body =
+                    format!("会话 {t} 的第 {m} 条消息，讨论语音识别与解析器重构方案 needle-token");
+                repo.upsert_agent_message(AgentMessage {
+                    id: format!("{tid}-m{m}"),
+                    thread_id: tid.clone(),
+                    role: wb_domain::AgentRole::User,
+                    content: body,
+                    tool_name: None,
+                    tool_call_id: None,
+                    tool_calls_json: None,
+                    duration_ms: None,
+                    created_at: now_ms() + m,
+                });
+            }
+        }
+        const ROUNDS: usize = 5;
+        let mut best = std::time::Duration::MAX;
+        let mut hits = std::collections::HashSet::new();
+        for _ in 0..ROUNDS {
+            let started = std::time::Instant::now();
+            hits = repo.agent_thread_ids_matching("needle-token");
+            for id in &hits {
+                let _ = repo.agent_message_excerpt(id, "needle-token");
+            }
+            best = best.min(started.elapsed());
+        }
+        println!(
+            "bench store/agent-thread-body-search 3200 msgs / {} hits: {:?}（{ROUNDS} 轮最小值）",
+            hits.len(),
+            best
+        );
+        assert_eq!(hits.len(), 400);
     }
 }
 
