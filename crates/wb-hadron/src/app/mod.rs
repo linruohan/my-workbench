@@ -704,6 +704,9 @@ pub struct Chamber {
     /// Every workspace entry with its ignored flag; drives the file tree. Gitignored
     /// entries are flagged `true` (rendered muted) and wholly-ignored dirs are collapsed.
     file_tree_paths: Vec<(String, bool)>,
+    /// 缓存的右栏文件树构建结果：扫描完成 / 增删文件、过滤词、忽略开关变化才重建。
+    /// 渲染分支只拿到 `&self`，所以用 RefCell；置脏点见 reload.rs 与 refresh_file_tree。
+    file_tree_cache: std::cell::RefCell<Option<crate::sys::FileTreeCache>>,
     _lock_file: Option<std::fs::File>,
     git_statuses: std::collections::HashMap<String, crate::vcs::GitStatus>,
     completion_files: std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>>,
@@ -2956,6 +2959,7 @@ impl Chamber {
             toast_manager: ToastManager::new(),
             agy_bridge_probe: None,
             file_tree_paths: files,
+            file_tree_cache: std::cell::RefCell::new(None),
             _lock_file: lock_file,
             git_statuses: if workspace_mode == WorkspaceMode::Selector || is_wsl {
                 std::collections::HashMap::new()

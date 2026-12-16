@@ -822,6 +822,7 @@ impl super::Chamber {
                     // synchronously, so this tick is what first fills the file list.
                     *self.completion_files.borrow_mut() = scan.files.clone();
                     self.file_tree_paths = scan.files;
+                    *self.file_tree_cache.borrow_mut() = None;
                     if self.right_rail_tab == RightRailTab::Visualizer {
                         self.warm_visualizer_graphs(cx);
                     }

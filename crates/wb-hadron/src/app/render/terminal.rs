@@ -475,7 +475,7 @@ impl super::Chamber {
                         .child(list)
                         .into_any_element()
                 } else {
-                    use crate::sys::FileTreeNode;
+                    use crate::sys::{FileTreeCache, FileTreeNode};
 
                     let filter_query = self
                         .file_tree_filter_input
@@ -486,21 +486,36 @@ impl super::Chamber {
                     let hide_ignored = self.file_tree_hide_ignored;
                     let has_clipboard = self.file_tree_clipboard.is_some();
 
-                    let mut root_node = FileTreeNode::default();
-                    for (file, is_ignored) in &self.file_tree_paths {
-                        if hide_ignored && *is_ignored {
-                            continue;
+                    // 树的构建结果按（paths 置脏、过滤词、忽略开关）缓存：扫描完成 /
+                    // 增删文件会置脏（见 reload.rs / refresh_file_tree），另外两个键变了
+                    // 也重建。之前这里每帧把全部路径重新 insert + lowercase，再算一次
+                    // resolve_ignores 和 repo_root_of，大仓库下每帧 O(n·depth) 字符串操作。
+                    let cache_stale =
+                        self.file_tree_cache.borrow().as_ref().is_none_or(|c| {
+                            c.filter != filter_query || c.hide_ignored != hide_ignored
+                        });
+                    if cache_stale {
+                        let mut root_node = FileTreeNode::default();
+                        for (file, is_ignored) in &self.file_tree_paths {
+                            if hide_ignored && *is_ignored {
+                                continue;
+                            }
+                            if !filter_query.is_empty()
+                                && !file.to_lowercase().contains(&filter_query)
+                            {
+                                continue;
+                            }
+                            root_node.insert(file, *is_ignored, file.ends_with('/'));
                         }
-                        if !filter_query.is_empty() && !file.to_lowercase().contains(&filter_query)
-                        {
-                            continue;
-                        }
-                        root_node.insert(file, *is_ignored, file.ends_with('/'));
+                        root_node.resolve_ignores();
+                        *self.file_tree_cache.borrow_mut() = Some(FileTreeCache {
+                            filter: filter_query.clone(),
+                            hide_ignored,
+                            repo_root: crate::vcs::repo_root_of(std::path::Path::new(&self.path))
+                                .to_path_buf(),
+                            root_node,
+                        });
                     }
-                    root_node.resolve_ignores();
-
-                    let repo_root =
-                        crate::vcs::repo_root_of(std::path::Path::new(&self.path)).to_path_buf();
 
                     let toolbar =
                         h_flex()
@@ -636,22 +651,26 @@ impl super::Chamber {
 
                     // 摊平成可见行（只有数据），交给虚拟列表按视口渲染。
                     let mut rows = Vec::with_capacity(self.file_tree_paths.len());
+                    let cache_guard = self.file_tree_cache.borrow();
+                    let cache = cache_guard.as_ref().expect("文件树缓存刚在上面重建过");
                     flatten_file_tree(
                         &mut rows,
-                        &root_node,
+                        &cache.root_node,
                         0,
                         "",
                         &self.file_tree_expanded,
                         force_expand_all,
                         &self.git_statuses,
                     );
+                    let row_repo = cache.repo_root.clone();
+                    // cache 借用到此结束，后续不再读它。
+                    drop(cache_guard);
                     if self.file_tree_list_len.get() != rows.len() {
                         self.file_tree_list.reset(rows.len());
                         self.file_tree_list_len.set(rows.len());
                     }
                     let rows = std::rc::Rc::new(rows);
                     let row_entity = cx.weak_entity();
-                    let row_repo = repo_root.clone();
 
                     v_flex()
                         .id("file-tree-list")

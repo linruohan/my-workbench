@@ -323,6 +323,10 @@ wb-domain
 - **列表虚拟化**：任务列表 / 计划页、知识库文件树、右栏文件树都换成 gpui 虚拟列表（`gpui_kit::ListState` + `gpui_kit::list`），只构造视口内的行。行模型先摊平成数据再渲染：任务页的「某一天」组头也是一行（两种列表共用一个 `ListState`，`Task` 装箱）；知识库树按 `tree_sig + 展开集合 + 是否筛选` 缓存 `KbTreeRow`；右栏文件树每帧摊平 `FileTreeRow`（含 git 状态），行数用 `Cell` 记录（`terminal_pane` 是 `&self`）。`ListState.reset` 只在行数变化时调用。
 - **选中行定位**：任务列表与知识库树在选中变化（命令面板 / 通知跳转）时 `scroll_to_reveal_item`，下一帧再按测量后的行高修正一次；知识库打开文件时会把父目录链补进展开集合，否则树里没有这一行。
 - **命令面板正文搜索**：复用列目录结果（entries + `(len, mtime)` 戳）走 `search_kb_indexed_cancellable`，不再每次按键重扫目录；搜索代次用 `Arc<AtomicU64>`，被取代的扫描在下一个文件前退出，根目录变了才回落到 `search_kb_content_cancellable`。2000 篇基准：扫盘 30ms（且只覆盖前 400 篇）→ 索引 3.0ms。
+- **模型回合专属线程**：`wb_agent::run_model_turn` 把回合（含工具循环的 `block_on`）提交到进程级 `wb-model-turn` 线程的共享 tokio runtime，调用方拿 oneshot 在原 executor 上 await，等待不占池线程；定时投递不再在 GPUI 后台池里建 runtime 跑几十秒的回合，池留给知识库搜索、预览解析、`WorkspaceScan`。
+- **右栏文件树缓存**：`sys::FileTreeCache` 按（paths 置脏、过滤词、忽略开关）缓存树的构建结果与 `repo_root`，扫描完成 / 增删文件 / 过滤词变化才重建；文件树页可见时的每帧只剩摊平（chamber 渲染分支是 `&self`，缓存用 `RefCell`）。
+- **任务行内容指纹**：`TaskRowsCache.signature`（行 id / updated_at / 勾选 / 缩进 / 组头的指纹）；`sync_list_len` 行数不变但指纹变了时改走 `remeasure_items(0..len)`——只把区间标回未测、保留滚动锚，改标题 / 勾选 / 换视图长度巧合相同时行高不再沿用旧测量。
+- **prefs 多设备合并**：数据目录里出现 `prefs.peer.json` 时启动逐字段合并进当前偏好设置（Value 层三路：对方改过的字段才参与，本机还是默认值就取对方，冲突保本机并把对方整份另存 `prefs.peer-conflict-<stamp>.json`），源文件改名 `prefs-peer-applied-<stamp>.json` 留档，摘要进通知中心。已知限制：对方改回默认值的字段不覆盖本机；数组两边都改过时保本机。
 
 实测基准与改动清单见 [`开发报告.md`](../开发报告.md) 第 11 节。
 

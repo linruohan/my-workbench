@@ -185,6 +185,17 @@ impl AppState {
                 repo.clear_dirty();
             }
         }
+        // 另一台机器的偏好设置（prefs.peer.json）启动时逐字段合并，
+        // 在读回 prefs 之前做，合并结果直接生效。
+        if let Some(notice) = wb_store::apply_prefs_peer_on_startup() {
+            log::info!("{notice}");
+            repo.push_notification(
+                wb_domain::NotificationKind::System,
+                "偏好设置合并提示",
+                &notice,
+                None,
+            );
+        }
         let mut prefs = load_prefs().unwrap_or_default();
         let now = now_ms();
         let nav = prefs

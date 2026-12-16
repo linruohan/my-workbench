@@ -291,6 +291,16 @@ impl FileTreeNode {
     }
 }
 
+/// 右栏文件树的构建结果缓存：路径列表（扫描完成 / 增删文件时置脏）、
+/// 过滤词、忽略开关任一变化才重建，渲染帧只剩摊平。
+#[derive(Default, Debug)]
+pub struct FileTreeCache {
+    pub filter: String,
+    pub hide_ignored: bool,
+    pub repo_root: std::path::PathBuf,
+    pub root_node: FileTreeNode,
+}
+
 /// Children of a node, folders first then files, each group name-sorted — the
 /// order the File Tree paints rows in.
 pub fn sorted_children(node: &FileTreeNode) -> Vec<(&String, &FileTreeNode)> {

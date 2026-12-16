@@ -608,6 +608,178 @@ where
     Ok(out)
 }
 
+/// 用户放进数据目录、等着被合并的「另一台机器的偏好设置」。
+pub const PREFS_PEER_FILE: &str = "prefs.peer.json";
+const PREFS_PEER_APPLIED_PREFIX: &str = "prefs-peer-applied-";
+const PREFS_PEER_BAD_PREFIX: &str = "prefs.peer-bad-";
+const PREFS_PEER_CONFLICT_PREFIX: &str = "prefs.peer-conflict-";
+
+/// 启动路径：数据目录里有 `prefs.peer.json` 就逐字段合并进当前偏好设置，
+/// 然后把它改名成 `prefs-peer-applied-<stamp>.json`（留档、避免下次重复合并）。
+/// 返回给通知中心的提示行。
+pub fn apply_prefs_peer_on_startup() -> Option<String> {
+    let dir = resolve_data_dir().ok()?;
+    let local = load_prefs().unwrap_or_default();
+    apply_prefs_peer_in(&dir, local)
+}
+
+/// JSON 数值按数值比较（`240` 与 `240.0` 视为相等），其余按相等比较；
+/// 避免 f32 宽度字段因整数 / 浮点表示差异误报冲突。
+fn json_value_eq(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        _ => a == b,
+    }
+}
+
+#[derive(Debug, Default)]
+struct PrefsMergeReport {
+    /// 从对方取值的字段数。
+    taken: usize,
+    /// 两边都改过且不一致的字段路径（保本机）。
+    conflicts: Vec<String>,
+}
+
+/// 三路逐字段合并（serde_json::Value 层）：只有对方「改过的字段」（与出厂默认不同）
+/// 参与合并；本机还是默认值就取对方的；两边都改过且不一致记为冲突、保本机。
+/// 对象递归；数组与标量整体比较（工作区 / 记忆 / 技能目录这类列表不做逐元素并集）。
+/// 已知限制：对方把某项改回默认值时会被当成「没改」，不会覆盖本机的非默认值。
+fn merge_prefs_values(
+    local: &mut serde_json::Value,
+    peer: &serde_json::Value,
+    default: &serde_json::Value,
+    path: &str,
+    report: &mut PrefsMergeReport,
+) {
+    let (Some(local_obj), Some(peer_obj), Some(default_obj)) =
+        (local.as_object_mut(), peer.as_object(), default.as_object())
+    else {
+        // 叶子（含数组）：整体比较。
+        if json_value_eq(peer, default) || json_value_eq(local, peer) {
+            return;
+        }
+        if json_value_eq(local, default) {
+            *local = peer.clone();
+            report.taken += 1;
+        } else {
+            report.conflicts.push(path.to_string());
+        }
+        return;
+    };
+    // 两份都来自 AppPrefs 序列化，key 集合一致；旧版本文件缺的新字段自然跳过。
+    for key in local_obj.keys().cloned().collect::<Vec<_>>() {
+        let Some(peer_v) = peer_obj.get(&key) else {
+            continue;
+        };
+        let Some(default_v) = default_obj.get(&key) else {
+            continue;
+        };
+        let child_path = if path.is_empty() {
+            key.clone()
+        } else {
+            format!("{path}.{key}")
+        };
+        if local_obj[&key].is_object() && peer_v.is_object() && default_v.is_object() {
+            merge_prefs_values(
+                local_obj.get_mut(&key).unwrap(),
+                peer_v,
+                default_v,
+                &child_path,
+                report,
+            );
+        } else {
+            let lv = local_obj.get_mut(&key).unwrap();
+            if json_value_eq(peer_v, default_v) || json_value_eq(lv, peer_v) {
+                continue;
+            }
+            if json_value_eq(lv, default_v) {
+                *lv = peer_v.clone();
+                report.taken += 1;
+            } else {
+                report.conflicts.push(child_path);
+            }
+        }
+    }
+}
+
+/// 核心合并：`local` 由调用方提供（生产路径是当前磁盘值，测试可以传隔离值），
+/// 合并结果立即写回 `prefs.json`，peer 文件改名留档；冲突时另存对方整份。
+pub fn apply_prefs_peer_in(dir: &Path, local: AppPrefs) -> Option<String> {
+    let peer = dir.join(PREFS_PEER_FILE);
+    if !peer.is_file() {
+        return None;
+    }
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let set_aside = |reason: String| -> Option<String> {
+        let dest = dir.join(format!("{PREFS_PEER_BAD_PREFIX}{stamp}.json"));
+        let moved = fs::rename(&peer, &dest).is_ok();
+        Some(format!(
+            "{reason}{}，本次未合并。",
+            if moved {
+                format!("，已改名为 {}", dest.display())
+            } else {
+                String::new()
+            }
+        ))
+    };
+    let text = match fs::read_to_string(&peer) {
+        Ok(text) => text,
+        Err(e) => return set_aside(format!("{PREFS_PEER_FILE} 读不出来（{e}）")),
+    };
+    let remote: AppPrefs = match serde_json::from_str(&text) {
+        Ok(prefs) => prefs,
+        Err(e) => return set_aside(format!("{PREFS_PEER_FILE} 不是有效的偏好设置文件（{e}）")),
+    };
+
+    let (Ok(mut local_v), Ok(peer_v), Ok(default_v)) = (
+        serde_json::to_value(&local),
+        serde_json::to_value(&remote),
+        serde_json::to_value(AppPrefs::default()),
+    ) else {
+        return Some("偏好设置合并失败：本地或对方数据序列化不出来，本次未合并。".into());
+    };
+    let mut report = PrefsMergeReport::default();
+    merge_prefs_values(&mut local_v, &peer_v, &default_v, "", &mut report);
+    let merged: AppPrefs = serde_json::from_value(local_v).unwrap_or(local.clone());
+
+    // 写盘只动 prefs.json，不碰 theme 镜像（测试传隔离目录时不写真实数据目录）；
+    // 合并真的换了主题时再补一次镜像。
+    let theme_changed = merged.theme_mode != local.theme_mode;
+    let save_err = save_prefs_into(dir, &merged).err();
+    if theme_changed {
+        let _ = save_theme_file(merged.theme_mode);
+    }
+    let applied = dir.join(format!("{PREFS_PEER_APPLIED_PREFIX}{stamp}.json"));
+    let moved = fs::rename(&peer, &applied).is_ok();
+
+    let mut line = format!(
+        "已合并 {PREFS_PEER_FILE}：取对方 {} 项 / 冲突 {} 项（冲突保本机）。",
+        report.taken,
+        report.conflicts.len()
+    );
+    if !report.conflicts.is_empty() {
+        let dest = dir.join(format!("{PREFS_PEER_CONFLICT_PREFIX}{stamp}.json"));
+        let kept = serde_json::to_string_pretty(&remote)
+            .ok()
+            .is_some_and(|json| write_text_atomic(&dest, &json).is_ok());
+        if kept {
+            line.push_str(&format!(
+                "对方那份已另存为 {}，可手动比对。",
+                dest.display()
+            ));
+        }
+        line.push_str(&format!("冲突字段：{}。", report.conflicts.join("、")));
+    }
+    if !moved {
+        line.push_str("源文件改名失败，下次启动可能会重复合并一次。 ");
+    }
+    if let Some(e) = save_err {
+        line.push_str(&format!("合并结果写盘失败（{e}），下次启动会再读旧文件。"));
+    }
+    Some(line)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct ThemeFile {
     /// `"light"` | `"dark"` — 与旧 Tauri `theme.json` 对齐
@@ -731,6 +903,14 @@ fn save_prefs_unlocked(prefs: &AppPrefs) -> Result<()> {
     write_text_atomic(&path, &json)?;
     let _ = save_theme_file(prefs.theme_mode);
     Ok(())
+}
+
+/// 与 [`save_prefs_unlocked`] 相同的序列化写入，但写到显式目录（peer 合并 / 测试用）；
+/// 不写 theme 镜像，需要时由调用方补。
+fn save_prefs_into(dir: &Path, prefs: &AppPrefs) -> Result<()> {
+    let path = dir.join(PREFS_FILE);
+    let json = serde_json::to_string_pretty(prefs)?;
+    write_text_atomic(&path, &json)
 }
 
 fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
@@ -1114,9 +1294,108 @@ fn prune_backups(dir: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::paths::ensure_data_dir;
+    use wb_domain::prefs::VoicePrefs;
 
     fn snapshot_json(snap: &WorkbenchSnapshot) -> String {
         serde_json::to_string_pretty(snap).unwrap()
+    }
+
+    #[test]
+    fn prefs_peer_merges_disjoint_fields_and_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        // 本机改了主题名，对方改了代理：两边都从默认出发，互不冲突。
+        let local = AppPrefs {
+            theme_name: Some("nord".into()),
+            ..Default::default()
+        };
+        let peer = AppPrefs {
+            http_proxy: Some("http://127.0.0.1:7890".into()),
+            ..Default::default()
+        };
+        fs::write(
+            dir.path().join(PREFS_PEER_FILE),
+            serde_json::to_string(&peer).unwrap(),
+        )
+        .unwrap();
+
+        let notice = apply_prefs_peer_in(dir.path(), local).expect("合并要给出提示");
+        assert!(notice.contains("已合并"), "{notice}");
+        // 合并结果写进隔离目录的 prefs.json，两边字段都在。
+        let merged: AppPrefs =
+            serde_json::from_str(&fs::read_to_string(dir.path().join(PREFS_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(merged.theme_name.as_deref(), Some("nord"));
+        assert_eq!(merged.http_proxy.as_deref(), Some("http://127.0.0.1:7890"));
+        // 源文件改名留档，下次启动不再重复合并。
+        assert!(!dir.path().join(PREFS_PEER_FILE).exists());
+        assert!(
+            fs::read_dir(dir.path())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(PREFS_PEER_APPLIED_PREFIX))
+        );
+    }
+
+    #[test]
+    fn prefs_peer_conflict_keeps_local_and_saves_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = AppPrefs {
+            http_proxy: Some("http://local:1".into()),
+            ..Default::default()
+        };
+        let peer = AppPrefs {
+            http_proxy: Some("http://peer:2".into()),
+            voice: VoicePrefs {
+                enabled: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        fs::write(
+            dir.path().join(PREFS_PEER_FILE),
+            serde_json::to_string(&peer).unwrap(),
+        )
+        .unwrap();
+
+        let notice = apply_prefs_peer_in(dir.path(), local).expect("合并要给出提示");
+        assert!(notice.contains("冲突"), "{notice}");
+        let merged: AppPrefs =
+            serde_json::from_str(&fs::read_to_string(dir.path().join(PREFS_FILE)).unwrap())
+                .unwrap();
+        // 冲突字段保本机；对方单边改的字段照常取进来。
+        assert_eq!(merged.http_proxy.as_deref(), Some("http://local:1"));
+        assert!(merged.voice.enabled);
+        assert!(
+            fs::read_dir(dir.path())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(PREFS_PEER_CONFLICT_PREFIX))
+        );
+    }
+
+    #[test]
+    fn broken_prefs_peer_is_set_aside_not_merged() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(PREFS_PEER_FILE), "{ not json").unwrap();
+
+        let notice = apply_prefs_peer_in(dir.path(), AppPrefs::default()).expect("坏文件要有提示");
+        assert!(notice.contains("不是有效的偏好设置文件"), "{notice}");
+        assert!(!dir.path().join(PREFS_PEER_FILE).exists());
+        assert!(
+            fs::read_dir(dir.path())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(PREFS_PEER_BAD_PREFIX))
+        );
     }
 
     #[test]

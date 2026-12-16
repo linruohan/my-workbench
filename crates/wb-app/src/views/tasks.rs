@@ -86,6 +86,9 @@ struct TaskRowsCache {
     rows: Rc<Vec<(Task, usize)>>,
     /// 与 `rows` 同源扁平化后的虚拟列表行，缓存键与 `rows` 完全一致。
     list_rows: Rc<Vec<TaskListRow>>,
+    /// 行内容指纹（id / updated_at / 勾选 / 缩进）：行数不变但内容变了时触发
+    /// `remeasure_items`，避免改完标题那一次滚动定位有行高误差。
+    signature: u64,
 }
 
 /// 拖拽的任务。`lane` 为空表示今日列表（写 `today_order`），
@@ -175,6 +178,8 @@ pub struct TasksPane {
     list_state: gpui_kit::ListState,
     /// `list_state` 当前注册的行数，用来判断什么时候 `reset`。
     list_len: usize,
+    /// 上次同步进 `list_state` 的行内容指纹：行数没变但内容变了时触发 remeasure。
+    list_signature: u64,
     /// 上次滚动到可见的选中任务：选中变化（命令面板 / 通知跳转）时把它滚进视口，
     /// 同一选中不重复滚，用户手动滚动后也不会被拽回来。
     revealed_selection: Option<String>,
@@ -336,6 +341,7 @@ impl TasksPane {
             rows_cache: None,
             list_state: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(320.)),
             list_len: 0,
+            list_signature: 0,
             revealed_selection: None,
             drag_hover: None,
             _subs: Vec::new(),
@@ -1257,12 +1263,21 @@ impl TasksPane {
 
     /// 当前页的任务行与扁平化的虚拟列表行；两者同源同缓存。
     /// 行数变了才 `reset`：`reset` 会重新测量全部行，代价不小。
-    /// 内容变化（勾选、改名）不会改变大多数行的高度，重绘时按同一行高排即可。
+    /// 行数没变但内容变了（改标题 / 勾选 / 换视图长度巧合相同）改走 `remeasure_items`：
+    /// 只把区间标回未测、保留滚动锚，比整份 reset 便宜，也不会丟滚动位置。
     fn sync_list_len(&mut self, len: usize) {
+        let signature = self
+            .rows_cache
+            .as_ref()
+            .map(|cache| cache.signature)
+            .unwrap_or(0);
         if self.list_len != len {
             self.list_state.reset(len);
-            self.list_len = len;
+        } else if self.list_signature != signature {
+            self.list_state.remeasure_items(0..len);
         }
+        self.list_len = len;
+        self.list_signature = signature;
     }
 
     fn filtered_tasks(&mut self) -> FilteredRows {
@@ -1291,7 +1306,7 @@ impl TasksPane {
         }
         let state = self.state.clone();
         let all = &self.task_cache;
-        let (title, rows, list_rows) = state.with(|s| {
+        let (title, rows, list_rows, signature) = state.with(|s| {
             let roots: Vec<Task> = match nav {
                 AppNav::Today => select_today_tasks(all, &today, s.repo.today_order())
                     .into_iter()
@@ -1393,6 +1408,28 @@ impl TasksPane {
                     })
                     .collect()
             };
+            // 行内容指纹：行数不变但内容变化时 sync_list_len 要触发 remeasure。
+            let signature = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::hash::DefaultHasher::new();
+                for row in &list_rows {
+                    match row {
+                        TaskListRow::Header { day, count } => {
+                            0u8.hash(&mut hasher);
+                            day.hash(&mut hasher);
+                            count.hash(&mut hasher);
+                        }
+                        TaskListRow::Task { task, indent } => {
+                            1u8.hash(&mut hasher);
+                            task.id.hash(&mut hasher);
+                            task.updated_at.hash(&mut hasher);
+                            task.is_done.hash(&mut hasher);
+                            indent.hash(&mut hasher);
+                        }
+                    }
+                }
+                hasher.finish()
+            };
             let title = if nav == AppNav::Projects {
                 s.active_project_id
                     .as_ref()
@@ -1408,7 +1445,7 @@ impl TasksPane {
             } else {
                 nav.label().to_string()
             };
-            (title, list, list_rows)
+            (title, list, list_rows, signature)
         });
         let rows = Rc::new(rows);
         let list_rows = Rc::new(list_rows);
@@ -1421,6 +1458,7 @@ impl TasksPane {
             title: title.clone(),
             rows: rows.clone(),
             list_rows: list_rows.clone(),
+            signature,
         });
         (title, rows, list_rows)
     }

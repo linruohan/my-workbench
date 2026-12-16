@@ -2,7 +2,7 @@
 
 use crate::state::AppState;
 use gpui_kit::*;
-use wb_agent::{ModelReply, begin_user_turn, create_thread, finish_user_turn, resolve_turn_reply};
+use wb_agent::{ModelReply, begin_user_turn, create_thread, finish_user_turn};
 use wb_domain::{
     NotificationKind, TimedRunOutcome, TimedRunRecord, TimedTask, build_timed_task_prompt,
     create_id, format_timed_instant, mark_timed_task_ran, now_ms,
@@ -94,24 +94,15 @@ pub fn fire_timed_task<T: 'static>(
 
     let state2 = state.clone();
     cx.spawn(async move |this, cx| {
+        // 回合提交到 wb-agent 的专属线程（可能持续几十秒，不再占 GPUI 后台池）；
+        // 这里只是 await oneshot，等待不占池线程。
         let pending2 = pending.clone();
-        let proxy2 = proxy.clone();
-        let reply = cx
-            .background_executor()
-            .spawn(async move {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build();
-                // 建不出 runtime 时回一段能看懂的错误，不要拖垮整个进程。
-                let Ok(rt) = rt else {
-                    return ModelReply {
-                        content: "定时任务执行失败：无法初始化异步运行时".into(),
-                        ..ModelReply::default()
-                    };
-                };
-                rt.block_on(resolve_turn_reply(&pending2, proxy2.as_deref()))
-            })
-            .await;
+        let reply = wb_agent::run_model_turn(pending2, proxy)
+            .await
+            .unwrap_or_else(|_| ModelReply {
+                content: "定时任务执行失败：模型回合线程不可用".into(),
+                ..ModelReply::default()
+            });
 
         this.update(cx, move |this, cx| {
             state2.with_mut(|s| {
