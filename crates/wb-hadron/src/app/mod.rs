@@ -2598,18 +2598,11 @@ impl Chamber {
         let secret_store: Box<dyn hadron_lattice::secrets::SecretStore> =
             Box::new(hadron_gluon::KeyringStore::new());
 
-        // Load the archived sessions once — the history the wider Stats windows fold in,
-        // and the rows the app menu's `Sessions` submenu offers. Rebuilt by
-        // `Self::reload_archives_in_background` after `/clear` or `/resume` writes a new archive.
-        let sessions_dir = path
-            .parent()
-            .map(|p| p.join("sessions"))
-            .unwrap_or_default();
-        let (archived_messages, sessions) = if workspace_mode == WorkspaceMode::Selector || is_wsl {
-            (Vec::new(), Vec::new())
-        } else {
-            crate::model::load_archives_and_sessions(&sessions_dir)
-        };
+        // 归档会话的读取 + 投影不再在 chamber 构造里同步做（每次切工作区 / 开会话
+        // 都会构造 chamber，归档一多就是「切换卡一下」的主因）：先给空缓存，
+        // 由 `reload_archives_in_background` 在专属线程里填。
+        let archived_messages = Vec::new();
+        let sessions = Vec::new();
         let prompt_history: Vec<String> = view
             .messages
             .iter()
@@ -3039,7 +3032,7 @@ impl Chamber {
         {
             chamber.warm_visualizer_graphs(cx);
         }
-        if workspace_mode != WorkspaceMode::Selector && is_wsl {
+        if workspace_mode != WorkspaceMode::Selector {
             chamber.reload_archives_in_background(cx);
         }
         // 自动更新检查每进程只跑一次（见 `UPDATE_CHECKED`）。

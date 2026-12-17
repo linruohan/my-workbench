@@ -327,6 +327,7 @@ wb-domain
 - **模型回合专属线程**：`wb_agent::run_model_turn` 把回合（含工具循环的 `block_on`）提交到进程级 `wb-model-turn` 线程的共享 tokio runtime，调用方拿 oneshot 在原 executor 上 await，等待不占池线程；定时投递不再在 GPUI 后台池里建 runtime 跑几十秒的回合，池留给知识库搜索、预览解析、`WorkspaceScan`。
 - **右栏文件树缓存**：`sys::FileTreeCache` 按（paths 置脏、过滤词、忽略开关）缓存树的构建结果与 `repo_root`，扫描完成 / 增删文件 / 过滤词变化才重建；文件树页可见时的每帧只剩摊平（chamber 渲染分支是 `&self`，缓存用 `RefCell`）。
 - **任务行内容指纹**：`TaskRowsCache.signature`（行 id / updated_at / 勾选 / 缩进 / 组头的指纹）；`sync_list_len` 行数不变但指纹变了时改走 `remeasure_items(0..len)`——只把区间标回未测、保留滚动锚，改标题 / 勾选 / 换视图长度巧合相同时行高不再沿用旧测量。
+- **归档会话读书不污染缓存**：`wb-hadron` 的启动 / `/clear` / `/resume` 归档加载走专属线程 `wb-archive-load`，且用 `model::read_events_uncached`（`io::read_new`）读归档 field，不走上游带进程级缓存的 `io::read_events`；启动时不再同步读全部归档，先空缓存后台填。左栏「会话名」走 `session::scan_last_session_name` 逐行扫，同样不碰上游缓存。
 - **prefs 多设备合并**：数据目录里出现 `prefs.peer.json` 时启动逐字段合并进当前偏好设置（Value 层三路：对方改过的字段才参与，本机还是默认值就取对方，冲突保本机并把对方整份另存 `prefs.peer-conflict-<stamp>.json`），源文件改名 `prefs-peer-applied-<stamp>.json` 留档，摘要进通知中心。已知限制：对方改回默认值的字段不覆盖本机；数组两边都改过时保本机。
 - **会话正文分片**：正文按会话存 `agent_messages/<thread>.json`（线程 id percent-encode 成安全文件名）；保存时仓库带出 `dirty_message_threads`，只重写（或删除）这些分片，整份重写只发生在旧单文件迁移、合并脏数据与写盘失败重试时。旧 `agent_messages.json` 加载时合并、保存时迁移并把旧文件改名 `agent_messages.migrated-<stamp>.json` 留档；每日备份 `agent_messages.bak.<day>.json` 仍是合并格式（单分片损坏按线程从备份恢复），手工备份 / 恢复 / 迁移目录都包含分片目录。设置 → 数据提供「清理 30 天前的会话正文」（保留最近上下文，清前数据在每日备份里）。
 - **会话池上限**：`open_sessions` 上限 6；打开新会话前淘汰最久未用的非前台会话（`evict_lru_session` → `close_open_session`，只关界面并停守护进程，磁盘上的 field 保留，再点开可恢复）。

@@ -1996,3 +1996,28 @@ fn test_filtered_indices_of_a_pure_append_extend_the_old_prefix() {
         }
     }
 }
+
+/// `read_events_uncached` 读的是整个 field，语义与 `io::read_events` 一致：
+/// 文件不存在 / 只有半行都不报错，完整行照常解析，但不会写进上游的进程级缓存。
+#[test]
+fn read_events_uncached_matches_read_events_without_touching_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let field = dir.path().join("field.jsonl");
+    // 文件不存在 → 空。
+    assert!(read_events_uncached(&field).is_empty());
+
+    let a = ev(Actor::Human, None, Kind::Message { body: "one".into() });
+    let b = ev(Actor::Human, None, Kind::Message { body: "two".into() });
+    let mut text = String::new();
+    text.push_str(&serde_json::to_string(&a).unwrap());
+    text.push('\n');
+    text.push_str(&serde_json::to_string(&b).unwrap());
+    text.push('\n');
+    // 末尾撕坏的一行（没有换行）应该被忽略。
+    text.push_str("{\"v\":1,\"kind\":\"message\",\"body\":\"torn");
+    std::fs::write(&field, text).unwrap();
+
+    let uncached = read_events_uncached(&field);
+    assert_eq!(uncached.len(), 2);
+    assert_eq!(uncached, hadron_lattice::io::read_events(&field).unwrap());
+}

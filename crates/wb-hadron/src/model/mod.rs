@@ -1131,6 +1131,18 @@ pub fn project(events: &[Event]) -> ChamberView {
     project_with_team(events, &Team::default(), &Team::default())
 }
 
+/// 读整个 field 的事件，但**不用**上游的进程级缓存（`io::read_new` 从字节 0 解析）。
+///
+/// `io::read_events` 的 `field_cache` 是无上限的 `HashMap<PathBuf, Vec<Event>>`：
+/// 归档会话这种「读一次就不再碰」的 field 走它，事件会一直留在内存里。
+/// 只读一次的路径（归档统计、`/export <会话>`、`/resume`）走这里。
+/// 语义与 `read_events` 一致：文件不存在 / 损坏返回空，只读完整行。
+pub fn read_events_uncached(path: &std::path::Path) -> Vec<Event> {
+    hadron_lattice::io::read_new(path, 0)
+        .map(|(events, _)| events)
+        .unwrap_or_default()
+}
+
 /// Read every archived session under `sessions_dir` in a single pass, returning both
 /// the concatenated projected [`MessageRow`] history for wider [`StatsWindow`]s and
 /// the [`SessionInfo`] list (oldest first).
@@ -1154,7 +1166,7 @@ pub fn load_archives_and_sessions(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let events = hadron_lattice::io::read_events(&dir.join("field.jsonl")).unwrap_or_default();
+        let events = read_events_uncached(&dir.join("field.jsonl"));
         let name = events.iter().rev().find_map(|e| match &e.kind {
             Kind::SessionName { name } => Some(name.clone()),
             _ => None,

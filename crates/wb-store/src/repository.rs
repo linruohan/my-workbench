@@ -411,7 +411,11 @@ impl MemoryWorkbenchRepository {
             })
             .cloned()
             .collect();
-        out.sort_by_key(|task| task.created_at);
+        out.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         out
     }
 
@@ -1772,10 +1776,31 @@ mod tests {
         recent.updated_at = 50_000;
         repo.upsert_task(recent.clone());
 
-        let picked = repo.archivable_done_tasks(cutoff);
-        let ids: Vec<&str> = picked.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, vec![done_tree.id.as_str(), old_child.id.as_str()]);
-        assert!(picked.iter().all(|t| t.id != open_child.id));
+        // 父任务还开着、子任务早就完成：子任务自己可以归档（不要求父任务达标），
+        // 删的是子任务自己，父任务不受影响。
+        let mut open_parent = create_task_draft("还开着的父任务", None, None, None);
+        open_parent.updated_at = 500;
+        repo.upsert_task(open_parent.clone());
+        let mut old_kid = create_task_draft("早就完成的子任务", None, None, None);
+        old_kid.parent_id = Some(open_parent.id.clone());
+        old_kid.is_done = true;
+        old_kid.done_on = Some(2_000);
+        old_kid.updated_at = 2_000;
+        repo.upsert_task(old_kid.clone());
+
+        let mut ids: Vec<String> = repo
+            .archivable_done_tasks(cutoff)
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        ids.sort();
+        let mut want = vec![
+            done_tree.id.clone(),
+            old_child.id.clone(),
+            old_kid.id.clone(),
+        ];
+        want.sort();
+        assert_eq!(ids, want);
     }
 }
 

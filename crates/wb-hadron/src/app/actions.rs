@@ -30,16 +30,27 @@ impl Chamber {
             .join("sessions")
     }
 
-    /// Asynchronously rebuild `archived_messages` and `sessions` in a single pass on the
-    /// background executor, then update the view caches without blocking the UI thread.
-    /// Called at startup (on WSL) and after `/clear` or `/resume`, the only writers of an archive.
+    /// 在专属线程里重建 `archived_messages` 与 `sessions`（读全部归档 field +
+    /// 投影，是长阻塞 IO + CPU），完成后回 UI 线程更新缓存。
+    /// 启动（所有平台，不只 WSL）与 `/clear`、`/resume` 后调用。
+    ///
+    /// 不走 GPUI 后台线程池：归档多时这一趟要几百毫秒到几秒，放池里会把
+    /// 知识库搜索 / 预览解析这类短任务堵在后面（同 4.0.16 的模型回合专属线程）。
     pub(super) fn reload_archives_in_background(&mut self, cx: &mut Context<Self>) {
         let dir = self.sessions_dir();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let spawned = std::thread::Builder::new()
+            .name("wb-archive-load".into())
+            .spawn(move || {
+                let _ = tx.send(crate::model::load_archives_and_sessions(&dir));
+            });
+        if spawned.is_err() {
+            return;
+        }
         cx.spawn(async move |this, cx| {
-            let (archived_messages, sessions) = cx
-                .background_executor()
-                .spawn(async move { crate::model::load_archives_and_sessions(&dir) })
-                .await;
+            let Ok((archived_messages, sessions)) = rx.await else {
+                return;
+            };
             let _ = this.update(cx, |chamber, cx| {
                 chamber.archived_messages = archived_messages;
                 chamber.sessions = sessions;
@@ -1598,13 +1609,8 @@ impl Chamber {
                 };
                 let chosen_dir = sessions_dir.join(&session.id);
                 let chosen_field = chosen_dir.join("field.jsonl");
-                let mut resumed_events = match io::read_events(&chosen_field) {
-                    Ok(evs) => evs,
-                    Err(e) => {
-                        eprintln!("chamber: failed to read session {}: {e}", session.id);
-                        return true;
-                    }
-                };
+                // 不走上游带缓存的 `read_events`：归档 field 读完就进进程级缓存。
+                let mut resumed_events = crate::model::read_events_uncached(&chosen_field);
                 resumed_events.extend(crate::model::post_clear_reboots(&self.view.roster));
 
                 // Archive the current live field first — same shape `/clear` uses.
@@ -2480,7 +2486,7 @@ impl Chamber {
                     ("current".to_string(), self.view.messages.clone())
                 } else {
                     let field_path = self.sessions_dir().join(session_arg).join("field.jsonl");
-                    let events = io::read_events(&field_path).unwrap_or_default();
+                    let events = crate::model::read_events_uncached(&field_path);
                     (
                         session_arg.to_string(),
                         crate::model::project(&events).messages,
