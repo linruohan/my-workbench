@@ -10,6 +10,8 @@ pub const CREDENTIALS_FILE: &str = "credentials.json";
 pub const PROVIDERS_FILE: &str = "providers.json";
 /// Manual backups live under `<data>/exports/`.
 pub const EXPORTS_DIR: &str = "exports";
+/// 设置页「归档旧完成任务」的留档文件放在 `<data>/archive/`。
+pub const ARCHIVE_DIR: &str = "archive";
 pub const AGENT_MESSAGES_FILE: &str = "agent_messages.json";
 /// 会话正文按会话分片存放在这个目录下：`agent_messages/<thread>.json`。
 /// 旧的单文件 `agent_messages.json` 只作为迁移来源 / 留档。

@@ -520,11 +520,9 @@ pub fn list_sessions_with_cache(
             }
         }
 
-        let events = hadron_lattice::io::read_events(&field_file).unwrap_or_default();
-        let name = events.iter().rev().find_map(|e| match &e.kind {
-            Kind::SessionName { name } => Some(name.clone()),
-            _ => None,
-        });
+        // 只扫 `session_name` 事件，不走 `io::read_events`：后者会把整份事件留在
+        // 进程级缓存里，列一次归档会话就多占一份内存（见 4.0.18）。
+        let name = crate::session::scan_last_session_name(&field_file);
 
         cache.entries.insert(
             id.clone(),

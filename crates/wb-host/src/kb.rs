@@ -284,15 +284,14 @@ fn skip_walk_dir(name: &str) -> bool {
         )
 }
 
-pub fn list_files_recursive(root: &Path, max: usize) -> Result<Vec<KbEntry>> {
+/// 列目录，并告诉调用方是否碰到上限（碰到＝库里还有文件没列出来）。
+pub fn list_files_recursive_capped(root: &Path, max: usize) -> Result<(Vec<KbEntry>, bool)> {
     let mut out = Vec::new();
+    let mut truncated = false;
     let walker = WalkDir::new(root).into_iter().filter_entry(|entry| {
         entry.depth() == 0 || !skip_walk_dir(&entry.file_name().to_string_lossy())
     });
     for entry in walker.filter_map(|e| e.ok()) {
-        if out.len() >= max {
-            break;
-        }
         let path = entry.path();
         if path == root {
             continue;
@@ -304,6 +303,12 @@ pub fn list_files_recursive(root: &Path, max: usize) -> Result<Vec<KbEntry>> {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if !is_kb_extension(ext) {
             continue;
+        }
+        // 只有真的还有一篇可打开的文件没列时才标记截断，
+        // 目录 / 非 md 文件堆在上限后面不算。
+        if out.len() >= max {
+            truncated = true;
+            break;
         }
         let name = path
             .file_name()
@@ -322,7 +327,11 @@ pub fn list_files_recursive(root: &Path, max: usize) -> Result<Vec<KbEntry>> {
             mtime: meta.modified().ok(),
         });
     }
-    Ok(out)
+    Ok((out, truncated))
+}
+
+pub fn list_files_recursive(root: &Path, max: usize) -> Result<Vec<KbEntry>> {
+    list_files_recursive_capped(root, max).map(|(entries, _)| entries)
 }
 
 pub fn create_markdown(dir: &Path, name: &str) -> Result<PathBuf> {
@@ -763,6 +772,26 @@ fn search_kb_entries_with_stamps(
 #[cfg(test)]
 mod search_tests {
     use super::*;
+
+    #[test]
+    fn capped_listing_reports_truncation_only_when_a_file_is_left_out() {
+        let dir = std::env::temp_dir().join(format!("wb-kb-cap-{}", wb_domain::now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        for name in ["a.md", "b.md", "c.md"] {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        // 目录 / 非 md 文件不算在截断里：上限 3 刚好列完 3 篇。
+        fs::write(dir.join("ignored.bin"), "x").unwrap();
+        let (all, truncated) = list_files_recursive_capped(&dir, 3).unwrap();
+        assert_eq!(all.len(), 3);
+        assert!(!truncated, "只有目录和非 md 文件剩下，不算截断");
+
+        let (two, truncated) = list_files_recursive_capped(&dir, 2).unwrap();
+        assert_eq!(two.len(), 2);
+        assert!(truncated, "还剩一篇 md 没列出来");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn finds_body_and_skips_when_empty_query() {

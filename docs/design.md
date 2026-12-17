@@ -106,6 +106,7 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 - 会话正文：按会话分片存 `agent_messages/<thread>.json`，保存时只重写正文有变化的会话分片（任务勾选、计时结算不碰聊天记录）；旧版 `agent_messages.json` 与快照里的 `agentMessages` 在启动时合并迁移，旧单文件改名 `agent_messages.migrated-<stamp>.json` 留档。
 - 每天首次写入前留一份 `workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各 7 天；会话备份是合并格式，分片损坏时按线程恢复）；解析失败的文件改名 `*.corrupt-<stamp>.json` 留档，再尝试最新一份备份。
 - 手工备份写到 `exports/my-workbench-backup-<stamp>/`，带 `manifest.json`（每个文件的 sha256）；设置页恢复先校验再暂存，下次启动落地，旧文件移入 `pre-restore-<stamp>/`。
+- 归档：设置 → 数据 → 「归档 6 个月前已完成的任务」把整棵都完成够久的任务树移出仓库（带删除墓碑，同步不复活），先落一份 `<data>/archive/done-tasks-<stamp>.json`（`archivedAt` / `cutoffMs` / `tasks`）；该目录不进手工 / 每日备份。
 
 快照键：
 

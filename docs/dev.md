@@ -51,6 +51,7 @@ cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 - 密钥：`credentials.json`
 - 语音 / OCR 模型：`models/<engine>/`
 - 滚动备份：`workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各留 7 天；会话备份是合并格式，用于分片损坏时按线程恢复）
+- 归档：`archive/done-tasks-<stamp>.json`（设置页「归档 6 个月前已完成的任务」，不在备份清单与同步里）
 - 损坏留档：`*.corrupt-<stamp>.json` / `prefs.corrupt-<stamp>.json`
 - 手工备份：`exports/my-workbench-backup-<stamp>/`，含 `manifest.json`（sha256 清单）
 - 恢复：设置页「从备份恢复…」校验清单后暂存 `<data>/restore-<stamp>/`，下次启动落地，旧文件移到 `pre-restore-<stamp>/`

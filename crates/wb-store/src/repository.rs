@@ -386,6 +386,35 @@ impl MemoryWorkbenchRepository {
         Some(out)
     }
 
+    /// 完成时间早于 `cutoff_ms` 且整棵子树都达到同一条件的任务（`done_on` 缺省用
+    /// `updated_at`），按创建时间排序。供设置页「归档旧完成任务」使用：
+    /// 只要有一个未达标的子任务就不收父任务，免得级联删除带走完好的子任务。
+    pub fn archivable_done_tasks(&self, cutoff_ms: i64) -> Vec<Task> {
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+        for task in self.tasks.values() {
+            if let Some(parent) = task.parent_id.as_deref() {
+                children.entry(parent).or_default().push(task.id.as_str());
+            }
+        }
+        let mut memo: HashMap<String, bool> = HashMap::new();
+        let mut out: Vec<Task> = self
+            .tasks
+            .values()
+            .filter(|task| {
+                archivable(
+                    &self.tasks,
+                    &children,
+                    task.id.as_str(),
+                    cutoff_ms,
+                    &mut memo,
+                )
+            })
+            .cloned()
+            .collect();
+        out.sort_by_key(|task| task.created_at);
+        out
+    }
+
     pub fn delete_task(&mut self, id: &str) {
         if self.tasks.remove(id).is_some() {
             self.record_tombstone(TombstoneKind::Task, id);
@@ -1228,6 +1257,33 @@ fn snapshot_agent_events(events: Vec<AgentEvent>) -> HashMap<String, VecDeque<Ag
     map
 }
 
+/// 一个任务能否整棵归档：自身完成得够早，且所有子任务也都能归档。
+fn archivable(
+    tasks: &HashMap<String, Task>,
+    children: &HashMap<&str, Vec<&str>>,
+    id: &str,
+    cutoff_ms: i64,
+    memo: &mut HashMap<String, bool>,
+) -> bool {
+    if let Some(&known) = memo.get(id) {
+        return known;
+    }
+    let ok = match tasks.get(id) {
+        None => false,
+        Some(task) => {
+            let done_at = task.done_on.unwrap_or(task.updated_at);
+            task.is_done
+                && done_at < cutoff_ms
+                && children.get(id).is_none_or(|kids| {
+                    kids.iter()
+                        .all(|kid| archivable(tasks, children, kid, cutoff_ms, memo))
+                })
+        }
+    };
+    memo.insert(id.to_string(), ok);
+    ok
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1680,6 +1736,46 @@ mod tests {
         assert_eq!(restored.today_order(), ["b", "a"]);
         assert_eq!(restored.board_order("backlog"), ["c", "a"]);
         assert!(restored.board_order("done").is_empty());
+    }
+
+    #[test]
+    fn archivable_done_tasks_only_takes_whole_old_subtrees() {
+        let mut repo = MemoryWorkbenchRepository::new();
+        let cutoff = 10_000;
+        let mut done_tree = create_task_draft("旧的已完成", None, None, None);
+        done_tree.is_done = true;
+        done_tree.done_on = Some(1_000);
+        done_tree.updated_at = 1_000;
+        repo.upsert_task(done_tree.clone());
+        let mut old_child = create_task_draft("旧子任务", Some(&done_tree.id), None, None);
+        old_child.parent_id = Some(done_tree.id.clone());
+        old_child.is_done = true;
+        old_child.done_on = Some(2_000);
+        old_child.updated_at = 2_000;
+        repo.upsert_task(old_child.clone());
+
+        // 父任务旧、完成，但还有一个刚完成 / 没完成的子任务 → 两代都不收。
+        let mut fresh_tree = create_task_draft("父任务", None, None, None);
+        fresh_tree.is_done = true;
+        fresh_tree.done_on = Some(1_000);
+        fresh_tree.updated_at = 1_000;
+        repo.upsert_task(fresh_tree.clone());
+        let mut open_child = create_task_draft("还没做的", None, None, None);
+        open_child.parent_id = Some(fresh_tree.id.clone());
+        open_child.updated_at = 500;
+        repo.upsert_task(open_child.clone());
+
+        // 最近完成的不收。
+        let mut recent = create_task_draft("今天完成", None, None, None);
+        recent.is_done = true;
+        recent.done_on = Some(50_000);
+        recent.updated_at = 50_000;
+        repo.upsert_task(recent.clone());
+
+        let picked = repo.archivable_done_tasks(cutoff);
+        let ids: Vec<&str> = picked.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec![done_tree.id.as_str(), old_child.id.as_str()]);
+        assert!(picked.iter().all(|t| t.id != open_child.id));
     }
 }
 

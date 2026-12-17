@@ -21,7 +21,16 @@ struct KbSearchIndex {
     root: String,
     entries: Vec<(String, String)>,
     stamps: HashMap<String, wb_host::KbFileStamp>,
+    /// 列目录撞到上限（2000 篇）：文件索引与正文搜索只覆盖这部分。
+    truncated: bool,
 }
+
+/// 正文匹配一次最多返回这么多条（再多也看不完，但要让用户知道被截了）。
+const BODY_HIT_LIMIT: usize = 12;
+/// 冷路径（没有列目录索引时）扫盘最多读这么多文件。
+const BODY_SCAN_FILE_LIMIT: usize = 400;
+/// 快速打开的知识库文件索引上限。
+const KB_INDEX_LIMIT: usize = 2_000;
 
 #[derive(Clone)]
 struct PaletteItem {
@@ -52,6 +61,8 @@ pub struct CommandPalette {
     search_gen: Arc<AtomicU64>,
     /// 最近一次列目录的结果，作为正文搜索的索引（根变了就回落成扫盘）。
     kb_index: Option<Arc<KbSearchIndex>>,
+    /// 最近一次正文搜索 / 正文扫描是否到上限：到上限时底部给一行「仅显示前 N 条」。
+    body_truncated: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -77,6 +88,7 @@ impl CommandPalette {
             thread_for: String::new(),
             search_gen: Arc::new(AtomicU64::new(0)),
             kb_index: None,
+            body_truncated: false,
             _subs: Vec::new(),
         };
         this.refresh_catalog(cx);
@@ -330,13 +342,17 @@ impl CommandPalette {
         let root_for_list = root.clone();
         let root_for_index = root.clone();
         cx.spawn(async move |this, cx| {
-            let files = cx
+            let (files, truncated) = cx
                 .background_executor()
                 .spawn(async move {
                     // 快速打开的文件目录：以前上限 400 且静默截断，个人库稍微大一点
-                    // 就「搜不到某个笔记」。这里提到 2000，正文搜索复用同一份索引。
-                    wb_host::list_files_recursive(std::path::Path::new(&root_for_list), 2_000)
-                        .unwrap_or_default()
+                    // 就「搜不到某个笔记」。这里提到 2000，正文搜索复用同一份索引；
+                    // 撞到上限时把截断标记一起带上来，在面板底部说明。
+                    wb_host::list_files_recursive_capped(
+                        std::path::Path::new(&root_for_list),
+                        KB_INDEX_LIMIT,
+                    )
+                    .unwrap_or_default()
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -364,6 +380,7 @@ impl CommandPalette {
                     root: root_for_index,
                     entries,
                     stamps,
+                    truncated,
                 }));
                 cx.notify();
             })
@@ -379,6 +396,7 @@ impl CommandPalette {
         if query.chars().count() < 2 {
             self.body_for.clear();
             self.body_hits.clear();
+            self.body_truncated = false;
             self.thread_for.clear();
             self.thread_hits.clear();
             return;
@@ -420,7 +438,7 @@ impl CommandPalette {
                             &idx.entries,
                             &idx.stamps,
                             &query_for_search,
-                            12,
+                            BODY_HIT_LIMIT,
                             move || gen_for_scan.load(Ordering::Relaxed) != generation,
                         )
                     } else if let Some(root) = root {
@@ -429,8 +447,8 @@ impl CommandPalette {
                         wb_host::search_kb_content_cancellable(
                             std::path::Path::new(&root),
                             &query_for_search,
-                            400,
-                            12,
+                            BODY_SCAN_FILE_LIMIT,
+                            BODY_HIT_LIMIT,
                             move || gen_for_scan.load(Ordering::Relaxed) != generation,
                         )
                         .unwrap_or_default()
@@ -467,6 +485,8 @@ impl CommandPalette {
                     return;
                 }
                 this.body_for = query.clone();
+                // 命中数正好等于上限就是可能还有更多（搜索本身不报是否截断）。
+                this.body_truncated = hits.len() >= BODY_HIT_LIMIT;
                 this.body_hits = hits
                     .into_iter()
                     .map(|hit| {
@@ -767,6 +787,20 @@ impl Render for CommandPalette {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = self.filtered(cx);
         let entity = cx.weak_entity();
+        // 结果被上限截断时在底部说明，而不是静默「搜不到 / 看不到」。
+        let mut hints: Vec<String> = Vec::new();
+        if self.body_truncated
+            && self
+                .body_for
+                .eq_ignore_ascii_case(self.query.read(cx).value().trim())
+        {
+            hints.push(format!(
+                "正文匹配只显示前 {BODY_HIT_LIMIT} 条，加长关键词可缩小范围"
+            ));
+        }
+        if self.kb_index.as_ref().is_some_and(|idx| idx.truncated) {
+            hints.push(format!("知识库文件只索引了前 {KB_INDEX_LIMIT} 篇"));
+        }
 
         div()
             .absolute()
@@ -832,7 +866,15 @@ impl Render for CommandPalette {
                                     }
                                 })
                         }),
-                    )),
+                    ))
+                    .when(!hints.is_empty(), |panel| {
+                        panel.child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(hints.join(" · ")),
+                        )
+                    }),
             )
     }
 }

@@ -1,7 +1,7 @@
 use crate::paths::{
-    AGENT_MESSAGES_DIR, AGENT_MESSAGES_FILE, CREDENTIALS_FILE, EXPORTS_DIR, PREFS_FILE,
-    PROVIDERS_FILE, STORE_FILE, THEME_FILE, ensure_data_dir, prefs_path, resolve_data_dir,
-    store_path, theme_path,
+    AGENT_MESSAGES_DIR, AGENT_MESSAGES_FILE, ARCHIVE_DIR, CREDENTIALS_FILE, EXPORTS_DIR,
+    PREFS_FILE, PROVIDERS_FILE, STORE_FILE, THEME_FILE, ensure_data_dir, prefs_path,
+    resolve_data_dir, store_path, theme_path,
 };
 use crate::repository::MemoryWorkbenchRepository;
 use crate::snapshot::WorkbenchSnapshot;
@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use wb_domain::{AgentMessage, AppPrefs, ThemeModePref};
+use wb_domain::{AgentMessage, AppPrefs, Task, ThemeModePref};
 
 fn prefs_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -822,6 +822,73 @@ where
 /// `agent_messages_serial` is [`MemoryWorkbenchRepository::agent_messages_serial`]
 /// of the repository the snapshot came from: the transcript file is rewritten
 /// only when it is newer than what is already on disk.
+/// 一次「归档旧完成任务」的结果。
+pub struct TaskArchiveReport {
+    /// 移出仓库的任务数（含子任务）。
+    pub archived: usize,
+    /// 留档文件；没有可归档任务时为 `None`。
+    pub path: Option<PathBuf>,
+    /// 留档文件字节数。
+    pub bytes: usize,
+}
+
+/// 把完成时间早于 `cutoff_ms` 的任务（整棵子树都达标才算）移出仓库，
+/// 先写一份留档到 `<数据>/archive/done-tasks-<stamp>.json`，再 `delete_task`
+/// （带删除墓碑，多设备同步时不会把旧任务又带回来）。
+///
+/// 调用方必须是持有权威仓库的 UI 线程（`AppState`），随后自行落盘。
+pub fn archive_done_tasks(
+    repo: &mut MemoryWorkbenchRepository,
+    cutoff_ms: i64,
+) -> Result<TaskArchiveReport> {
+    let dir = resolve_data_dir()?;
+    archive_done_tasks_into(&dir, repo, cutoff_ms)
+}
+
+/// Same as [`archive_done_tasks`], but with an explicit data directory (tests / migrations).
+pub fn archive_done_tasks_into(
+    data_dir: &Path,
+    repo: &mut MemoryWorkbenchRepository,
+    cutoff_ms: i64,
+) -> Result<TaskArchiveReport> {
+    let tasks = repo.archivable_done_tasks(cutoff_ms);
+    if tasks.is_empty() {
+        return Ok(TaskArchiveReport {
+            archived: 0,
+            path: None,
+            bytes: 0,
+        });
+    }
+    let dir = data_dir.join(ARCHIVE_DIR);
+    fs::create_dir_all(&dir).with_context(|| format!("创建归档目录失败: {}", dir.display()))?;
+    let now = wb_domain::now_ms();
+    let stamp = wb_domain::format_local_stamp(now);
+    let path = dir.join(format!("done-tasks-{stamp}.json"));
+    let payload = DoneTasksArchive {
+        archived_at: now,
+        cutoff_ms,
+        tasks: &tasks,
+    };
+    let json = serde_json::to_string_pretty(&payload).context("序列化归档任务失败")?;
+    write_text_atomic(&path, &json)?;
+    for task in &tasks {
+        repo.delete_task(&task.id);
+    }
+    Ok(TaskArchiveReport {
+        archived: tasks.len(),
+        path: Some(path),
+        bytes: json.len(),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DoneTasksArchive<'a> {
+    archived_at: i64,
+    cutoff_ms: i64,
+    tasks: &'a [Task],
+}
+
 pub fn save_snapshot(snap: WorkbenchSnapshot, agent_messages_serial: u64) -> Result<SaveStatus> {
     let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
     save_snapshot_unlocked(snap, agent_messages_serial)
@@ -2360,5 +2427,39 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().starts_with("pre-restore-"));
         assert!(kept, "旧分片也要留一份");
+    }
+
+    #[test]
+    fn archive_done_tasks_writes_archive_and_records_tombstones() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut repo = MemoryWorkbenchRepository::new();
+        let mut old = repo.create_task("很久前完成的", None);
+        old.is_done = true;
+        old.done_on = Some(1_000);
+        old.updated_at = 1_000;
+        repo.upsert_task(old.clone());
+        let kept = repo.create_task("还没做的", None);
+
+        let report = archive_done_tasks_into(dir.path(), &mut repo, 10_000).unwrap();
+        assert_eq!(report.archived, 1);
+        let path = report.path.expect("archive path");
+        assert!(path.starts_with(dir.path().join(ARCHIVE_DIR)));
+        let text = fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["tasks"][0]["title"], "很久前完成的");
+        assert_eq!(report.bytes, text.len());
+        // 归档出去的任务被删掉，并留了删除墓碑；没归档的还在。
+        assert!(repo.get_task(&old.id).is_none());
+        assert!(repo.get_task(&kept.id).is_some());
+        assert!(
+            repo.export_snapshot()
+                .tombstones
+                .iter()
+                .any(|t| t.id == old.id)
+        );
+        // 没东西可归档时不建文件。
+        let again = archive_done_tasks_into(dir.path(), &mut repo, 10_000).unwrap();
+        assert_eq!(again.archived, 0);
+        assert!(again.path.is_none());
     }
 }

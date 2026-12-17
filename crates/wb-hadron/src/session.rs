@@ -4,7 +4,7 @@
 //! `/rename` 完全一致：`/clear` 归档 field 时名字会随文件一起被带走，不需要
 //! 额外的 sidecar 文件，也不会有两处状态不一致的问题。
 
-use hadron_lattice::{io, Actor, Event, Kind};
+use hadron_lattice::{Actor, Event, Kind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,12 +43,42 @@ pub fn random_session_name() -> String {
     name
 }
 
+/// 逐行扫 field，只返回最后一次 `session_name` 事件里的名字（空白名忽略）。
+///
+/// 不走 `hadron_lattice::io::read_events`：上游的字段缓存是进程级无上限的
+/// `HashMap<PathBuf, Vec<Event>>`，列出归档会话时逐个 field 调它会把**全部**
+/// 归档会话的完整事件留在内存里（4.0.18）。这里按行读、只对可能是
+/// `session_name` 的行做 JSON 解析，内存只占一行。
+pub fn scan_last_session_name(field_path: &Path) -> Option<String> {
+    use std::io::BufRead as _;
+    let file = std::fs::File::open(field_path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    let mut last: Option<String> = None;
+    for line in reader.lines().map_while(Result::ok) {
+        // 快速跳过：大部分行是 message / status。只需容忍紧凑与带空格的两种写法。
+        if !line.contains("session_name") {
+            continue;
+        }
+        let Ok(event) = serde_json::from_str::<Event>(&line) else {
+            continue;
+        };
+        if let Kind::SessionName { name } = &event.kind {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                last = Some(trimmed.to_string());
+            }
+        }
+    }
+    last
+}
+
 /// 读取 field 里记录过的会话名；多次重命名时以最后一次为准。
 ///
 /// 读取失败（文件不存在 / 损坏）时返回 `None`，调用方自行回退到目录 id。
 ///
 /// 结果按 `(len, mtime)` 缓存：打开会话 + 刷新左栏会在同一帧里问同一个 field
-/// 好几次，而上游 `read_events` 命中缓存时返回的是整份事件的深拷贝。
+/// 好几次；缓存命中不读盘。内容变了走 [`scan_last_session_name`]，
+/// 不会把整份事件拉进上游的进程级缓存。
 pub fn read_session_name(field_path: &Path) -> Option<String> {
     let meta = std::fs::metadata(field_path).ok()?;
     let len = meta.len();
@@ -61,8 +91,7 @@ pub fn read_session_name(field_path: &Path) -> Option<String> {
             }
         }
     }
-    let events = io::read_events(field_path).ok()?;
-    let name = session_name_from_events(&events);
+    let name = scan_last_session_name(field_path);
     if let Ok(mut guard) = cache.lock() {
         if guard.len() >= SESSION_NAME_CACHE_CAP && !guard.contains_key(field_path) {
             guard.clear();
@@ -172,6 +201,49 @@ pub fn ensure_session_name(field_path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_last_session_name_skips_lines_that_mention_the_word() {
+        let dir = std::env::temp_dir().join(format!(
+            "wb-session-scan-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("tempdir");
+        let field = dir.join("field.jsonl");
+        // 一条正文里带 `session_name` 的消息 + 一条真正的改名事件：只认后者。
+        let noisy = Event::new(
+            Actor::Human,
+            None,
+            Kind::Message {
+                body: "explain how session_name works".into(),
+            },
+        );
+        let mut buf = serde_json::to_string(&noisy).unwrap();
+        buf.push('\n');
+        let named = Event::new(
+            Actor::Human,
+            None,
+            Kind::SessionName {
+                name: "real-name".into(),
+            },
+        );
+        buf.push_str(&serde_json::to_string(&named).unwrap());
+        buf.push('\n');
+        std::fs::write(&field, buf).unwrap();
+        assert_eq!(scan_last_session_name(&field).as_deref(), Some("real-name"));
+
+        // 再重命名一次后以最后一次非空名为准，空白名被忽略。
+        rename_session(&field, "  ").expect("blank rename ignored");
+        assert_eq!(scan_last_session_name(&field).as_deref(), Some("real-name"));
+        rename_session(&field, "second").expect("rename");
+        assert_eq!(scan_last_session_name(&field).as_deref(), Some("second"));
+        assert!(scan_last_session_name(&dir.join("missing.jsonl")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn random_names_are_eight_chars_and_unique_enough() {

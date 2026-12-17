@@ -719,6 +719,33 @@ impl SettingsPane {
         cx.notify();
     }
 
+    /// 把 6 个月前完成的任务归档到 `<数据目录>/archive/done-tasks-<stamp>.json`；
+    /// 仓库侧走 `delete_task`（带删除墓碑），多设备同步时不会把旧任务又带回来。
+    fn archive_old_done_tasks_here(&mut self, cx: &mut Context<Self>) {
+        const ARCHIVE_AGE_MS: i64 = 6 * 30 * 24 * 3600 * 1000;
+        let cutoff = wb_domain::now_ms() - ARCHIVE_AGE_MS;
+        match self
+            .state
+            .with_mut(|s| wb_store::archive_done_tasks(&mut s.repo, cutoff))
+        {
+            Ok(report) if report.archived > 0 => {
+                self.state.persist_if_dirty();
+                let path = report
+                    .path
+                    .as_deref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                self.data_msg = format!(
+                    "已归档 {} 个 6 个月前完成的任务到 {path}（原文件可从备份 / 副本里找回）",
+                    report.archived
+                );
+            }
+            Ok(_) => self.data_msg = "没有 6 个月前已完成的任务需要归档".into(),
+            Err(e) => self.data_msg = format!("归档失败：{e}"),
+        }
+        cx.notify();
+    }
+
     /// 清理 30 天前的会话正文（保留最近上下文）；每日备份在写盘前已存过旧内容。
     fn cleanup_old_messages_here(&mut self, cx: &mut Context<Self>) {
         const CLEANUP_AGE_MS: i64 = 30 * 24 * 3600 * 1000;
@@ -2953,6 +2980,7 @@ fn data_page(
     let export_snapshot = entity.clone();
     let merge_snapshot = entity.clone();
     let cleanup_messages = entity.clone();
+    let archive_done = entity.clone();
     let restore = entity;
     SettingPage::new("数据")
         .icon(Icon::new(IconName::HardDrive))
@@ -3007,6 +3035,7 @@ fn data_page(
                         let migrate = migrate.clone();
                         let restore = restore.clone();
                         let cleanup_messages = cleanup_messages.clone();
+                        let archive_done = archive_done.clone();
                         let data_msg = data_msg.clone();
                         v_flex()
                             .gap_2()
@@ -3097,6 +3126,21 @@ fn data_page(
                                             cleanup_messages
                                                 .update(cx, |this, cx| {
                                                     this.cleanup_old_messages_here(cx)
+                                                })
+                                                .ok();
+                                        }),
+                                ),
+                            )
+                            .child(
+                                h_flex().gap_2().flex_wrap().child(
+                                    Button::new("archive-done-tasks")
+                                        .small()
+                                        .ghost()
+                                        .label("归档 6 个月前已完成的任务")
+                                        .on_click(move |_, _, cx| {
+                                            archive_done
+                                                .update(cx, |this, cx| {
+                                                    this.archive_old_done_tasks_here(cx)
                                                 })
                                                 .ok();
                                         }),

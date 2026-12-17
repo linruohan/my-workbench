@@ -25,8 +25,8 @@ use wb_domain::{
     format_local_stamp, is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
 };
 use wb_host::{
-    KbFileStamp, create_markdown, list_files_recursive, read_text, search_kb_content_cancellable,
-    search_kb_indexed_cancellable, write_text,
+    KbFileStamp, create_markdown, list_files_recursive_capped, read_text,
+    search_kb_content_cancellable, search_kb_indexed_cancellable, write_text,
 };
 
 actions!(
@@ -108,6 +108,8 @@ pub struct KnowledgePane {
     /// `(len, mtime)` captured with `files`: the search reuses it as its cache key
     /// instead of one `stat` per file per keystroke.
     file_meta: Arc<HashMap<String, KbFileStamp>>,
+    /// 列目录撞到 `KB_FILE_LIMIT`：库里还有文件没列出来，树下面给一行提示。
+    files_truncated: bool,
     /// Bumps when the file list or content-search hits change.
     listing_rev: u64,
     tree_sig: String,
@@ -210,6 +212,7 @@ impl KnowledgePane {
             files: Vec::new(),
             wikilink_index: WikilinkIndex::default(),
             file_meta: Arc::new(HashMap::new()),
+            files_truncated: false,
             listing_rev: 0,
             tree_sig: String::new(),
             tree_nodes: Vec::new(),
@@ -1025,6 +1028,7 @@ impl KnowledgePane {
             self.files.clear();
             self.wikilink_index = WikilinkIndex::default();
             self.file_meta = Arc::new(HashMap::new());
+            self.files_truncated = false;
             self.listing_rev = self.listing_rev.wrapping_add(1);
             self.outgoing_dirty = true;
             return;
@@ -1033,15 +1037,16 @@ impl KnowledgePane {
         cx.spawn(async move |this, cx| {
             let entries = cx
                 .background_executor()
-                .spawn(
-                    async move { list_files_recursive(&root, KB_FILE_LIMIT).unwrap_or_default() },
-                )
+                .spawn(async move {
+                    list_files_recursive_capped(&root, KB_FILE_LIMIT).unwrap_or_default()
+                })
                 .await;
             this.update(cx, |this, cx| {
                 let current = this.root().map(|p| p.to_string_lossy().to_string());
                 if current.as_deref() != Some(root_key.as_str()) {
                     return;
                 }
+                let (entries, truncated) = entries;
                 let files: Vec<(String, String)> = entries
                     .iter()
                     .map(|e| (e.path.clone(), e.relative.clone()))
@@ -1053,8 +1058,13 @@ impl KnowledgePane {
                 // 定时重扫常见情况是外部没改动：内容完全一致时不重建索引、
                 // 不 bump listing_rev，免得无谓地重算文件树与搜索。
                 if this.files == files && *this.file_meta == meta {
+                    if this.files_truncated != truncated {
+                        this.files_truncated = truncated;
+                        cx.notify();
+                    }
                     return;
                 }
+                this.files_truncated = truncated;
                 this.files = files;
                 this.wikilink_index = WikilinkIndex::build(&this.files);
                 this.file_meta = Arc::new(meta);
@@ -2761,6 +2771,7 @@ impl Render for KnowledgePane {
         let preview_zoom = self.preview_zoom;
         let table_wrap = self.table_wrap;
         let find_open = self.find_open;
+        let files_truncated = self.files_truncated;
         let find_word = self.find_word;
         let find_case = self.find_case;
         let find_regex = self.find_regex;
@@ -2852,6 +2863,16 @@ impl Render for KnowledgePane {
                         }
                     })
                     .child(Input::new(&self.filter).cleanable(true))
+                    .when(files_truncated, |col| {
+                        col.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(format!(
+                                    "库里文件超过 {KB_FILE_LIMIT} 篇，只列出前 {KB_FILE_LIMIT} 篇；链接解析与搜索也只覆盖这部分"
+                                )),
+                        )
+                    })
                     .child(if tree_rows.is_empty() {
                         div()
                             .text_xs()
