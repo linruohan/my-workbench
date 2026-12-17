@@ -11,6 +11,9 @@ pub const PROVIDERS_FILE: &str = "providers.json";
 /// Manual backups live under `<data>/exports/`.
 pub const EXPORTS_DIR: &str = "exports";
 pub const AGENT_MESSAGES_FILE: &str = "agent_messages.json";
+/// 会话正文按会话分片存放在这个目录下：`agent_messages/<thread>.json`。
+/// 旧的单文件 `agent_messages.json` 只作为迁移来源 / 留档。
+pub const AGENT_MESSAGES_DIR: &str = "agent_messages";
 /// Written under the *default* data dir to point at a custom location.
 pub const DATA_REDIRECT_FILE: &str = "data-redirect.txt";
 /// Optional process override: `WB_DATA_DIR=/path/to/dir`

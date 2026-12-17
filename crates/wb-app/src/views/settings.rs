@@ -719,6 +719,24 @@ impl SettingsPane {
         cx.notify();
     }
 
+    /// 清理 30 天前的会话正文（保留最近上下文）；每日备份在写盘前已存过旧内容。
+    fn cleanup_old_messages_here(&mut self, cx: &mut Context<Self>) {
+        const CLEANUP_AGE_MS: i64 = 30 * 24 * 3600 * 1000;
+        let cutoff = wb_domain::now_ms() - CLEANUP_AGE_MS;
+        let removed = self
+            .state
+            .with_mut(|s| s.repo.prune_agent_messages_before(cutoff));
+        if removed > 0 {
+            self.state.persist_if_dirty();
+        }
+        self.data_msg = if removed > 0 {
+            format!("已清理 {removed} 条 30 天前的会话正文（清理前的数据保留在每日备份里）")
+        } else {
+            "没有早于 30 天的会话正文需要清理".into()
+        };
+        cx.notify();
+    }
+
     fn backup_data_here(&mut self, cx: &mut Context<Self>) {
         self.data_msg = match wb_store::backup_core_data() {
             Ok(dest) => {
@@ -2934,6 +2952,7 @@ fn data_page(
     let migrate = entity.clone();
     let export_snapshot = entity.clone();
     let merge_snapshot = entity.clone();
+    let cleanup_messages = entity.clone();
     let restore = entity;
     SettingPage::new("数据")
         .icon(Icon::new(IconName::HardDrive))
@@ -2987,6 +3006,7 @@ fn data_page(
                         let restore_pick = restore_pick.clone();
                         let migrate = migrate.clone();
                         let restore = restore.clone();
+                        let cleanup_messages = cleanup_messages.clone();
                         let data_msg = data_msg.clone();
                         v_flex()
                             .gap_2()
@@ -3066,6 +3086,21 @@ fn data_page(
                                                 }),
                                         )
                                     }),
+                            )
+                            .child(
+                                h_flex().gap_2().flex_wrap().child(
+                                    Button::new("cleanup-messages")
+                                        .small()
+                                        .ghost()
+                                        .label("清理 30 天前的会话正文")
+                                        .on_click(move |_, _, cx| {
+                                            cleanup_messages
+                                                .update(cx, |this, cx| {
+                                                    this.cleanup_old_messages_here(cx)
+                                                })
+                                                .ok();
+                                        }),
+                                ),
                             )
                             .when(!data_msg.is_empty(), |col| {
                                 col.child(div().text_sm().text_color(muted).child(data_msg))

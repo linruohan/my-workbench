@@ -356,7 +356,7 @@ impl AppState {
             let snap = if messages_serial == messages_serial_on_disk() {
                 s.repo.export_snapshot_index_only()
             } else {
-                s.repo.export_snapshot()
+                s.repo.export_snapshot_for_save()
             };
             s.repo.clear_dirty();
             Some((snap, messages_serial))

@@ -278,6 +278,10 @@ impl WorkspaceEntry {
 ///
 /// 并行多会话的关键就在这里：每个会话对应 `<repo>/.hadron/sessions/<id>/`
 /// （或工作区默认的 `<repo>/.hadron/`），彼此不共享 field，因此可以各聊各的。
+/// 会话池同时打开的会话上限：每个会话一份 chamber 投影、一份 lattice 事件缓存
+/// 和（可能）一个 wb-gluon 守护进程，不设上限时内存与进程数随打开数线性增长。
+const MAX_OPEN_SESSIONS: usize = 6;
+
 struct OpenSession {
     /// 所属工作区在 `workspaces` 里的下标。
     workspace: usize,
@@ -289,6 +293,8 @@ struct OpenSession {
     field_path: std::path::PathBuf,
     /// 该会话自己的聊天区实例。
     chamber: Entity<wb_hadron::app::Chamber>,
+    /// 最近一次被激活 / 打开的序号，会话池满时据此淘汰最久未用（LRU）。
+    last_used: u64,
     /// 本进程为该会话拉起的守护进程句柄（已有守护进程时为 None）。
     _gluon: Option<std::process::Child>,
 }
@@ -599,6 +605,8 @@ pub struct WorkbenchApp {
     open_sessions: Vec<OpenSession>,
     /// 前台会话在 `open_sessions` 中的下标。
     active_session: Option<usize>,
+    /// 会话池 LRU 计数：每次打开 / 切到前台加一。
+    session_use_seq: u64,
     /// 目录选择器回调拿不到 window，先存下来，等渲染时再延后一帧激活。
     pending_workspace_root: Option<std::path::PathBuf>,
     /// 当前打开的重命名弹窗（同一时间只允许一个）。
@@ -807,6 +815,7 @@ impl WorkbenchApp {
             active_workspace,
             open_sessions: Vec::new(),
             active_session: None,
+            session_use_seq: 0,
             pending_workspace_root: None,
             rename: None,
             prefs_save_pending: false,
@@ -990,6 +999,11 @@ impl WorkbenchApp {
         self.state.remember_session();
         // 通知面板只需要「最近 + 未处理」的，旧条目定期清掉，否则快照只会越来越胖。
         let pruned = self.state.with_mut(|s| s.repo.prune_notifications(now));
+        // 知识库面板一直开着时也定期感知外部新建 / 删除 / 改名的文件。
+        if self.state.with(|s| s.nav == AppNav::Knowledge) {
+            self.knowledge
+                .update(cx, |pane, cx| pane.rescan_if_stale(cx));
+        }
         self.state.persist_if_dirty();
         if timing || has_due || pruned > 0 {
             cx.notify();
@@ -1289,6 +1303,7 @@ impl WorkbenchApp {
             .position(|session| session.belongs_to(workspace) && session.session_id == session_id)
         {
             self.active_session = Some(index);
+            self.touch_open_session(index);
             if focus {
                 self.set_nav(AppNav::Agent, cx);
             } else {
@@ -1296,8 +1311,12 @@ impl WorkbenchApp {
             }
             return;
         }
+        // 会话池有上限：每个打开的会话都占一份 chamber 投影、lattice 事件缓存
+        // 和一个 wb-gluon 守护进程。满了先关掉最久未用的非前台会话（只关界面，
+        // 磁盘上的 field 保留，下次点开还能恢复）。
         let root = entry.root.clone();
         let field = session_field_path(entry, session_id);
+        self.evict_lru_session(cx);
         // 先保证会话有名字（8 位随机串），标签栏与左栏立即能显示有意义的内容。
         let label = wb_hadron::session::ensure_session_name(&field)
             .unwrap_or_else(|| session_id.to_string());
@@ -1317,12 +1336,14 @@ impl WorkbenchApp {
                 })
                 .detach();
         }
+        let last_used = self.next_session_use();
         self.open_sessions.push(OpenSession {
             workspace,
             session_id: session_id.to_string(),
             label,
             field_path: field,
             chamber,
+            last_used,
             _gluon: None,
         });
         self.active_session = Some(self.open_sessions.len() - 1);
@@ -1340,7 +1361,42 @@ impl WorkbenchApp {
             return;
         }
         self.active_session = Some(index);
+        self.touch_open_session(index);
         self.set_nav(AppNav::Agent, cx);
+    }
+
+    fn next_session_use(&mut self) -> u64 {
+        self.session_use_seq = self.session_use_seq.wrapping_add(1);
+        self.session_use_seq
+    }
+
+    fn touch_open_session(&mut self, index: usize) {
+        let seq = self.next_session_use();
+        if let Some(session) = self.open_sessions.get_mut(index) {
+            session.last_used = seq;
+        }
+    }
+
+    /// 打开新会话前腾一个位置：关掉最久未用的非前台会话。
+    fn evict_lru_session(&mut self, cx: &mut Context<Self>) {
+        if self.open_sessions.len() < MAX_OPEN_SESSIONS {
+            return;
+        }
+        let Some(victim) = self
+            .open_sessions
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != self.active_session)
+            .min_by_key(|(_, session)| session.last_used)
+            .map(|(index, _)| index)
+        else {
+            return;
+        };
+        log::info!(
+            "会话池已满（{MAX_OPEN_SESSIONS}），关闭最久未用的会话: {}",
+            self.open_sessions[victim].session_id
+        );
+        self.close_open_session(victim, cx);
     }
 
     /// 关闭一个已打开的会话（只关界面，不动磁盘上的 field，下次还能再打开）。
@@ -1611,6 +1667,11 @@ impl WorkbenchApp {
             }
             s.active_tag_id = None;
         });
+        if nav == AppNav::Knowledge {
+            // 切回知识库时重扫一次外部改动（内部有 2s 节流）。
+            self.knowledge
+                .update(cx, |pane, cx| pane.rescan_if_stale(cx));
+        }
         self.state.remember_session();
         cx.notify();
     }

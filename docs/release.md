@@ -83,7 +83,7 @@ SemVer `MAJOR.MINOR.PATCH`：
 - 提醒与定时任务依赖应用进程运行，退出后不触发；关机 / 休眠期间的提醒不会补发，重启后逾期的提醒一次性进通知中心。
 - 系统通知开关未接线，仅有应用内通知。
 - 知识库正文检索为文件扫描（非 SQLite FTS5）：文件内容有内存缓存、大库走多线程，但首次搜一个大库仍会偏慢。
-- 业务数据主路径是 `workbench.json` + `agent_messages.json` 的 JSON 快照（改动去抖后由后台线程整份写入），SQLite 仓储只用于实验与测试。
+- 业务数据主路径是 `workbench.json` + 会话正文分片 `agent_messages/<thread>.json` 的 JSON 快照（改动去抖后由后台线程写入，会话正文只重写有改动的会话分片），SQLite 仓储只用于实验与测试。
 - 本地语音 / OCR 模型不随包，首次使用需联网下载。
 - Office 转 PDF 依赖外部 libreoffice-kit，缺失时该工具不可用。
 - 第二设备同步未实现。
@@ -91,7 +91,7 @@ SemVer `MAJOR.MINOR.PATCH`：
 ## 6. 回滚
 
 1. 撤回 Release 与标签，重新上传上一版本安装包。
-2. 若新版本已写坏快照：用发版前备份的 `%APPDATA%\my-workbench` 覆盖恢复；应用本身也留有每日滚动备份（`workbench.bak.<day>.json`、`agent_messages.bak.<day>.json`，各 7 天）与损坏文件留档（`*.corrupt-<stamp>.json`）。
+2. 若新版本已写坏快照：用发版前备份的 `%APPDATA%\my-workbench` 覆盖恢复；应用本身也留有每日滚动备份（`workbench.bak.<day>.json`、`agent_messages.bak.<day>.json`，各 7 天）与损坏文件留档（`*.corrupt-<stamp>.json`）。旧版单文件 `agent_messages.json` 会在首次启动时迁移成 `agent_messages/<thread>.json` 分片，原文件改名为 `agent_messages.migrated-<stamp>.json`（留档不删）。
 3. 数据格式升级必须单独发版并在 Release Notes 标注「降级需恢复备份」。
 4. 回滚后确认 `workbench.json` 可被旧版本读取；若不能，发布修复版并附恢复步骤。
 

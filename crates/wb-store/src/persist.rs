@@ -1,6 +1,7 @@
 use crate::paths::{
-    AGENT_MESSAGES_FILE, CREDENTIALS_FILE, EXPORTS_DIR, PREFS_FILE, PROVIDERS_FILE, STORE_FILE,
-    THEME_FILE, ensure_data_dir, prefs_path, resolve_data_dir, store_path, theme_path,
+    AGENT_MESSAGES_DIR, AGENT_MESSAGES_FILE, CREDENTIALS_FILE, EXPORTS_DIR, PREFS_FILE,
+    PROVIDERS_FILE, STORE_FILE, THEME_FILE, ensure_data_dir, prefs_path, resolve_data_dir,
+    store_path, theme_path,
 };
 use crate::repository::MemoryWorkbenchRepository;
 use crate::snapshot::WorkbenchSnapshot;
@@ -33,12 +34,31 @@ const MAIN_BACKUP_PREFIX: &str = "workbench.bak.";
 const AGENT_BACKUP_PREFIX: &str = "agent_messages.bak.";
 const BACKUP_PREFIXES: [&str; 2] = [MAIN_BACKUP_PREFIX, AGENT_BACKUP_PREFIX];
 
-/// Transcript payload of `agent_messages.json`.
+/// Transcript payload of the legacy single `agent_messages.json` (and of the
+/// daily backup files, which keep the same combined format).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AgentMessagesFile {
     #[serde(default)]
     messages: Vec<AgentMessage>,
+}
+
+/// One thread's transcript shard: `agent_messages/<thread>.json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentMessagesShard {
+    #[serde(default)]
+    thread_id: String,
+    #[serde(default)]
+    messages: Vec<AgentMessage>,
+}
+
+/// Borrowed shard payload for writing without cloning the message list.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentMessagesShardRef<'a> {
+    thread_id: &'a str,
+    messages: &'a [AgentMessage],
 }
 
 /// Serial of the transcript contents the last successful write stored. Lets a
@@ -163,8 +183,11 @@ fn load_store_at(path: &Path) -> (MemoryWorkbenchRepository, Option<String>, boo
                 );
                 repo.mark_agent_messages_dirty();
                 let serial = repo.agent_messages_serial();
-                match save_snapshot_unlocked(repo.export_snapshot(), serial) {
-                    Ok(_) => repo.clear_dirty(),
+                match save_snapshot_into(dir, repo.export_snapshot(), serial) {
+                    Ok(_) => {
+                        repo.clear_dirty();
+                        repo.clear_message_dirty();
+                    }
                     Err(e) => {
                         let line = format!("会话迁移写盘失败（{e}），下次保存会重试");
                         notice = Some(match notice {
@@ -255,6 +278,7 @@ pub fn merge_snapshot_from_file(
     let dir = store.parent().unwrap_or_else(|| Path::new("."));
     save_snapshot_into(dir, repo.export_snapshot(), serial)?;
     repo.clear_dirty();
+    repo.clear_message_dirty();
     let conflict = if report.conflicts.is_empty() {
         None
     } else {
@@ -319,6 +343,7 @@ fn apply_peer_file_on_load(repo: &mut MemoryWorkbenchRepository, dir: &Path) -> 
     let serial = repo.agent_messages_serial();
     let save_err = save_snapshot_into(dir, repo.export_snapshot(), serial).err();
     repo.clear_dirty();
+    repo.clear_message_dirty();
 
     let mut line = format!(
         "已合并 {PEER_FILE}：新增 {} / 更新 {} / 本机删除 {} / 冲突 {}。",
@@ -410,82 +435,345 @@ fn restore_from_backups(repo: &mut MemoryWorkbenchRepository, dir: &Path) -> Opt
 /// Transcript sidecar: parsed messages, plus a notice when it had to be
 /// quarantined or restored.
 fn load_agent_messages(dir: &Path) -> AgentMessagesLoad {
-    let path = dir.join(AGENT_MESSAGES_FILE);
-    if !path.is_file() {
-        return AgentMessagesLoad {
-            messages: Vec::new(),
-            notice: None,
-            needs_write: false,
-        };
-    }
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) => {
-            return AgentMessagesLoad {
-                messages: Vec::new(),
-                notice: Some(format!(
+    let mut by_id: HashMap<String, AgentMessage> = HashMap::new();
+    let mut notices: Vec<String> = Vec::new();
+    let mut needs_write = false;
+
+    // 1) 旧单文件 `agent_messages.json`：读出来合并进分片，并在下次保存时迁移。
+    let legacy_path = dir.join(AGENT_MESSAGES_FILE);
+    if legacy_path.is_file() {
+        match fs::read_to_string(&legacy_path) {
+            Ok(text) if text.trim().is_empty() => {
+                needs_write = true;
+            }
+            Ok(text) => match serde_json::from_str::<AgentMessagesFile>(&text) {
+                Ok(file) => {
+                    for message in file.messages {
+                        by_id.insert(message.id.clone(), message);
+                    }
+                    needs_write = true;
+                }
+                Err(err) => {
+                    let isolated =
+                        quarantine_agent_file(dir, &legacy_path, "agent_messages.corrupt-");
+                    let mut restored: Option<(PathBuf, Vec<AgentMessage>)> = None;
+                    for backup in list_backups_for(dir, AGENT_BACKUP_PREFIX).into_iter().rev() {
+                        let Ok(text) = fs::read_to_string(&backup) else {
+                            continue;
+                        };
+                        if let Ok(file) = serde_json::from_str::<AgentMessagesFile>(&text) {
+                            restored = Some((backup, file.messages));
+                            break;
+                        }
+                    }
+                    match &restored {
+                        Some((backup, messages)) => notices.push(format!(
+                            "{AGENT_MESSAGES_FILE} 解析失败（{err}），{isolated}；已从 {} 恢复 {} 条会话记录。",
+                            backup.display(),
+                            messages.len()
+                        )),
+                        None => notices.push(format!(
+                            "{AGENT_MESSAGES_FILE} 解析失败（{err}），{isolated}；没有可用的会话备份。"
+                        )),
+                    }
+                    if let Some((_, messages)) = restored {
+                        for message in messages {
+                            by_id.insert(message.id.clone(), message);
+                        }
+                    }
+                    needs_write = true;
+                }
+            },
+            Err(e) => {
+                notices.push(format!(
                     "读取 {AGENT_MESSAGES_FILE} 失败：{e}。本次会话记录不可用，磁盘文件未被改动。"
-                )),
-                // 读不到就别写：用空内容盖掉暂时读不了的文件是纯损失。
-                needs_write: false,
-            };
+                ));
+            }
         }
-    };
-    if text.trim().is_empty() {
-        return AgentMessagesLoad {
-            messages: Vec::new(),
-            notice: None,
-            needs_write: true,
-        };
     }
-    match serde_json::from_str::<AgentMessagesFile>(&text) {
-        Ok(file) => AgentMessagesLoad {
-            messages: file.messages,
-            notice: None,
-            needs_write: false,
+
+    // 2) 分片目录 `agent_messages/<thread>.json`（同名消息以后者为准）。
+    let shard_dir = dir.join(AGENT_MESSAGES_DIR);
+    if shard_dir.is_dir() {
+        let mut files: Vec<PathBuf> = fs::read_dir(&shard_dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+            })
+            .collect();
+        files.sort();
+        for path in files {
+            let file_name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_string();
+            let parsed = match fs::read_to_string(&path) {
+                Ok(text) => {
+                    serde_json::from_str::<AgentMessagesShard>(&text).map_err(|e| e.to_string())
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            match parsed {
+                Ok(shard) => {
+                    for message in shard.messages {
+                        by_id.insert(message.id.clone(), message);
+                    }
+                }
+                Err(err) => {
+                    let isolated = quarantine_agent_file(dir, &path, "agent_messages.corrupt-");
+                    let thread_id = thread_id_from_shard_name(&file_name).unwrap_or_default();
+                    let mut recovered: Option<(PathBuf, Vec<AgentMessage>)> = None;
+                    if !thread_id.is_empty() {
+                        for backup in list_backups_for(dir, AGENT_BACKUP_PREFIX).into_iter().rev() {
+                            let Ok(text) = fs::read_to_string(&backup) else {
+                                continue;
+                            };
+                            if let Ok(file) = serde_json::from_str::<AgentMessagesFile>(&text) {
+                                let messages: Vec<AgentMessage> = file
+                                    .messages
+                                    .into_iter()
+                                    .filter(|message| message.thread_id == thread_id)
+                                    .collect();
+                                if !messages.is_empty() {
+                                    recovered = Some((backup, messages));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    match recovered {
+                        Some((backup, messages)) => {
+                            notices.push(format!(
+                                "会话分片 {file_name} 解析失败（{err}），{isolated}；已从 {} 恢复 {} 条。",
+                                backup.display(),
+                                messages.len()
+                            ));
+                            for message in messages {
+                                by_id.insert(message.id.clone(), message);
+                            }
+                        }
+                        None => notices.push(format!(
+                            "会话分片 {file_name} 解析失败（{err}），{isolated}；没有可用的备份。"
+                        )),
+                    }
+                    needs_write = true;
+                }
+            }
+        }
+    }
+
+    AgentMessagesLoad {
+        messages: by_id.into_values().collect(),
+        notice: if notices.is_empty() {
+            None
+        } else {
+            Some(notices.join(" "))
         },
-        Err(err) => {
-            let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
-            let mut dest = dir.join(format!("agent_messages.corrupt-{stamp}.json"));
-            let mut n = 1usize;
-            while dest.exists() {
-                dest = dir.join(format!("agent_messages.corrupt-{stamp}-{n}.json"));
-                n += 1;
+        needs_write,
+    }
+}
+
+/// Move a corrupt transcript file aside under `dir` (keeping the newest 5).
+fn quarantine_agent_file(dir: &Path, path: &Path, prefix: &str) -> String {
+    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let mut dest = dir.join(format!("{prefix}{stamp}.json"));
+    let mut n = 1usize;
+    while dest.exists() {
+        dest = dir.join(format!("{prefix}{stamp}-{n}.json"));
+        n += 1;
+    }
+    match fs::rename(path, &dest) {
+        Ok(()) => {
+            prune_corrupt_with_prefix(dir, prefix, 5);
+            format!("已另存为 {}", dest.display())
+        }
+        Err(e) => format!("另存损坏文件失败（{e}），原文件保持不动"),
+    }
+}
+
+/// File name for one thread's shard: percent-encode everything outside
+/// `[A-Za-z0-9_-]` so ids stay unique and path-safe; very long ids are
+/// truncated with a hash suffix.
+fn shard_file_name(thread_id: &str) -> String {
+    let mut out = String::new();
+    for byte in thread_id.as_bytes() {
+        if byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_' {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02x}"));
+        }
+    }
+    if out.is_empty() {
+        out.push_str("empty");
+    }
+    if out.len() > 120 {
+        use sha2::{Digest as _, Sha256};
+        let digest = Sha256::digest(thread_id.as_bytes());
+        let hash: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        out.truncate(100);
+        out.push('-');
+        out.push_str(&hash);
+    }
+    format!("{out}.json")
+}
+
+/// Inverse of [`shard_file_name`] for the non-truncated form (used to look up
+/// a corrupt shard's thread in the daily backup).
+fn thread_id_from_shard_name(name: &str) -> Option<String> {
+    let stem = name.strip_suffix(".json")?;
+    let bytes = stem.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok().filter(|id| !id.is_empty())
+}
+
+/// Combine whatever transcript content is currently on disk (legacy file +
+/// shards) into one list, for the daily backup. Tolerates unreadable shards.
+fn read_disk_messages(dir: &Path) -> Vec<AgentMessage> {
+    let mut by_id: HashMap<String, AgentMessage> = HashMap::new();
+    if let Ok(text) = fs::read_to_string(dir.join(AGENT_MESSAGES_FILE))
+        && let Ok(file) = serde_json::from_str::<AgentMessagesFile>(&text)
+    {
+        for message in file.messages {
+            by_id.insert(message.id.clone(), message);
+        }
+    }
+    if let Ok(entries) = fs::read_dir(dir.join(AGENT_MESSAGES_DIR)) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
             }
-            let isolated = match fs::rename(&path, &dest) {
-                Ok(()) => {
-                    prune_corrupt_with_prefix(dir, "agent_messages.corrupt-", 5);
-                    format!("已另存为 {}", dest.display())
-                }
-                Err(e) => format!("另存损坏文件失败（{e}），原文件保持不动"),
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
             };
-            let mut restored: Option<(PathBuf, Vec<AgentMessage>)> = None;
-            for backup in list_backups_for(dir, AGENT_BACKUP_PREFIX).into_iter().rev() {
-                let Ok(text) = fs::read_to_string(&backup) else {
-                    continue;
-                };
-                if let Ok(file) = serde_json::from_str::<AgentMessagesFile>(&text) {
-                    restored = Some((backup, file.messages));
-                    break;
+            if let Ok(shard) = serde_json::from_str::<AgentMessagesShard>(&text) {
+                for message in shard.messages {
+                    by_id.insert(message.id.clone(), message);
                 }
-            }
-            let notice = match &restored {
-                Some((backup, messages)) => format!(
-                    "{AGENT_MESSAGES_FILE} 解析失败（{err}），{isolated}；已从 {} 恢复 {} 条会话记录。",
-                    backup.display(),
-                    messages.len()
-                ),
-                None => format!(
-                    "{AGENT_MESSAGES_FILE} 解析失败（{err}），{isolated}；没有可用的会话备份。"
-                ),
-            };
-            AgentMessagesLoad {
-                messages: restored.map(|(_, messages)| messages).unwrap_or_default(),
-                notice: Some(notice),
-                needs_write: true,
             }
         }
     }
+    by_id.into_values().collect()
+}
+
+/// Once per day, save the pre-write transcript state to
+/// `agent_messages.bak.<day>.json` so a corrupt shard can be recovered.
+fn maybe_daily_messages_backup(dir: &Path) -> Result<()> {
+    let day = wb_domain::format_local_day(wb_domain::now_ms());
+    let backup = dir.join(format!("{AGENT_BACKUP_PREFIX}{day}.json"));
+    if backup.exists() {
+        return Ok(());
+    }
+    let has_legacy = dir.join(AGENT_MESSAGES_FILE).is_file();
+    let has_shards = dir.join(AGENT_MESSAGES_DIR).is_dir();
+    if !has_legacy && !has_shards {
+        return Ok(());
+    }
+    let messages = read_disk_messages(dir);
+    let json =
+        serde_json::to_string(&AgentMessagesFile { messages }).context("备份会话消息失败")?;
+    write_text_atomic(&backup, &json)?;
+    prune_backups(dir)?;
+    Ok(())
+}
+
+fn write_shard(shard_dir: &Path, thread_id: &str, messages: &[AgentMessage]) -> Result<usize> {
+    let path = shard_dir.join(shard_file_name(thread_id));
+    let shard = AgentMessagesShardRef {
+        thread_id,
+        messages,
+    };
+    let json = serde_json::to_string(&shard).context("序列化会话消息失败")?;
+    let bytes = json.len();
+    write_text_atomic(&path, &json)
+        .with_context(|| format!("写入会话分片失败: {}", path.display()))?;
+    Ok(bytes)
+}
+
+/// Write transcript shards: only threads listed in `dirty_threads` (or all
+/// threads when `rewrite_all`) are serialized; the legacy single file is
+/// archived after a successful migration so it is never merged back.
+fn write_transcripts(
+    dir: &Path,
+    messages: Vec<AgentMessage>,
+    dirty_threads: &[String],
+    rewrite_all: bool,
+) -> Result<usize> {
+    let shard_dir = dir.join(AGENT_MESSAGES_DIR);
+    maybe_daily_messages_backup(dir)?;
+    fs::create_dir_all(&shard_dir)
+        .with_context(|| format!("创建会话分片目录失败: {}", shard_dir.display()))?;
+
+    let mut by_thread: HashMap<String, Vec<AgentMessage>> = HashMap::new();
+    for message in messages {
+        by_thread
+            .entry(message.thread_id.clone())
+            .or_default()
+            .push(message);
+    }
+    for messages in by_thread.values_mut() {
+        messages.sort_by_key(|message| message.created_at);
+    }
+
+    let mut bytes = 0usize;
+    if rewrite_all {
+        // 整份重写：先清掉旧分片（其中可能有已删除 / 清空正文的会话）。
+        if let Ok(entries) = fs::read_dir(&shard_dir) {
+            for entry in entries.filter_map(|entry| entry.ok()) {
+                let path = entry.path();
+                if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+        for (thread_id, messages) in &by_thread {
+            bytes += write_shard(&shard_dir, thread_id, messages)?;
+        }
+    } else {
+        for thread_id in dirty_threads {
+            match by_thread.get(thread_id) {
+                Some(messages) => bytes += write_shard(&shard_dir, thread_id, messages)?,
+                None => {
+                    // 正文被清空 / 线程被删：移除对应分片。
+                    let target = shard_dir.join(shard_file_name(thread_id));
+                    match fs::remove_file(&target) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => {
+                            return Err(e).with_context(|| {
+                                format!("删除会话分片失败: {}", target.display())
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 旧单文件已迁移到分片：改名留档，避免下次启动又把旧内容合并回来。
+    let legacy = dir.join(AGENT_MESSAGES_FILE);
+    if legacy.is_file() {
+        let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+        let dest = dir.join(format!("agent_messages.migrated-{stamp}.json"));
+        fs::rename(&legacy, &dest)
+            .with_context(|| format!("旧会话文件改名留档失败: {}", legacy.display()))?;
+    }
+    Ok(bytes)
 }
 
 pub fn save_store(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
@@ -495,7 +783,8 @@ pub fn save_store(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
 
 fn save_store_unlocked(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
     let serial = repo.agent_messages_serial();
-    let status = save_snapshot_unlocked(repo.export_snapshot(), serial)?;
+    let snapshot = repo.export_snapshot_for_save();
+    let status = save_snapshot_unlocked(snapshot, serial)?;
     repo.clear_dirty();
     Ok(status)
 }
@@ -553,19 +842,22 @@ pub(crate) fn save_snapshot_into(
     messages_serial: u64,
 ) -> Result<SaveStatus> {
     let path = dir.join(STORE_FILE);
-    let messages_path = dir.join(AGENT_MESSAGES_FILE);
-    // 主快照永远不带消息；消息只走单独的侧文件。
+    // 主快照永远不带消息；消息只走按会话分片的侧文件。
     let messages = std::mem::take(&mut snap.agent_messages);
-    let write_messages = messages_serial != messages_serial_on_disk() || !messages_path.is_file();
+    let dirty_threads = std::mem::take(&mut snap.dirty_message_threads);
+    let rewrite_all = std::mem::take(&mut snap.rewrite_all_messages);
+    let legacy_exists = dir.join(AGENT_MESSAGES_FILE).is_file();
+    let serial_changed = messages_serial != messages_serial_on_disk();
+    // 没有逐线程脏信息但整体代次变了（写盘失败重试 / 外部快照）：按全量重写。
+    let rewrite_all = rewrite_all
+        || legacy_exists
+        || (serial_changed && dirty_threads.is_empty() && !messages.is_empty());
+    let want_write = rewrite_all || !dirty_threads.is_empty();
     // 先写会话，再写主快照：主文件是“最新状态”的入口，最后落盘才能保证
     // 崩溃时看到的是「旧会话 + 新索引」而不是「新索引 + 旧会话」。
     let mut messages_bytes = 0usize;
-    if write_messages {
-        maybe_daily_backup(&messages_path, AGENT_BACKUP_PREFIX)?;
-        let json =
-            serde_json::to_string(&AgentMessagesFile { messages }).context("序列化会话消息失败")?;
-        messages_bytes = json.len();
-        write_text_atomic(&messages_path, &json)?;
+    if want_write {
+        messages_bytes = write_transcripts(dir, messages, &dirty_threads, rewrite_all)?;
         LAST_WRITTEN_MESSAGES_SERIAL.store(messages_serial, Ordering::SeqCst);
     }
     maybe_daily_backup(&path, MAIN_BACKUP_PREFIX)?;
@@ -997,6 +1289,20 @@ fn copy_core_with_manifest(src: &Path, dest: &Path) -> Result<usize> {
             sha256: sha256_file(&from)?,
         });
     }
+    // 会话正文分片目录：`agent_messages/<thread>.json`，清单里用相对路径记录。
+    for (name, from) in shard_backup_files(src) {
+        let to = dest.join(&name);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("创建备份子目录失败: {}", parent.display()))?;
+        }
+        fs::copy(&from, &to).with_context(|| format!("备份失败: {}", from.display()))?;
+        files.push(BackupFileEntry {
+            name,
+            bytes: fs::metadata(&from).map(|m| m.len()).unwrap_or(0),
+            sha256: sha256_file(&from)?,
+        });
+    }
     if files.is_empty() {
         anyhow::bail!("数据目录中没有可备份的核心文件");
     }
@@ -1021,6 +1327,35 @@ pub fn backup_core_file_names() -> &'static [&'static str] {
         CREDENTIALS_FILE,
         PROVIDERS_FILE,
     ]
+}
+
+/// Transcript shard files under `src/agent_messages/`, as `(manifest name, path)`.
+fn shard_backup_files(src: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(src.join(AGENT_MESSAGES_DIR)) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+        })
+        .filter_map(|path| {
+            let file_name = path.file_name()?.to_str()?.to_string();
+            Some((format!("{AGENT_MESSAGES_DIR}/{file_name}"), path))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+/// 清单条目是否属于允许恢复的范围（顶层核心文件或分片目录下的 json）。
+fn is_backup_entry_name(name: &str) -> bool {
+    backup_core_file_names().contains(&name)
+        || (name.starts_with("agent_messages/")
+            && name.ends_with(".json")
+            && !name.contains("..")
+            && !name.contains('\\'))
 }
 
 /// Copy core JSON files into `<data>/exports/my-workbench-backup-<stamp>/`.
@@ -1068,7 +1403,7 @@ fn stage_restore_into(data: &Path, backup_dir: &Path) -> Result<RestoreReport> {
         anyhow::bail!("备份清单为空，拒绝恢复");
     }
     for entry in &manifest.files {
-        if !backup_core_file_names().contains(&entry.name.as_str()) {
+        if !is_backup_entry_name(&entry.name) {
             continue;
         }
         let path = backup_dir.join(&entry.name);
@@ -1092,10 +1427,15 @@ fn stage_restore_into(data: &Path, backup_dir: &Path) -> Result<RestoreReport> {
         .with_context(|| format!("创建恢复暂存目录失败: {}", staged.display()))?;
     let mut copied = 0usize;
     for entry in &manifest.files {
-        if !backup_core_file_names().contains(&entry.name.as_str()) {
+        if !is_backup_entry_name(&entry.name) {
             continue;
         }
-        fs::copy(backup_dir.join(&entry.name), staged.join(&entry.name))
+        let target = staged.join(&entry.name);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("创建暂存子目录失败: {}", parent.display()))?;
+        }
+        fs::copy(backup_dir.join(&entry.name), &target)
             .with_context(|| format!("暂存 {} 失败", entry.name))?;
         copied += 1;
     }
@@ -1152,6 +1492,39 @@ fn apply_pending_restore(dir: &Path) -> Option<String> {
             Err(e) => failures.push(format!("恢复 {name} 失败: {e}")),
         }
     }
+    // 分片目录整体处理：现有分片先移开（即使恢复的是没有分片目录的旧备份），
+    // 再把恢复包里的分片拷回来。
+    let current_shards = dir.join(AGENT_MESSAGES_DIR);
+    let staged_shards = staged.join(AGENT_MESSAGES_DIR);
+    if current_shards.is_dir() {
+        if let Err(e) = fs::create_dir_all(&pre) {
+            failures.push(format!("无法创建 {}: {e}", pre.display()));
+        } else if let Err(e) = fs::rename(&current_shards, pre.join(AGENT_MESSAGES_DIR)) {
+            failures.push(format!("移开旧会话分片失败: {e}"));
+        }
+    }
+    if staged_shards.is_dir() {
+        if let Err(e) = fs::create_dir_all(&current_shards) {
+            failures.push(format!("创建会话分片目录失败: {e}"));
+        } else if let Ok(entries) = fs::read_dir(&staged_shards) {
+            for entry in entries.filter_map(|entry| entry.ok()) {
+                let from = entry.path();
+                let Some(file_name) = from.file_name().map(|name| name.to_os_string()) else {
+                    continue;
+                };
+                if !from.is_file() {
+                    continue;
+                }
+                match fs::copy(&from, current_shards.join(&file_name)) {
+                    Ok(_) => moved += 1,
+                    Err(e) => failures.push(format!(
+                        "恢复会话分片 {} 失败: {e}",
+                        file_name.to_string_lossy()
+                    )),
+                }
+            }
+        }
+    }
     let _ = fs::remove_dir_all(&staged);
     let mut notice =
         format!("已从备份包 {name} 恢复 {moved} 个文件；旧文件保留在 pre-restore-{stamp}");
@@ -1191,6 +1564,16 @@ pub fn migrate_data_dir_to(dest: &Path) -> Result<MigrateDataReport> {
                 .with_context(|| format!("迁移失败: {}", from.display()))?;
             copied += 1;
         }
+    }
+    // 会话正文分片目录
+    for (name, from) in shard_backup_files(&src) {
+        let to = dest.join(&name);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("创建迁移子目录失败: {}", parent.display()))?;
+        }
+        fs::copy(&from, &to).with_context(|| format!("迁移失败: {}", from.display()))?;
+        copied += 1;
     }
     // Rolling snapshot backups
     if let Ok(entries) = fs::read_dir(&src) {
@@ -1791,5 +2174,191 @@ mod tests {
         let raw = fs::read_to_string(&path).unwrap();
         let snap: WorkbenchSnapshot = serde_json::from_str(&raw).unwrap();
         assert!(snap.agent_messages.is_empty());
+    }
+
+    fn test_msg(id: &str, thread_id: &str, content: &str, created_at: i64) -> AgentMessage {
+        AgentMessage {
+            id: id.into(),
+            thread_id: thread_id.into(),
+            role: wb_domain::AgentRole::User,
+            content: content.into(),
+            tool_name: None,
+            tool_call_id: None,
+            tool_calls_json: None,
+            created_at,
+            duration_ms: None,
+        }
+    }
+
+    #[test]
+    fn legacy_transcript_file_migrates_to_shards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        let messages = vec![test_msg("m1", "t1", "旧单文件里的消息", 1)];
+        fs::write(
+            dir.path().join(AGENT_MESSAGES_FILE),
+            serde_json::to_string(&AgentMessagesFile {
+                messages: messages.clone(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            &path,
+            serde_json::to_string(&WorkbenchSnapshot::default()).unwrap(),
+        )
+        .unwrap();
+
+        let (loaded, notice, _) = load_store_at(&path);
+        assert!(notice.is_none(), "{notice:?}");
+        assert_eq!(loaded.list_agent_messages().len(), 1);
+        // 加载即迁移：旧单文件改名留档，分片目录里出现对应会话的文件。
+        let shard = dir
+            .path()
+            .join(AGENT_MESSAGES_DIR)
+            .join(shard_file_name("t1"));
+        assert!(shard.is_file(), "迁移后要写出会话分片");
+        assert!(
+            !dir.path().join(AGENT_MESSAGES_FILE).exists(),
+            "旧单文件不能再留在原地被重复合并"
+        );
+        let archived = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("agent_messages.migrated-")
+            });
+        assert!(archived, "旧单文件要留档");
+
+        let (reloaded, notice, _) = load_store_at(&path);
+        assert!(notice.is_none(), "{notice:?}");
+        assert_eq!(reloaded.messages_for_thread("t1").len(), 1);
+        assert_eq!(
+            reloaded.messages_for_thread("t1")[0].content,
+            "旧单文件里的消息"
+        );
+    }
+
+    #[test]
+    fn clearing_a_thread_removes_its_shard() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        let mut repo = MemoryWorkbenchRepository::new();
+        repo.upsert_agent_message(test_msg("m1", "t1", "第一线程", 1));
+        repo.upsert_agent_message(test_msg("m2", "t2", "第二线程", 2));
+        save_snapshot_into(
+            dir.path(),
+            repo.export_snapshot_for_save(),
+            repo.agent_messages_serial(),
+        )
+        .unwrap();
+        let shard_dir = dir.path().join(AGENT_MESSAGES_DIR);
+        let t1 = shard_dir.join(shard_file_name("t1"));
+        let t2 = shard_dir.join(shard_file_name("t2"));
+        assert!(t1.is_file() && t2.is_file());
+
+        let (mut loaded, notice, _) = load_store_at(&path);
+        assert!(notice.is_none(), "{notice:?}");
+        loaded.clear_agent_messages("t1");
+        save_snapshot_into(
+            dir.path(),
+            loaded.export_snapshot_for_save(),
+            loaded.agent_messages_serial(),
+        )
+        .unwrap();
+        assert!(!t1.exists(), "清空正文的会话分片要被删掉");
+        assert!(t2.is_file(), "没改动的会话分片要保留");
+
+        let (reloaded, notice, _) = load_store_at(&path);
+        assert!(notice.is_none(), "{notice:?}");
+        assert!(reloaded.messages_for_thread("t1").is_empty());
+        assert_eq!(reloaded.messages_for_thread("t2").len(), 1);
+    }
+
+    #[test]
+    fn prune_old_messages_keeps_recent_and_syncs_shards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STORE_FILE);
+        let mut repo = MemoryWorkbenchRepository::new();
+        repo.upsert_agent_message(test_msg("old", "t1", "很久以前", 100));
+        repo.upsert_agent_message(test_msg("new", "t1", "刚刚", 10_000));
+        save_snapshot_into(
+            dir.path(),
+            repo.export_snapshot_for_save(),
+            repo.agent_messages_serial(),
+        )
+        .unwrap();
+
+        let removed = repo.prune_agent_messages_before(5_000);
+        assert_eq!(removed, 1);
+        save_snapshot_into(
+            dir.path(),
+            repo.export_snapshot_for_save(),
+            repo.agent_messages_serial(),
+        )
+        .unwrap();
+        let (reloaded, notice, _) = load_store_at(&path);
+        assert!(notice.is_none(), "{notice:?}");
+        let kept = reloaded.messages_for_thread("t1");
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].content, "刚刚");
+    }
+
+    #[test]
+    fn backup_and_restore_include_transcript_shards() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let backup = dir.path().join("backup");
+        fs::create_dir_all(&data).unwrap();
+        let shard_dir = data.join(AGENT_MESSAGES_DIR);
+        fs::create_dir_all(&shard_dir).unwrap();
+        fs::write(data.join(STORE_FILE), r#"{"tasks":[]}"#).unwrap();
+        let shard_name = shard_file_name("thread back up");
+        fs::write(
+            shard_dir.join(&shard_name),
+            serde_json::to_string(&AgentMessagesShard {
+                thread_id: "thread back up".into(),
+                messages: vec![test_msg("m1", "thread back up", "要备份的会话", 1)],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        copy_core_with_manifest(&data, &backup).unwrap();
+        assert!(
+            backup.join(AGENT_MESSAGES_DIR).join(&shard_name).is_file(),
+            "手工备份要带上会话分片"
+        );
+        let manifest: BackupManifest =
+            serde_json::from_str(&fs::read_to_string(backup.join(BACKUP_MANIFEST_FILE)).unwrap())
+                .unwrap();
+        assert!(
+            manifest
+                .files
+                .iter()
+                .any(|f| f.name == format!("{AGENT_MESSAGES_DIR}/{shard_name}")),
+            "清单里要记录分片文件"
+        );
+
+        // 数据目录里的分片被改掉，恢复后回到备份版本。
+        fs::write(
+            shard_dir.join(&shard_name),
+            "{\"threadId\":\"x\",\"messages\":[]}",
+        )
+        .unwrap();
+        fs::write(data.join(STORE_FILE), "{\"tasks\":[{\"id\":\"x\"}]}").unwrap();
+        let report = stage_restore_into(&data, &backup).unwrap();
+        assert_eq!(report.files, 2);
+        let notice = apply_pending_restore(&data).expect("恢复要在启动时落地");
+        assert!(notice.contains("恢复 2 个文件"), "{notice}");
+        let restored = fs::read_to_string(shard_dir.join(&shard_name)).unwrap();
+        assert!(restored.contains("要备份的会话"), "{restored}");
+        let kept = fs::read_dir(&data)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("pre-restore-"));
+        assert!(kept, "旧分片也要留一份");
     }
 }

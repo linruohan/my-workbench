@@ -60,8 +60,13 @@ pub struct MemoryWorkbenchRepository {
     /// 90 天后或超出上限自动清理（见 `record_tombstone`）。
     tombstones: Vec<Tombstone>,
     /// Bumps only when transcripts change, so a save can skip rewriting
-    /// `agent_messages.json` for task/timer edits.
+    /// `agent_messages` for task/timer edits.
     agent_messages_serial: u64,
+    /// 自上次成功写盘以来正文发生变化的会话 id。正文按会话分片存放，
+    /// 保存时只重写（或删除）这些分片。
+    dirty_message_threads: HashSet<String>,
+    /// 下一次保存整份重写所有会话分片（旧单文件迁移 / 写盘失败重试）。
+    rewrite_all_messages: bool,
     /// 惰性构建的正文搜索索引；只在 serial 变化时重建。
     body_index: RefCell<AgentBodyIndex>,
     dirty: bool,
@@ -112,6 +117,8 @@ impl MemoryWorkbenchRepository {
             agent_events: HashMap::new(),
             tombstones: Vec::new(),
             agent_messages_serial: 0,
+            dirty_message_threads: HashSet::new(),
+            rewrite_all_messages: false,
             body_index: RefCell::new(AgentBodyIndex::default()),
             dirty: false,
             revision: 0,
@@ -128,15 +135,37 @@ impl MemoryWorkbenchRepository {
         self.touch();
     }
 
+    /// 记录某个会话的正文变了（分片写盘只重写这个线程的文件）。
+    fn touch_agent_messages_for(&mut self, thread_id: &str) {
+        self.dirty_message_threads.insert(thread_id.to_string());
+        self.touch_agent_messages();
+    }
+
     /// Version of the transcript contents; monotonic within a process.
     pub fn agent_messages_serial(&self) -> u64 {
         self.agent_messages_serial
     }
 
-    /// Force the next save to rewrite `agent_messages.json` (used after a
-    /// migration merged legacy transcripts into the sidecar file).
+    /// Force the next save to rewrite every transcript shard (used after a
+    /// migration merged legacy transcripts into the sidecar files).
     pub fn mark_agent_messages_dirty(&mut self) {
+        self.rewrite_all_messages = true;
         self.touch_agent_messages();
+    }
+
+    /// 保存路径用：导出完整快照（含正文与本次变动的会话 id），并清掉内存里的
+    /// 脏标记。写盘失败时调用方会 `mark_dirty`，下一次按全量重写。
+    pub fn export_snapshot_for_save(&mut self) -> WorkbenchSnapshot {
+        let snap = self.export_snapshot();
+        self.dirty_message_threads.clear();
+        self.rewrite_all_messages = false;
+        snap
+    }
+
+    /// 直接保存快照（非导出路径）成功后清掉内存里的正文脏标记。
+    pub fn clear_message_dirty(&mut self) {
+        self.dirty_message_threads.clear();
+        self.rewrite_all_messages = false;
     }
 
     pub fn data_revision(&self) -> u64 {
@@ -167,6 +196,12 @@ impl MemoryWorkbenchRepository {
     }
 
     fn export_snapshot_with(&self, include_messages: bool) -> WorkbenchSnapshot {
+        let mut dirty_message_threads: Vec<String> = if include_messages {
+            self.dirty_message_threads.iter().cloned().collect()
+        } else {
+            Vec::new()
+        };
+        dirty_message_threads.sort();
         WorkbenchSnapshot {
             tasks: self.list_tasks(),
             projects: self.list_projects(),
@@ -194,6 +229,8 @@ impl MemoryWorkbenchRepository {
             } else {
                 Vec::new()
             },
+            dirty_message_threads,
+            rewrite_all_messages: include_messages && self.rewrite_all_messages,
             agent_approvals: self.list_agent_approvals(),
             agent_events: self.flatten_agent_events(),
             tombstones: self.tombstones.clone(),
@@ -293,6 +330,8 @@ impl MemoryWorkbenchRepository {
         prune_tombstones(&mut self.tombstones, now_ms());
         // 刚载入的内容与磁盘一致，除非之后真的改了消息，否则不必重写侧文件。
         self.agent_messages_serial = crate::persist::messages_serial_on_disk();
+        self.dirty_message_threads.clear();
+        self.rewrite_all_messages = false;
         // serial 由磁盘值重设，可能与索引里记的旧值碰撞，显式失效避免读到旧正文。
         *self.body_index.borrow_mut() = AgentBodyIndex::default();
         self.dirty = false;
@@ -907,7 +946,7 @@ impl MemoryWorkbenchRepository {
         self.agent_messages.retain(|_, m| m.thread_id != id);
         self.messages_by_thread.remove(id);
         self.agent_events.remove(id);
-        self.touch_agent_messages();
+        self.touch_agent_messages_for(id);
     }
 
     pub fn upsert_agent_workspace(&mut self, ws: AgentWorkspace) {
@@ -1020,23 +1059,29 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn upsert_agent_message(&mut self, msg: AgentMessage) {
-        if let Some(previous) = self.agent_messages.get(&msg.id) {
-            if previous.thread_id != msg.thread_id {
-                let previous_thread = previous.thread_id.clone();
-                if let Some(bucket) = self.messages_by_thread.get_mut(&previous_thread) {
-                    bucket.retain(|id| id != &msg.id);
-                }
+        let mut moved_from: Option<String> = None;
+        if let Some(previous) = self.agent_messages.get(&msg.id)
+            && previous.thread_id != msg.thread_id
+        {
+            let previous_thread = previous.thread_id.clone();
+            if let Some(bucket) = self.messages_by_thread.get_mut(&previous_thread) {
+                bucket.retain(|id| id != &msg.id);
             }
+            moved_from = Some(previous_thread);
         }
+        let thread_id = msg.thread_id.clone();
         let bucket = self
             .messages_by_thread
-            .entry(msg.thread_id.clone())
+            .entry(thread_id.clone())
             .or_default();
         if !bucket.iter().any(|id| id == &msg.id) {
             bucket.push(msg.id.clone());
         }
         self.agent_messages.insert(msg.id.clone(), msg);
-        self.touch_agent_messages();
+        self.touch_agent_messages_for(&thread_id);
+        if let Some(previous_thread) = moved_from {
+            self.touch_agent_messages_for(&previous_thread);
+        }
     }
 
     pub fn clear_agent_messages(&mut self, thread_id: &str) {
@@ -1048,7 +1093,7 @@ impl MemoryWorkbenchRepository {
             thread.queue_json = None;
             thread.updated_at = now_ms();
         }
-        self.touch_agent_messages();
+        self.touch_agent_messages_for(thread_id);
     }
 
     /// Insert `summary` and drop the messages whose ids are listed in `replaced`.
@@ -1071,7 +1116,7 @@ impl MemoryWorkbenchRepository {
         if let Some(thread) = self.agent_threads.get_mut(thread_id) {
             thread.updated_at = now_ms();
         }
-        self.touch_agent_messages();
+        self.touch_agent_messages_for(thread_id);
     }
 
     /// Drop messages in `thread_id` created at or after `created_at` (inclusive).
@@ -1087,7 +1132,29 @@ impl MemoryWorkbenchRepository {
         if let Some(thread) = self.agent_threads.get_mut(thread_id) {
             thread.updated_at = now_ms();
         }
+        self.touch_agent_messages_for(thread_id);
+    }
+
+    /// 清理早于 `before_ms` 的会话正文（保留最近的对话上下文）；
+    /// 返回删掉的条数。线程本身、审批与事件账本不动。
+    pub fn prune_agent_messages_before(&mut self, before_ms: i64) -> usize {
+        let affected: HashSet<String> = self
+            .agent_messages
+            .values()
+            .filter(|m| m.created_at < before_ms)
+            .map(|m| m.thread_id.clone())
+            .collect();
+        if affected.is_empty() {
+            return 0;
+        }
+        let before = self.agent_messages.len();
+        self.agent_messages.retain(|_, m| m.created_at >= before_ms);
+        self.rebuild_message_index();
+        for thread_id in affected {
+            self.dirty_message_threads.insert(thread_id);
+        }
         self.touch_agent_messages();
+        before - self.agent_messages.len()
     }
 
     const AGENT_EVENT_CAP: usize = 400;

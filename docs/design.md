@@ -103,8 +103,8 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 运行时使用 `wb-store` 的 `MemoryWorkbenchRepository`：内存映射 + JSON 快照，界面在 `wb-app`（Rust + GPUI），没有 WebView/localStorage 参与。
 
 - 主快照 `workbench.json`：任务 / 项目 / 标签 / 笔记 / 通知 / 定时任务 / Agent 工作区与会话索引，每次改动去抖后由单后台线程整份写入（临时文件 + rename）。
-- 会话正文 `agent_messages.json`：按「会话内容版本号」单独写，任务勾选、计时结算不会重写几 MB 的聊天记录；旧版放在快照里的 `agentMessages` 在启动时合并迁移。
-- 每天首次写入前留一份 `workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各 7 天）；解析失败的文件改名 `*.corrupt-<stamp>.json` 留档，再尝试最新一份备份。
+- 会话正文：按会话分片存 `agent_messages/<thread>.json`，保存时只重写正文有变化的会话分片（任务勾选、计时结算不碰聊天记录）；旧版 `agent_messages.json` 与快照里的 `agentMessages` 在启动时合并迁移，旧单文件改名 `agent_messages.migrated-<stamp>.json` 留档。
+- 每天首次写入前留一份 `workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各 7 天；会话备份是合并格式，分片损坏时按线程恢复）；解析失败的文件改名 `*.corrupt-<stamp>.json` 留档，再尝试最新一份备份。
 - 手工备份写到 `exports/my-workbench-backup-<stamp>/`，带 `manifest.json`（每个文件的 sha256）；设置页恢复先校验再暂存，下次启动落地，旧文件移入 `pre-restore-<stamp>/`。
 
 快照键：
@@ -192,7 +192,7 @@ wb-domain
 | --- | --- | --- | --- |
 | `wb-hadron` + `hadron-*` | 主 Agent 页面、终端、右侧栏的 UI 与协议客户端 | 工作区 `.hadron/field.jsonl`（会话事件流）、`sessions/`（非默认会话目录，`archived.json` 记归档标记）、`spill/`（超长输出）、gluon 守护进程 | 任务/项目/通知，以及界面外的任何快照写入 |
 | `wb-agent` | 本地工具、定时投递、子智能体 | 通过 `wb-store` 读写会话记录与工具结果 | 主 Agent 页面的会话流（那是 hadron 的 field） |
-| `wb-store` | 工作台业务快照 | `workbench.json`（任务/项目/标签/笔记/通知/定时）、`agent_messages.json`（定时与子智能体的会话正文）、`prefs.json` | 知识库正文（直接读写用户目录）、field |
+| `wb-store` | 工作台业务快照 | `workbench.json`（任务/项目/标签/笔记/通知/定时）、`agent_messages/<thread>.json`（定时与子智能体的会话正文分片）、`prefs.json` | 知识库正文（直接读写用户目录）、field |
 
 由此得到几条硬约定：
 
@@ -327,6 +327,9 @@ wb-domain
 - **右栏文件树缓存**：`sys::FileTreeCache` 按（paths 置脏、过滤词、忽略开关）缓存树的构建结果与 `repo_root`，扫描完成 / 增删文件 / 过滤词变化才重建；文件树页可见时的每帧只剩摊平（chamber 渲染分支是 `&self`，缓存用 `RefCell`）。
 - **任务行内容指纹**：`TaskRowsCache.signature`（行 id / updated_at / 勾选 / 缩进 / 组头的指纹）；`sync_list_len` 行数不变但指纹变了时改走 `remeasure_items(0..len)`——只把区间标回未测、保留滚动锚，改标题 / 勾选 / 换视图长度巧合相同时行高不再沿用旧测量。
 - **prefs 多设备合并**：数据目录里出现 `prefs.peer.json` 时启动逐字段合并进当前偏好设置（Value 层三路：对方改过的字段才参与，本机还是默认值就取对方，冲突保本机并把对方整份另存 `prefs.peer-conflict-<stamp>.json`），源文件改名 `prefs-peer-applied-<stamp>.json` 留档，摘要进通知中心。已知限制：对方改回默认值的字段不覆盖本机；数组两边都改过时保本机。
+- **会话正文分片**：正文按会话存 `agent_messages/<thread>.json`（线程 id percent-encode 成安全文件名）；保存时仓库带出 `dirty_message_threads`，只重写（或删除）这些分片，整份重写只发生在旧单文件迁移、合并脏数据与写盘失败重试时。旧 `agent_messages.json` 加载时合并、保存时迁移并把旧文件改名 `agent_messages.migrated-<stamp>.json` 留档；每日备份 `agent_messages.bak.<day>.json` 仍是合并格式（单分片损坏按线程从备份恢复），手工备份 / 恢复 / 迁移目录都包含分片目录。设置 → 数据提供「清理 30 天前的会话正文」（保留最近上下文，清前数据在每日备份里）。
+- **会话池上限**：`open_sessions` 上限 6；打开新会话前淘汰最久未用的非前台会话（`evict_lru_session` → `close_open_session`，只关界面并停守护进程，磁盘上的 field 保留，再点开可恢复）。
+- **知识库外部变化**：切到知识库页与 15 秒 tick 时后台重扫文件列表（2 秒节流）；外部编辑器 / 网盘新建、删除、改名后，文件树、`[[链接]]` 索引、反向链接与搜索在 1–2 秒内跟上；内容与戳完全一致时不 bump `listing_rev`、不重建索引。
 
 实测基准与改动清单见 [`开发报告.md`](../开发报告.md) 第 11 节。
 

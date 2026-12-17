@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wb_domain::{
     FindFlags, WikilinkIndex, body_links_to_indexed, extract_wikilinks, find_spans,
     format_local_stamp, is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
@@ -47,6 +47,8 @@ actions!(
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(150);
 /// 编辑后多久自动落盘。
 const AUTOSAVE_DELAY: Duration = Duration::from_millis(700);
+/// 面板激活 / 定时 tick 时重扫外部文件变化的最小间隔。
+const RESCAN_THROTTLE: Duration = Duration::from_secs(2);
 
 /// 文件树 / `[[链接]]` 解析 / 反向链接的文件上限。
 ///
@@ -165,6 +167,8 @@ pub struct KnowledgePane {
     align_to_cursor: bool,
     /// 已有一个自动保存任务在等。
     save_pending: bool,
+    /// 上次触发外部文件重扫的时间（节流用）。
+    last_rescan: Option<Instant>,
     /// 底栏保存状态：`已保存` / `未保存` / 冲突提示。
     save_status: String,
     /// 滚动联动用的「源码行 ↔ 预览条目」映射。文档没变就复用，不必每帧重算。
@@ -248,6 +252,7 @@ impl KnowledgePane {
             preview_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             align_to_cursor: false,
             save_pending: false,
+            last_rescan: None,
             save_status: String::new(),
             outline: ScrollOutline::default(),
             outline_dirty: true,
@@ -989,6 +994,24 @@ impl KnowledgePane {
         })
     }
 
+    /// 面板被激活 / 定时 tick 时调用：外部编辑器、网盘同步、别的工具改了文件
+    /// 以后，文件树、`[[链接]]` 解析、反向链接和正文搜索用的都是打开面板那一刻
+    /// 的目录快照，所以这里后台重扫一次（节流，避免每次切页都扫）。
+    pub fn rescan_if_stale(&mut self, cx: &mut Context<Self>) {
+        if self.root().is_none() {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .last_rescan
+            .is_some_and(|at| now.duration_since(at) < RESCAN_THROTTLE)
+        {
+            return;
+        }
+        self.last_rescan = Some(now);
+        self.reload_files(cx);
+    }
+
     fn reload_files(&mut self, cx: &mut Context<Self>) {
         let root_key = self.root().map(|p| p.to_string_lossy().to_string());
         let root_changed = self.loaded_root.as_deref() != root_key.as_deref();
@@ -1019,17 +1042,22 @@ impl KnowledgePane {
                 if current.as_deref() != Some(root_key.as_str()) {
                     return;
                 }
-                this.files = entries
+                let files: Vec<(String, String)> = entries
                     .iter()
                     .map(|e| (e.path.clone(), e.relative.clone()))
                     .collect();
+                let meta: HashMap<String, KbFileStamp> = entries
+                    .into_iter()
+                    .map(|e| (e.path, (e.len, e.mtime)))
+                    .collect();
+                // 定时重扫常见情况是外部没改动：内容完全一致时不重建索引、
+                // 不 bump listing_rev，免得无谓地重算文件树与搜索。
+                if this.files == files && *this.file_meta == meta {
+                    return;
+                }
+                this.files = files;
                 this.wikilink_index = WikilinkIndex::build(&this.files);
-                this.file_meta = Arc::new(
-                    entries
-                        .into_iter()
-                        .map(|e| (e.path, (e.len, e.mtime)))
-                        .collect(),
-                );
+                this.file_meta = Arc::new(meta);
                 this.listing_rev = this.listing_rev.wrapping_add(1);
                 this.outgoing_dirty = true;
                 cx.notify();
