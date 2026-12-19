@@ -1,3 +1,6 @@
+# 暂时钉住 nightly：nightly-2026-12-18（rustc 1.102.0-nightly 781473635 2026-12-17）
+# 的 RPITIT / higher-ranked lifetime 回归会让依赖 agent-client-protocol 1.x 报 E0477
+# （rust-lang/rust#167796 / #167829），上游已修复后即可放开为 "nightly"。
 [toolchain]
-channel = "nightly"
+channel = "nightly-2026-12-17"
 components = ["rustfmt", "clippy"]
