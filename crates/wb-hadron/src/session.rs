@@ -4,7 +4,7 @@
 //! `/rename` 完全一致：`/clear` 归档 field 时名字会随文件一起被带走，不需要
 //! 额外的 sidecar 文件，也不会有两处状态不一致的问题。
 
-use hadron_lattice::{Actor, Event, Kind};
+use hadron_lattice::{Actor, Event, Kind, QuarkId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -173,6 +173,39 @@ pub fn rename_session(field_path: &Path, name: &str) -> std::io::Result<()> {
     // 同长度改名时 `(len, mtime)` 也可能没变，主动让缓存失效。
     forget_cached_name(field_path);
     Ok(())
+}
+
+/// 向 field 追加一条聊天消息，不唤醒守护进程。
+pub fn append_chat_message(
+    field_path: &Path,
+    from_quark: Option<&str>,
+    body: &str,
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    if let Some(parent) = field_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let from = match from_quark {
+        Some(id) => Actor::Quark(QuarkId::new(id)),
+        None => Actor::Human,
+    };
+    let event = Event::new(
+        from,
+        None,
+        Kind::Message {
+            body: body.to_string(),
+        },
+    );
+    let mut line = serde_json::to_string(&event)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    line.push('\n');
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(field_path)?;
+    file.write_all(line.as_bytes())?;
+    file.flush()
 }
 
 /// 保证 field 有会话名：已有名字直接返回，没有就生成 8 位随机名写回。

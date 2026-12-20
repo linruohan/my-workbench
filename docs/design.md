@@ -1,7 +1,7 @@
 # 个人工作台 · 设计与实现
 
-状态：与代码 `0.1.25` 对齐（Rust + GPUI + gpui-kit）  
-日期：2026-12-08  
+状态：与代码 `0.1.26` 对齐（Rust + GPUI + gpui-kit）  
+日期：2026-12-20  
 范围：单人使用、Windows 优先的桌面应用；**所有业务数据仅保存在本机**
 
 本文同时记录产品意图与当前落地方式。标注「已实现」的部分以代码为准；标注「未落地」的部分保留为后续方向，不应被理解为现有能力。技术栈已由 Tauri/React 整体迁移为 Rust/GPUI。
@@ -12,7 +12,7 @@
 
 - 任务采用 Super Productivity 的计划日 / 时刻 / 截止模型；
 - 知识库直接用用户自己的本机文件夹，Markdown 保持纯文本；
-- Agent 以工作区文件夹为中心，经统一工具面管理任务、笔记与文件；
+- Agent 以工作区文件夹为中心，经统一工具面管理任务、知识库与文件；
 - 定时任务把「一句话指令 + 重复节奏」投递回 Agent 会话；
 - 提醒、通知、主题、字体与模型配置都留在本机。
 
@@ -30,7 +30,7 @@
 | **提醒 / 通知** | 计划与截止提醒、应用内通知中心、冷却与稍后提醒 | 系统 Toast 随 `systemNotifications` 开关 |
 | **外观** | 浅色 / 深色 / 跟随系统、系统字体扫描、界面字体 | 网页字体偏好字段保留，WebView 未单独套用 |
 
-设置分组：基础设置（常规、外观、通知、语音输入）、Agent（模型、个性化、记忆、子智能体、插件、MCP 服务器、技能、命令、钩子、工具）、数据与关于。
+设置分组：常规、外观、通知、语音输入、工具、个性化、记忆、子智能体、插件、MCP 服务器、技能、命令、钩子、数据与关于。主聊天座位在 Providers 页；旧供应商编辑器合并进同一页，不再单独放「模型」导航。
 
 ## 3. 信息架构
 
@@ -45,11 +45,11 @@
 │   └── 项目（收件箱 + 自建项目）
 ├── 知识库
 ├── Agent
-│   └── 工作区 → 会话（置顶 / 归档 / 网页会话）
+│   └── 工作区 → 会话（置顶 / 归档）
 └── 底栏：本地账号 · 设置
 ```
 
-任务视图内再切换列表 / 看板 / 统计。命令面板（`Ctrl+P` 或 `Ctrl+K`）跨任务、Agent 会话、笔记、知识库文件、页面与项目检索，不占侧栏项。
+任务视图内再切换列表 / 看板 / 统计。命令面板（`Ctrl+P` 或 `Ctrl+K`）跨任务、Hadron 会话、知识库文件、页面与项目检索，不占侧栏项。日常笔记就是知识库里的 Markdown。
 
 ## 4. 交互
 
@@ -60,7 +60,7 @@
 | `Ctrl+P` / `Ctrl+K` | 打开全局命令面板 |
 | `Ctrl+N` | 聚焦当前视图的快速输入 |
 | `Ctrl+N`（设置内） | 不拦截 |
-| `Esc` | 关闭命令面板 / 菜单 / 弹层 |
+| `Esc` | 关闭最上一层宿主浮层（重命名 → 命令面板 → 通知 → 设置）；没有宿主浮层时交给 Hadron |
 
 Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语音设置控制。
 
@@ -102,7 +102,7 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 
 运行时使用 `wb-store` 的 `MemoryWorkbenchRepository`：内存映射 + JSON 快照，界面在 `wb-app`（Rust + GPUI），没有 WebView/localStorage 参与。
 
-- 主快照 `workbench.json`：任务 / 项目 / 标签 / 笔记 / 通知 / 定时任务 / Agent 工作区与会话索引，每次改动去抖后由单后台线程整份写入（临时文件 + rename）。
+- 主快照 `workbench.json`：任务 / 项目 / 标签 / 残留应用内笔记 / 通知 / 定时任务 / 旧 Agent 工作区与会话索引，每次改动去抖后由单后台线程整份写入（临时文件 + rename）。日常笔记在知识库目录，不进这份快照。
 - 会话正文：按会话分片存 `agent_messages/<thread>.json`，保存时只重写正文有变化的会话分片（任务勾选、计时结算不碰聊天记录）；旧版 `agent_messages.json` 与快照里的 `agentMessages` 在启动时合并迁移，旧单文件改名 `agent_messages.migrated-<stamp>.json` 留档。
 - 每天首次写入前留一份 `workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各 7 天；会话备份是合并格式，分片损坏时按线程恢复）；解析失败的文件改名 `*.corrupt-<stamp>.json` 留档，再尝试最新一份备份。
 - 手工备份写到 `exports/my-workbench-backup-<stamp>/`，带 `manifest.json`（每个文件的 sha256）；设置页恢复先校验再暂存，下次启动落地，旧文件移入 `pre-restore-<stamp>/`。
@@ -115,19 +115,19 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 | `tasks` / `projects` / `buckets` | 任务、项目、项目桶（`active` / `backlog`） |
 | `todayOrder` | 今日手排顺序 |
 | `tags` / `taskTags` | 标签与任务标签关系 |
-| `notes` | 应用内笔记（`bodyMd`） |
+| `notes` | 快照里残留的应用内笔记（`bodyMd`）；界面与命令面板不再把它当作笔记入口 |
 | `notifications` | 通知中心记录 |
 | `timedTasks` | 定时任务与下次运行时刻 |
 | `agentWorkspaces` / `agentThreads` | Agent 工作区与会话 |
 | `agentMessages` / `agentApprovals` | Agent 消息与审批记录 |
 
-`packages/db` 仍保留 SQLite 仓储用于实验与测试，但**当前桌面运行时未接入**。设计文档不再假设生产库是 `workbench.db`。
+SQLite 仓储仍是未落地项。当前桌面运行时只读写 JSON 快照，不假设生产库是 `workbench.db`。
 
 ### 5.2 任务
 
 `Task` 关键字段：`projectId`、`parentId`、`title`、`notes`、`isDone` / `doneOn`、`dueDay` / `dueWithTime`、`deadlineDay` / `deadlineWithTime`、`remindAt` / `deadlineRemindAt`、`timeEstimate`、`timeSpent` / `timeSpentOnDay`、`repeatCfgId`；重复任务每次勾完会往 `completionLog` 追加一条（完成时间 + 当日 + 累计用时，保留 50 条），任务本身滚到下一次。
 
-不变量放在 `@wb/domain`：
+不变量放在 `wb-domain`：
 
 - 设置 `dueWithTime` 时清空 `dueDay`，反之亦然；读取时时刻优先。
 - 截止字段同理。
@@ -139,9 +139,9 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 
 知识库正文不进入工作台快照，而是直接读写用户选择的本地目录：
 
-- 支持的扩展：Markdown、常见图片、以及代码 / 配置 / 文本类文件（`kb.ts` 白名单）。
+- 支持的扩展：Markdown、常见图片、以及代码 / 配置 / 文本类文件（`wb_domain::is_kb_extension`）。
 - 多个库根目录与最近使用记录保存在 `prefs.json`，不是业务快照。
-- 应用内 `notes` 仍可存在，用于「最近笔记」等轻量记录。
+- 日常笔记就是知识库 Markdown。快照里的 `notes` 只为旧数据和 `note_*` 工具留档，命令面板不再列出它们。
 
 ### 5.4 配置与密钥
 
@@ -150,7 +150,8 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 | 常规设置、Agent 个性化、记忆、钩子、子智能体、命令、MCP、技能开关、插件目录 | `prefs.json` |
 | 主题 | `theme.json` |
 | 工作区列表与活动下标 | `workspaces.json`（临时文件 + rename；目录暂时不可达时条目保留并灰显，启动不回写） |
-| Provider 列表与默认模型 | `providers.json` |
+| 主聊天座位与模型 | 工作区 `.hadron/team.json`，定义在 `~/.hadron/team.json` |
+| 子智能体供应商与默认模型 | `providers.json` |
 | API Key | `credentials.json`（仅随请求发送给对应 Provider） |
 | 本地模型 | `%APPDATA%\my-workbench\models\*` |
 | Agent 超长输出 | 工作区 `.hadron\spill\*`（30 天启动清理） |
@@ -162,9 +163,12 @@ Agent 输入框内以 `/` 开头触发斜杠命令；CapsLock 按住说话由语
 ```
 wb-app（GPUI + gpui-kit）
 ├── 任务 / 计划 / 知识库 / 定时 / 通知 / 设置 / 命令面板
+├── 嵌入 wb-hadron 聊天区与右侧栏
 └── 调用 wb-agent / wb-store / wb-host
+wb-hadron
+├── 主聊天 UI、会话池、Hadron 设置与 Providers
 wb-agent
-├── 回合循环、工具分派、权限门、Provider HTTP
+├── 工作台工具分派、旧回合兼容、Provider HTTP
 wb-store
 ├── MemoryWorkbenchRepository + workbench.json / prefs.json
 wb-host
@@ -192,39 +196,42 @@ wb-domain
 | 链路 | 定位 | 拥有的数据 | 不负责 |
 | --- | --- | --- | --- |
 | `wb-hadron` + `hadron-*` | 主 Agent 页面、终端、右侧栏的 UI 与协议客户端 | 工作区 `.hadron/field.jsonl`（会话事件流）、`sessions/`（非默认会话目录，`archived.json` 记归档标记）、`spill/`（超长输出）、gluon 守护进程 | 任务/项目/通知，以及界面外的任何快照写入 |
-| `wb-agent` | 本地工具、定时投递、子智能体 | 通过 `wb-store` 读写会话记录与工具结果 | 主 Agent 页面的会话流（那是 hadron 的 field） |
-| `wb-store` | 工作台业务快照 | `workbench.json`（任务/项目/标签/笔记/通知/定时）、`agent_messages/<thread>.json`（定时与子智能体的会话正文分片）、`prefs.json` | 知识库正文（直接读写用户目录）、field |
+| `wb-agent` | 工作台工具适配器 | 通过 `wb-store` 读写任务、通知与工具结果 | 主 Agent 页面的会话流（那是 hadron 的 field） |
+| `wb-store` | 工作台业务快照 | `workbench.json`（任务/项目/标签/残留应用内笔记/通知/定时）、`prefs.json`；`agent_messages/` 只保留旧分片供读取 | 知识库正文（直接读写用户目录）、field |
 
 由此得到几条硬约定：
 
 - 通知只从 `wb-app` 发起（`AppState::push_notification`），`wb-hadron` 不写通知。
 - 知识库正文以磁盘文件为准，缓存（预览、搜索结果）都只是派生数据，可随时丢弃重建。
-- `wb-store` 里的 Agent 会话表服务于定时任务与子智能体；主 Agent 页面的历史以 hadron 的 `sessions/` 为准。
+- 主 Agent 页面的历史以 hadron 的 `sessions/` 为准。`workbench.json` 里的旧 Agent 线程和 `agent_messages/` 分片只读兼容，主聊天里的子智能体改为新开 Hadron 会话。
 - 跨线程写快照只走 `wb_store::update_store()`（进程内串行化的读改写），不要 `load_store()` + `save_store()`。
+- UI 保存前与 15 秒 tick 会把磁盘增量合并回内存仓库；落盘时也会把磁盘上多出来的索引行并进即将写入的快照，避免子智能体刚写下的任务/会话被内存旧副本盖掉。
+- 命令面板的「会话」打开 Hadron 工作区会话，不再操作 `workbench.json` 里的旧 Agent 线程。
+- 定时投递把提示词写成当前 Hadron 会话的 `Human`/`Message`，再唤醒该会话的 gluon；回复出现在主聊天里。
+- 与主程序同目录的 `hadron-forge-mcp` 在 forge 工具之外再挂上 `task_*` 等工作台工具。ACP 座位直接拉起这份 MCP；Claude / Copilot / Codex / OpenCode / Pi 的 CLI 座位经启动时写入的 PATH shim 读到同一份配置。座位若把 CLI 写成绝对路径、`claude.cmd`，或 vendor 仍是已知 CLI 但文件改了名，启动时会收成裸名并记下原来的二进制，再走同一份 shim。LocalQuark 仍由 gluon 执行 forge 工具；`wb-gluon` 给本进程一份 team 覆盖层，把 HTTP / HTTPS 座位的 base URL 转到内置代理，在已有工具面上补工作台工具。
 
 
 ## 7. Agent 设计
 
 ### 7.1 工作区与会话
 
-- `AgentWorkspace`：`title`、`rootPath`（本机绝对路径，可为空）、时间戳；内置「默认工作区」。
-- `AgentThread`：`workspaceId`、`projectId`、`title`、`modelRef`、`permissionMode`、`queueJson`、`webUrl`、`archivedAt`、`pinnedAt`。
-- 会话可按工作区归档 / 置顶；`webUrl` 非空即「网页会话」，可在独立窗口显示页面。
-- 会话与消息、审批一并进入 `workbench.json` 快照。
+- 主聊天的工作区就是用户选中的本机目录；会话正文在 `<repo>/.hadron/field.jsonl` 或 `.hadron/sessions/<id>/field.jsonl`。
+- 会话可按工作区归档 / 置顶。命令面板打开的是这些 Hadron 会话。
+- 旧 `AgentWorkspace` / `AgentThread` 与 `agent_messages/` 只读保留。主聊天不再新建这些线程，也不再打开网页会话。子智能体改为 Hadron 会话。
 
 ### 7.2 Provider 与模型
 
-`ProviderKind`：`builtin`、`openai-chat-completions`、`openai-responses`、`anthropic-messages`。
+主聊天的模型由 Hadron 座位决定，在设置的 Providers 页增删座位、改 transport 与 model。工作区 `.hadron/team.json` 只保留 roster 覆盖，座位定义在 `~/.hadron/team.json`。
 
-- 模板：Ollama（本机）、OpenAI、DeepSeek、智谱、Anthropic、自定义端点。
-- 支持拉取模型列表、单模型连通性测试、`model_ref` 形如 `providerId/modelId`。
-- 内置免费通道：DSH Free 目录同步与 OpenCode 本地免费模型；后者在 Tauri 下调用 `oc_complete`。
-- HTTP 代理在常规设置中配置，只影响模型请求，不读取系统环境变量。
+`providers.json` 仍保留旧的 `ProviderKind`（`builtin`、`openai-chat-completions`、`openai-responses`、`anthropic-messages`），只给设置里合并进来的供应商编辑器留档。设置导航不再单独放「模型」页，避免看起来像在给主聊天换模型。
+
+- 旧供应商页仍可拉取模型列表、做单模型连通性测试，`model_ref` 形如 `providerId/modelId`。主聊天座位不读这份配置。
+- 设置里的 HTTP 代理只影响工作台旧供应商请求，不读取系统环境变量。`wb-gluon` 会为 LocalQuark 聊天单独走内置代理，用来补工作台工具。
 - 密钥不出现在工具参数与会话快照中。
 
 ### 7.3 工具面
 
-内置工作台工具覆盖：`task_*`、`project_*`、`tag_*`、`timer_*`、`note_*`、`search`、`notification_*`、`ui_open`、`settings_*`、`memory_*`、`plugin_list`、`mcp_list`、`host_tool_*`、`subagent*`、`list_agents` / `send_message` / `interrupt_agent`、`goal_*`、`schedule_*`、`session_*`。
+内置工作台工具覆盖：`task_*`、`project_*`、`tag_*`、`timer_*`、`note_*`、`search`、`notification_*`、`ui_open`、`settings_*`、`memory_*`、`plugin_list`、`mcp_list`、`host_tool_*`、`subagent*`、`list_agents` / `send_message` / `interrupt_agent`、`goal_*`、`schedule_*`、`session_*`。这些工具经 `hadron-forge-mcp` 交给 ACP 座位，以及 Claude / Copilot / Codex / OpenCode / Pi 的 CLI 座位（含绝对路径和按 vendor 识别的改名程序）。HTTP 与 HTTPS LocalQuark 都经 `wb-gluon` 代理拿到同一份工具。
 
 工作区工具覆盖：`read` / `read_image` / `write` / `edit` / `apply_patch` / `str_replace_editor`、`glob` / `grep`、`bash` / `pwsh` / `shell` / `working_directory`、`terminal_*`、`job_*`、`web_search` / `web_fetch`、`todo_write`、`ask_user_question`、`skill_list` / `skill_load`、`present`、`office_to_pdf`、`load_workspace_dependencies`。
 
@@ -266,8 +273,9 @@ wb-domain
 
 - 预设：每小时、每天、工作日、每周、每月；自定义支持 `every + unit`（分 / 时 / 日 / 周 / 月 / 年）、执行时刻与结束日期。
 - `schedule_*` Agent 工具与界面共用同一模型，接受 RRULE 子集（FREQ / INTERVAL / BYDAY / UNTIL）。
-- 到期后：写系统通知 → 构建提示词 → 复用或新建 Agent 会话（绑定工作区与技能）→ 投递执行。
-- 应用关闭期间错过的触发不会自动补跑，面板提供「立即执行」；「跳过本次」只标记已运行，不创建会话。
+- 到期后：写系统通知 → 构建提示词 → 写入当前 Hadron 工作区的前台会话并唤醒守护进程 → 把该会话切到前台。
+- 没有可用 Hadron 工作区时只发通知，不另开旧的 wb-agent 线程。
+- 应用关闭期间错过超过宽容期的触发会推进到下一次未来时点并记为跳过；面板仍提供「立即执行」和「跳过本次」。
 
 ## 9. 知识库
 
@@ -324,7 +332,7 @@ wb-domain
 - **列表虚拟化**：任务列表 / 计划页、知识库文件树、右栏文件树都换成 gpui 虚拟列表（`gpui_kit::ListState` + `gpui_kit::list`），只构造视口内的行。行模型先摊平成数据再渲染：任务页的「某一天」组头也是一行（两种列表共用一个 `ListState`，`Task` 装箱）；知识库树按 `tree_sig + 展开集合 + 是否筛选` 缓存 `KbTreeRow`；右栏文件树每帧摊平 `FileTreeRow`（含 git 状态），行数用 `Cell` 记录（`terminal_pane` 是 `&self`）。`ListState.reset` 只在行数变化时调用。
 - **选中行定位**：任务列表与知识库树在选中变化（命令面板 / 通知跳转）时 `scroll_to_reveal_item`，下一帧再按测量后的行高修正一次；知识库打开文件时会把父目录链补进展开集合，否则树里没有这一行。
 - **命令面板正文搜索**：复用列目录结果（entries + `(len, mtime)` 戳）走 `search_kb_indexed_cancellable`，不再每次按键重扫目录；搜索代次用 `Arc<AtomicU64>`，被取代的扫描在下一个文件前退出，根目录变了才回落到 `search_kb_content_cancellable`。2000 篇基准：扫盘 30ms（且只覆盖前 400 篇）→ 索引 3.0ms。
-- **模型回合专属线程**：`wb_agent::run_model_turn` 把回合（含工具循环的 `block_on`）提交到进程级 `wb-model-turn` 线程的共享 tokio runtime，调用方拿 oneshot 在原 executor 上 await，等待不占池线程；定时投递不再在 GPUI 后台池里建 runtime 跑几十秒的回合，池留给知识库搜索、预览解析、`WorkspaceScan`。
+- **模型回合专属线程**：`wb_agent::run_model_turn` 把回合（含工具循环的 `block_on`）提交到进程级 `wb-model-turn` 线程的共享 tokio runtime，调用方拿 oneshot 在原 executor 上 await，等待不占池线程。定时投递只写 Hadron field 并唤醒守护进程，不再自己跑模型回合。
 - **右栏文件树缓存**：`sys::FileTreeCache` 按（paths 置脏、过滤词、忽略开关）缓存树的构建结果与 `repo_root`，扫描完成 / 增删文件 / 过滤词变化才重建；文件树页可见时的每帧只剩摊平（chamber 渲染分支是 `&self`，缓存用 `RefCell`）。
 - **任务行内容指纹**：`TaskRowsCache.signature`（行 id / updated_at / 勾选 / 缩进 / 组头的指纹）；`sync_list_len` 行数不变但指纹变了时改走 `remeasure_items(0..len)`——只把区间标回未测、保留滚动锚，改标题 / 勾选 / 换视图长度巧合相同时行高不再沿用旧测量。
 - **归档会话读书不污染缓存**：`wb-hadron` 的启动 / `/clear` / `/resume` 归档加载走专属线程 `wb-archive-load`，且用 `model::read_events_uncached`（`io::read_new`）读归档 field，不走上游带进程级缓存的 `io::read_events`；启动时不再同步读全部归档，先空缓存后台填。左栏「会话名」走 `session::scan_last_session_name` 逐行扫，同样不碰上游缓存。
@@ -337,7 +345,7 @@ wb-domain
 
 ## 11. 已落地与未落地
 
-已落地：任务全主路径、看板与统计、看板列内与今日列表拖拽排序、计划时间线、计划日历 15 列与跳过周末、按小时时间表、重复、计时、提醒与通知中心、定时任务、标签导航与按标签筛选、知识库本机目录与三态编辑、`[[双向链接]]` 与反向链接、知识库正文扫描检索（侧栏 / 命令面板）、Agent 会话与工作区、模型 Provider、免费模型通道、工具面、权限审批、技能 / 记忆 / 钩子 / 命令 / 子智能体 / 插件 / MCP、终端与后台任务、网页会话、图片附件与内置 OCR ONNX、语音 PTT 与 `wb-asr` SenseVoice、系统字体、浅色/深色/跟随系统主题、系统 Toast、系统托盘（关闭最小化 / 托盘退出）、一键备份核心 JSON（带 sha256 清单）、从备份校验恢复、数据目录迁移（重定向 / `WB_DATA_DIR`）。
+已落地：任务全主路径、看板与统计、看板列内与今日列表拖拽排序、计划时间线、计划日历 15 列与跳过周末、按小时时间表、重复、计时、提醒与通知中心、定时任务、标签导航与按标签筛选、知识库本机目录与三态编辑、`[[双向链接]]` 与反向链接、知识库正文扫描检索（侧栏 / 命令面板）、Hadron 会话与工作区、Providers 座位、工具面、权限审批、技能 / 记忆 / 钩子 / 命令 / 子智能体 / 插件 / MCP、终端与后台任务、图片附件与内置 OCR ONNX、语音 PTT 与 `wb-asr` SenseVoice、系统字体、浅色/深色/跟随系统主题、系统 Toast、系统托盘（关闭最小化 / 托盘退出）、一键备份核心 JSON（带 sha256 清单）、从备份校验恢复、数据目录迁移（重定向 / `WB_DATA_DIR`）。
 
 未落地：SQLite FTS5 索引（实测触发线见 10.1 与性能文档 4.0.7：release 冷搜 2000 篇 0.42s、5000 篇 0.70s、10000 篇 2.05s，个人库常态不在其上）、嵌入检索、SQLite 生产库、Windows ACL 沙箱、PTC `run_code`、workflow / ralph / Cordis、多设备同步的定时 / 自动合并（现在是启动合并 + 设置页手动导出与合并，协议见 `docs/sync.md`）、插件远程市场。
 
@@ -349,7 +357,7 @@ wb-domain
 | 计划日与时刻同时有值 | 写入时互斥；读取时时刻优先 |
 | 提醒依赖应用进程 | 当前接受该边界；文档与验收不承诺退出后提醒 |
 | 快照文件损坏 | 坏文件改名留档 + 从滚动备份恢复；手工备份带 sha256 清单，恢复前校验 |
-| 密钥进入快照 / 日志 | Provider 密钥单独存 localStorage，按请求附加 |
+| 密钥进入快照 / 日志 | 旧供应商密钥单独存 `credentials.json`，按请求附加；主聊天座位密钥走 Hadron 配置 |
 | Agent 绕过领域不变量 | 工具只调领域函数与仓储方法，不直接改快照 |
 | 工作区工具越界 | 路径 jail 在工作区 `rootPath`；shell / job 进程树硬杀 |
 | 语音 / OCR 模型体积大 | 按需下载、显示进度、可取消；资源与运行时不随安装包膨胀 |
@@ -362,7 +370,7 @@ wb-domain
 - Agent 宿主 / 工具 / 插件形态：ZCode（思想对齐，协议与实现自研）。
 - 工具面细节：DeepSeek Harness `dsh-tool-*`，逐项见 [`tools.md`](tools.md)。
 - 本地优先：Ink & Switch, *Local-first software*；本应用进一步收紧为「无云端业务库」。
-- 桌面壳：Tauri 2；编辑器：markdown-it + highlight.js；本地推理：onnxruntime-web（OCR）与随包语音运行时。
+- 桌面壳：Rust + GPUI + gpui-kit；主聊天：Hadron；本地推理：ONNX Runtime（OCR）与 `wb-asr` SenseVoice。
 
 内容由AI生成
 

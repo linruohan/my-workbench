@@ -3,7 +3,7 @@
 对照 DeepSeek Harness（`@deepseek-ai/dsh-tool-*`）与本仓库 Agent 工具面。
 
 - **对照源**：`…/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-tool-*`
-- **本仓库实现**：`packages/domain/src/agent-workspace-tools.ts`、`packages/domain/src/agent.ts`、`apps/desktop/src/agent/workspace-tools.ts`、`apps/desktop/src-tauri/src/agent_workspace.rs`
+- **本仓库实现**：`crates/wb-domain/src/agent/`、`crates/wb-agent/src/execute/`、`crates/wb-app/src/bin/hadron-forge-mcp.rs`、`crates/wb-app/src/host_bridge.rs`、`crates/wb-app/src/local_quark_proxy/`
 - **原则**：不 npm 依赖 DSH/Cordis；按契约重实现，并绑在工作区 `rootPath` 与现有权限门上
 - **对齐版本**：`0.1.10`（2026-11-08）；新增 / 删除 / 改参数工具时必须同步更新本文件
 
@@ -34,7 +34,7 @@
 | `dsh-tool-ask-user` | `ask_user_question` | ✅ | 同名；支持 `mode=timed` 倒计时后继续 |
 | `dsh-tool-skill` | `skill` | 🟡 | `skill_list` / `skill_load` + `/name` |
 | `dsh-tool-subagent` | 委派启动工具 | 🟡 | 默认托管 activation（立即返回 agentId）；`wait=true` 可同步 |
-| `dsh-tool-subagent-control` | `list_agents` / `send_message` / `interrupt_agent` | 🟡 | 进程内注册表；父→子消息与中断；无冷恢复/外部后端 |
+| `dsh-tool-subagent-control` | `list_agents` / `send_message` / `interrupt_agent` | 🟡 | 主聊天作用于 `subagent-*` Hadron 会话；无冷恢复/外部后端 |
 | `dsh-tool-str-replace-editor` | `str_replace_editor` | ✅ | 同名（`view`/`create`/`str_replace`/`insert`） |
 | `dsh-tool-present` | `present` | ✅ | 同名；系统默认应用打开 + 可选资源管理器选中 |
 | — | `office_to_pdf` | ✅ | DSH `@deepseek-ai/libreoffice-kit` Node/C++ 桥接（非 Rust 重实现） |
@@ -183,9 +183,9 @@ DSH 用按所有者隔离的持久 bash（跨调用保留 cwd/变量）。
 | DSH 能力 | 本仓库 | 说明 |
 | --- | --- | --- |
 | 列出可用子智能体 | ✅ `subagent_list` | preset 列表 |
-| 托管 activation | ✅ `subagent` | 默认立即返回 `agentId`；完成后系统通知唤醒父会话 |
-| 同步委派 | ✅ `wait=true` | 等待最终文字；结束后销毁临时会话 |
-| 深度限制 | ✅ | ≤ 2 |
+| 托管 activation | ✅ `subagent` | 新开 Hadron 会话并立即返回会话 id；左侧会话列表可打开 |
+| 同步委派 | ✅ `wait=true` | 等待该 Hadron 会话里的座位回复 |
+| 深度限制 | 🟡 | 旧线程路径曾限制 ≤ 2；Hadron 会话路径目前不另计嵌套深度 |
 
 未对齐：外部后端（ACP/Codex 等）、子级 preset/model 选择字段、冷恢复。
 
@@ -193,9 +193,9 @@ DSH 用按所有者隔离的持久 bash（跨调用保留 cwd/变量）。
 
 | DSH 工具 | 本仓库 | 说明 |
 | --- | --- | --- |
-| `list_agents` | ✅ | `children` / `descendants`；进程内注册表 |
-| `send_message` | ✅ | 父→子；running 入 inbox，inactive 触发续跑 |
-| `interrupt_agent` | ✅ | 中断直接子级当前轮次 |
+| `list_agents` | ✅ | 主聊天列出 `subagent-*` Hadron 会话；带旧 `threadId` 时仍读进程内注册表 |
+| `send_message` | ✅ | 向对应 Hadron 会话投递用户消息并唤醒守护进程 |
+| `interrupt_agent` | ✅ | 向该会话写入 `/stop all` 同等的 reboot 事件 |
 
 未对齐：子→父消息、跨进程/外部 agent、目录冷恢复。
 
@@ -248,7 +248,7 @@ Rust 无法直接嵌入 LibreOffice Kit，因此通过 Node 桥接调用 `@deeps
 | `schedule_create` | ✅ | 写入 TimedTask；`rrule` 解析 FREQ/INTERVAL/BYDAY/UNTIL 子集 |
 | `schedule_list` / `schedule_view` | ✅ | |
 | `schedule_edit` | ✅ | update/delete + `expectedUpdatedAt` 乐观锁 |
-| 到期投递 | 🟡 | 通知 + 将 prompt 投递到 `this_session` / `new_once` / `new` 目标会话 |
+| 到期投递 | 🟡 | 通知 + 将 prompt 写入当前 Hadron 会话并唤醒 gluon |
 
 未对齐：DSH Host `ctx.schedule` 完整 RRULE、投递与 Session 恢复语义的全部细节。
 
@@ -348,7 +348,7 @@ DSH：统一协作式取消 + 超时错误映射。
 - 笔记 / 搜索 / 通知 / UI：`note_*`、`search`、`notification_*`、`ui_open`
 - 设置 / 记忆 / MCP / 插件 / 本机工具：`settings_*`、`memory_*`、`mcp_list`、`plugin_list`、`host_tool_*`
 
-这些不属于 DSH `dsh-tool-*` 对照范围，但与 Agent 共用同一套权限与回合管线。
+这些不属于 DSH `dsh-tool-*` 对照范围，但与 Agent 共用同一套权限与回合管线。主聊天经 `hadron-forge-mcp` 调用它们：ACP 座位直接拉起该进程；Claude / Copilot / Codex / OpenCode / Pi 的 CLI 座位经 PATH shim 注入，绝对路径和按 vendor 识别的改名程序会先收成裸名。HTTP 与 HTTPS LocalQuark 都经 `wb-gluon` 代理补上同一份工具。
 
 ### Rust / GPUI 落地（`wb-agent`）
 
@@ -359,7 +359,7 @@ DSH：统一协作式取消 + 超时错误映射。
 | `task_list` / `task_list_today` / `task_get` / `task_create` / `task_update` / `task_complete` / `task_incomplete` / `task_reopen` / `task_schedule` / `task_set_deadline` / `task_set_reminder` / `task_move_backlog` / `task_add_subtask` / `task_delete` | ✅ |
 | `project_list` / `project_create` / `project_archive` | ✅ |
 | `tag_list` / `tag_create` / `tag_add` / `tag_assign` | ✅ |
-| `note_list` / `note_get` / `note_search` / `note_create` / `note_update` / `note_delete` | ✅ |
+| `note_list` / `note_get` / `note_search` / `note_create` / `note_update` / `note_delete` | 🟡 只读写快照里残留的应用内笔记；日常笔记走知识库 Markdown |
 | `notification_list` / `notification_create` / `notification_dismiss` / `notification_snooze` | ✅ |
 | `schedule_list` / `schedule_view` / `schedule_create` / `schedule_edit` / `schedule_enable` / `schedule_delete` | ✅ |
 | `timer_status` / `timer_add` / `timer_start` / `timer_stop` | ✅（工具计时记入当日用时；界面跑表仍独立） |
@@ -379,8 +379,8 @@ DSH：统一协作式取消 + 超时错误映射。
 | 远程模型 tool-call 循环（最多 4 轮） | ✅ |
 | `memory_list` / `memory_add` / `memory_save` / `memory_remove` / `memory_forget` | ✅（prefs.json；save/forget 为别名） |
 | `hook_list` | ✅ prefs.agent.hooks |
-| `session_set_model` | ✅ |
-| `subagent_list` / `subagent` / `list_agents` / `send_message` / `interrupt_agent` | 🟡 `wait=true` 完整工具环；`wait=false` 后台 `resume_thread_turn` + 通知唤醒父会话 |
+| `session_set_model` | 🟡 旧 Agent 线程只读，工具拒绝写入 |
+| `subagent_list` / `subagent` / `list_agents` / `send_message` / `interrupt_agent` | 🟡 主聊天的子智能体走 Hadron 会话；旧 `agentThreads` / `agent_messages` 只读 |
 | `host_tool_run` | 🟡 PATH 白名单二进制（git/node/python…），非完整安装/探测面 |
 | `office_to_pdf` | 🟡 调用本机 soffice/libreoffice |
 | `todo_write` / `todo_list` | ✅（进程内会话待办） |
@@ -398,7 +398,7 @@ DSH：统一协作式取消 + 超时错误映射。
 | `session_event_search` / `session_event_read` / `session_event_trace` | ✅ 消息即事件（1-based seq） |
 | `get_goal` / `create_goal` / `update_goal` | 🟡 进程内 goal；空闲续行最多 2 次；自主 blocked 默认满 3 轮 |
 | FS 观察策略 | ✅ 写/删已存在文件前须 `read`/`read_image`/`view`（`FS_NOT_OBSERVED`） |
-| 真 PTY / MCP stdio / 子智能体控制 | ✅ `terminal_*` ConPTY；`mcp_call` stdio；`subagent*` 进程内托管 |
+| 真 PTY / MCP stdio / 子智能体控制 | ✅ `terminal_*` ConPTY；`mcp_call` stdio；主聊天 `subagent*` 走 Hadron 会话 |
 
 斜杠快捷：`/task_list` `/project_list` `/tag_list` `/note_list` `/schedule_list` `/notification_list` `/ui_open <view>` `/search <q>` `/host_tool_list` `/goal …`。
 

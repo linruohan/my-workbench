@@ -1,7 +1,7 @@
 # 多设备自管同步（设计 + 合并内核）
 
-> 状态：合并内核 + 删除墓碑 + 文件入口都已落地（`crates/wb-store/src/sync.rs`、
-> `persist.rs`，11 个合并/墓碑单测 + 3 个文件入口单测）。入口是设置 → 数据 →
+> 状态：合并内核 + 删除墓碑 + 文件入口都已落地（`crates/wb-store/src/sync/`、
+> `persist/`，11 个合并/墓碑单测 + 3 个文件入口单测）。入口是设置 → 数据 →
 > 「与另一台机器同步」，以及启动时自动合并 `workbench.peer.json`。
 
 ## 1. 定位：不做云，只做「合」
@@ -74,4 +74,4 @@
 - 本机副本被远端墓碑剔掉（`local_copy_is_removed_by_remote_tombstone`）；
 - 删除之后的编辑优先于墓碑（`edited_after_deletion_wins_over_the_tombstone`）；
 - 删任务会清掉今日顺序 / 看板顺序 / 标签关系，墓碑随导出导入往返；
-- `workbench.peer.json` 启动合并后改名留档、坏文件改名隔离、冲突另存（`persist.rs` 三个用例）。
+- `workbench.peer.json` 启动合并后改名留档、坏文件改名隔离、冲突另存（`persist/` 三个用例）。

@@ -4,6 +4,7 @@
 
 mod app;
 mod appearance;
+mod cli_shim;
 mod command_palette;
 mod frame_trace;
 mod rename_dialog;
@@ -93,6 +94,7 @@ fn show_already_running_notice() {
 
 fn main() {
     init_logging();
+    cli_shim::install();
 
     // 两个实例会各自持有一份内存快照并互相覆盖 `workbench.json`，直接堵住。
     #[cfg(windows)]

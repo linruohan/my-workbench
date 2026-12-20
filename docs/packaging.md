@@ -9,8 +9,9 @@ cargo build -p wb-app -p wb-asr --release
 产物（Windows）：
 
 - `target/release/my-workbench.exe` — 主程序
-- `target/release/wb-gluon.exe` — 守护进程（与主程序同目录）
-- `target/release/hadron-forge-mcp.exe` — MCP 启动壳（与主程序同目录）
+- `target/release/wb-gluon.exe` — 守护进程（与主程序同目录；HTTP / HTTPS LocalQuark 经它补工作台工具）
+- `target/release/hadron-forge-mcp.exe` — MCP 启动壳（与主程序同目录；含工作台工具）
+- `target/release/wb-cli-shim.exe` — Claude / Copilot / Codex / OpenCode / Pi CLI 的 MCP 配置 shim（与主程序同目录；绝对路径座位也会先收到这份 shim）
 - `target/release/wb-asr.exe` — SenseVoice 转写助手（与主程序同目录分发）
 - sherpa-onnx shared 运行时 DLL（构建 `wb-asr` 时会拷到 `target/release/`，需一并打包）：
   - `sherpa-onnx-c-api.dll`

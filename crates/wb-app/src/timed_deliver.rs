@@ -1,14 +1,13 @@
-//! Deliver due timed tasks into an Agent thread (async model turn).
+//! 把到期的定时任务投递进当前 Hadron 会话。
 
 use crate::state::AppState;
 use gpui_kit::*;
-use wb_agent::{ModelReply, begin_user_turn, create_thread, finish_user_turn};
 use wb_domain::{
     NotificationKind, TimedRunOutcome, TimedRunRecord, TimedTask, build_timed_task_prompt,
     create_id, format_timed_instant, mark_timed_task_ran, now_ms,
 };
 
-/// Mark ran + notify, then enqueue an async Agent turn with the timed prompt.
+/// 标记已跑并通知，再把提示词写进当前 Hadron 会话。
 pub fn fire_timed_task<T: 'static>(
     state: &AppState,
     task: &TimedTask,
@@ -45,70 +44,55 @@ pub fn fire_timed_task<T: 'static>(
         return;
     }
 
-    let proxy = state.with(|s| s.prefs.http_proxy.clone());
-    // 没有工作区就没有会话可建：宁可留一条能看懂的通知，也不要在这条路径上
-    // panic（持锁 panic 会毒化 AppState，之后整个界面点不动）。
-    let Some(workspace_id) = state.with(|s| {
-        s.repo
-            .list_agent_workspaces()
-            .into_iter()
-            .next()
-            .map(|ws| ws.id)
-    }) else {
+    let target = state.with(|s| {
+        let root = s.hadron_workspace_root.clone()?;
+        let workspace = s.hadron_workspace_index?;
+        let session = s
+            .hadron_session_id
+            .clone()
+            .unwrap_or_else(|| "active".to_string());
+        Some((root, workspace, session))
+    });
+    let Some((root, workspace, session_id)) = target else {
         state.push_notification(
             NotificationKind::System,
             &format!("定时任务：{}", task.title),
-            "还没有工作区，这次定时投递没有交给 Agent；先新建一个工作区即可。",
+            "还没有可用的 Hadron 工作区，这次定时投递没有交给 Agent；先打开一个工作区即可。",
             Some(&task.id),
         );
         state.persist_if_dirty();
         return;
     };
-    let thread = state.with_mut(|s| {
-        let title = format!("定时：{}", task.title);
-        // Reuse an open thread with the same title if present; else create.
-        if let Some(existing) = s
-            .repo
-            .list_agent_threads()
-            .into_iter()
-            .find(|t| t.title == title && t.archived_at.is_none())
-        {
-            s.active_thread_id = Some(existing.id.clone());
-            existing
-        } else {
-            let thread = create_thread(
-                &workspace_id,
-                &title,
-                s.prefs.agent.default_model_ref.as_deref(),
-            );
-            let id = thread.id.clone();
-            s.repo.upsert_agent_thread(thread.clone());
-            s.active_thread_id = Some(id);
-            thread
-        }
+
+    let field = wb_hadron::app::session_field_path(std::path::Path::new(&root), &session_id);
+    state.with_mut(|s| {
+        s.pending_hadron_focus = Some((workspace, session_id.clone()));
     });
 
-    let pending = state.with_mut(|s| begin_user_turn(&mut s.repo, &thread, &prompt));
-    state.persist_if_dirty();
-    state.remember_session();
-
     let state2 = state.clone();
+    let title = task.title.clone();
+    let task_id = task.id.clone();
     cx.spawn(async move |this, cx| {
-        // 回合提交到 wb-agent 的专属线程（可能持续几十秒，不再占 GPUI 后台池）；
-        // 这里只是 await oneshot，等待不占池线程。
-        let pending2 = pending.clone();
-        let reply = wb_agent::run_model_turn(pending2, proxy)
-            .await
-            .unwrap_or_else(|_| ModelReply {
-                content: "定时任务执行失败：模型回合线程不可用".into(),
-                ..ModelReply::default()
-            });
+        let field_for_delivery = field.clone();
+        let prompt_for_delivery = prompt.clone();
+        let outcome = cx
+            .background_executor()
+            .spawn(async move {
+                wb_hadron::app::deliver_human_message(&field_for_delivery, &prompt_for_delivery)
+            })
+            .await;
 
         this.update(cx, move |this, cx| {
-            state2.with_mut(|s| {
-                finish_user_turn(&mut s.repo, &pending, reply);
-            });
-            state2.persist_if_dirty();
+            if let Err(err) = outcome {
+                state2.with_mut(|s| s.pending_hadron_focus = None);
+                state2.push_notification(
+                    NotificationKind::System,
+                    &format!("定时任务：{title}"),
+                    &format!("投递到 Hadron 会话失败：{err:#}"),
+                    Some(&task_id),
+                );
+                state2.persist_if_dirty();
+            }
             on_done(this, cx);
         })
         .ok();
@@ -116,7 +100,7 @@ pub fn fire_timed_task<T: 'static>(
     .detach();
 }
 
-/// Advance schedule without delivering to Agent.
+/// 只推进计划，不投递给 Agent。
 ///
 /// 手动「跳过」与启动/定时 tick 的「错过太久自动推进」共用：两者都只推进到
 /// 下一次未来时点、留一条 `Skipped` 记录，并说明下次什么时候跑。

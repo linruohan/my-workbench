@@ -246,7 +246,7 @@ pub(super) struct TerminalTab {
 pub struct InjectedWorkbenchSettings {
     /// 独立工作台页（左侧「常规/工具/…」条目）的内容。
     pub page: Option<gpui_kit::AnyElement>,
-    /// 合并进 hadron 内置页的附加内容，键为 `"appearance"` / `"skills"`。
+    /// 合并进 hadron 内置页的附加内容，键为 `"appearance"` / `"skills"` / `"providers"`。
     pub merged: Vec<(&'static str, gpui_kit::AnyElement)>,
 }
 
@@ -1033,6 +1033,87 @@ pub fn set_embedded_workspace(repo_root: &Path) {
 /// 存起来，进程退出时由系统一并回收；不存也不会影响守护进程继续工作。
 pub fn ensure_daemon_for_repo(repo_root: &Path) -> Option<std::process::Child> {
     ensure_daemon_for_field(&repo_root.join(".hadron").join("field.jsonl"))
+}
+
+/// 会话 field：`active` 用工作区默认 field，其余用 `sessions/<id>/field.jsonl`。
+pub fn session_field_path(repo_root: &Path, session_id: &str) -> PathBuf {
+    if session_id == "active" {
+        repo_root.join(".hadron").join("field.jsonl")
+    } else {
+        repo_root
+            .join(".hadron")
+            .join("sessions")
+            .join(session_id)
+            .join("field.jsonl")
+    }
+}
+
+/// 把一段用户消息写进指定会话并唤醒守护进程。
+///
+/// 与聊天输入框走同一条总线：先追加 `Human`/`Message`，再 `daemon/wake`。
+/// 守护进程刚拉起时 `gluon.rpc` 可能还没写好，这里短等几次；仍失败则依赖
+/// field 文件监视，消息已经落盘，不会丢。
+pub fn deliver_human_message(field_path: &Path, body: &str) -> anyhow::Result<()> {
+    if let Some(parent) = field_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if !field_path.exists() {
+        std::fs::File::create(field_path)?;
+    }
+    let _daemon = ensure_daemon_for_field(field_path);
+    let event = Event::new(
+        Actor::Human,
+        None,
+        Kind::Message {
+            body: body.to_string(),
+        },
+    );
+    io::append_event(field_path, &event).map_err(|err| anyhow::anyhow!("{err}"))?;
+    for _ in 0..20 {
+        if crate::rpc_client::notify_daemon_wake(field_path) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+/// 中断该会话里所有座位的当前轮次，效果等同聊天里的 `/stop all`。
+pub fn deliver_stop_all(field_path: &Path) -> anyhow::Result<usize> {
+    if let Some(parent) = field_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if !field_path.exists() {
+        std::fs::File::create(field_path)?;
+    }
+    let _daemon = ensure_daemon_for_field(field_path);
+    let repo_root = field_path.ancestors().find_map(|ancestor| {
+        (ancestor.file_name().is_some_and(|name| name == ".hadron"))
+            .then(|| ancestor.parent().map(Path::to_path_buf))
+            .flatten()
+    });
+    let repo_team_path = repo_root
+        .as_ref()
+        .map(|root| root.join(".hadron").join("team.json"));
+    let global_path = hadron_lattice::team_config_path()
+        .filter(|path| Some(path.as_path()) != repo_team_path.as_deref());
+    let team = repo_team_path.as_deref().map(load_team).unwrap_or_default();
+    let mut global = global_path.as_deref().map(load_team).unwrap_or_default();
+    hadron_lattice::merge_wsl_catalogue(&mut global, field_path);
+    let events = crate::model::read_events_uncached(field_path);
+    let view = crate::model::project_with_team(&events, &resolve_team(&team, &global), &global);
+    let reboots = crate::model::post_clear_reboots(&view.roster);
+    let count = reboots.len();
+    for event in &reboots {
+        io::append_event(field_path, event).map_err(|err| anyhow::anyhow!("{err}"))?;
+    }
+    for _ in 0..20 {
+        if crate::rpc_client::notify_daemon_wake(field_path) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(count)
 }
 
 /// 确保某个 field 的守护进程在运行。

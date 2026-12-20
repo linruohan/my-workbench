@@ -8,10 +8,10 @@ SemVer `MAJOR.MINOR.PATCH`：
 - `MINOR`：新视图、新工具、新设置项、新材料化能力；快照 / 设置键可向后兼容。
 - `MAJOR`：破坏性数据迁移、存储格式不兼容、平台要求提升。
 
-当前版本 `0.1.25`。发版时同步以下位置：
+当前版本 `0.1.26`。发版时同步以下位置：
 
 1. `Cargo.toml` workspace `version`，以及随之更新的 `Cargo.lock`
-2. `crates/wb-host/src/mcp.rs` 的 clientInfo `version`
+2. `crates/wb-host/src/mcp/stdio.rs` 与 `crates/wb-host/src/mcp/http.rs` 的 clientInfo `version`
 3. `开发报告.md` 追加修订记录
 4. `README.md` / `docs/design.md` 中的「当前版本」表述
 
@@ -53,8 +53,8 @@ SemVer `MAJOR.MINOR.PATCH`：
 
 ### 3.4 Agent
 
-- 新建 / 归档 / 置顶会话；网页会话可打开与关闭。
-- Provider 增删、模型拉取、连通性测试、代理、默认模型选择。
+- 新建 / 归档 / 置顶 Hadron 会话。
+- Providers 页增删座位、改 transport 与 model；旧供应商编辑器仍可拉取模型列表、做连通性测试。
 - 三档权限行为正确；破坏性操作始终确认；审批结果落库。
 - 工作区工具：读 / 写 / 补丁 / glob / grep / shell / 终端 / 后台任务 / web / todo / 提问 / 子智能体 / goal / 定时 / 会话检索。
 - 技能、记忆、命令、钩子、子智能体、插件、MCP 的启用与生效。

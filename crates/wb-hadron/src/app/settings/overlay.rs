@@ -413,7 +413,19 @@ impl super::Chamber {
             SettingsTarget::Environment => self
                 .environment_settings_view(window, cx)
                 .into_any_element(),
-            SettingsTarget::Providers => self.providers_view(window, cx).into_any_element(),
+            SettingsTarget::Providers => {
+                // 工作台的旧供应商页合并进 Providers 尾部，主聊天仍以本页座位为准。
+                let mut view = v_flex().w_full().gap_4().child(
+                    div()
+                        .w_full()
+                        .h(px(560.))
+                        .child(self.providers_view(window, cx)),
+                );
+                if let Some(extra) = injected.take_merged("providers") {
+                    view = view.child(extra);
+                }
+                view.into_any_element()
+            }
             SettingsTarget::Skills => {
                 // 工作台的「技能」合并进 hadron 技能页尾部。
                 let mut view = v_flex()

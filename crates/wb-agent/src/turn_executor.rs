@@ -6,12 +6,13 @@
 //! 「搜索不返回 / 预览不刷新」。回合统一提交到这里的专属线程执行，调用方
 //! 拿 oneshot 在原 executor 上 await——等待本身不占池线程。
 //!
-//! 工具执行（`execute.rs` 的 `block_on`）发生在回合的调用线程上；回合挪过来
+//! 工具执行（`execute` 的 `block_on`）发生在回合的调用线程上；回合挪过来
 //! 之后它们也自然落到这条线程，无需各自修改。
 
 use std::sync::{OnceLock, mpsc};
 
-use crate::turn::{ModelReply, PendingTurn, resolve_turn_reply};
+use crate::turn::{ModelReply, PendingTurn, drive_pending_turn, resolve_turn_reply};
+use wb_store::MemoryWorkbenchRepository;
 
 /// 线程级 runtime：一个进程一个，回合与工具的 `block_on` 都在这里。
 struct TurnJob(Box<dyn FnOnce(&tokio::runtime::Runtime) + Send>);
@@ -53,6 +54,28 @@ pub fn run_model_turn(
         let _ = tx.send(reply);
     }));
     // 接收端（线程）已退出时 send 失败，job 连同 tx 一起 drop，同样走 RecvError。
+    let _ = queue.send(job);
+    rx
+}
+
+/// 在专属回合线程上跑完整回合：模型调用、工具执行与后续轮次都在这条线程上，
+/// 不占 GPUI 后台池，也不占用 UI 线程上的仓库锁。
+pub fn run_full_turn(
+    mut repo: MemoryWorkbenchRepository,
+    pending: PendingTurn,
+    proxy: Option<String>,
+) -> tokio::sync::oneshot::Receiver<(MemoryWorkbenchRepository, Result<String, String>)> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let Some(queue) = turn_queue() else {
+        return rx;
+    };
+    let job = TurnJob(Box::new(move |rt: &tokio::runtime::Runtime| {
+        let outcome = rt
+            .block_on(drive_pending_turn(&mut repo, pending, proxy.as_deref()))
+            .map(|out| out.assistant.content)
+            .map_err(|err| err.to_string());
+        let _ = tx.send((repo, outcome));
+    }));
     let _ = queue.send(job);
     rx
 }

@@ -76,6 +76,7 @@ jobs:
           # 守护进程与 MCP 启动壳必须和主程序同目录，否则聊天/右栏无法工作。
           Copy-Item "target/release/wb-gluon.exe" $stage
           Copy-Item "target/release/hadron-forge-mcp.exe" $stage
+          Copy-Item "target/release/wb-cli-shim.exe" $stage
           # 语音转写助手与 sherpa-onnx shared 运行时 DLL 也必须同目录分发。
           Copy-Item "target/release/wb-asr.exe" $stage
           Get-ChildItem "target/release/*.dll" | Where-Object { $_.Length -gt 0 } | Copy-Item -Destination $stage

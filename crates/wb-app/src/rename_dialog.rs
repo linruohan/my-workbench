@@ -97,6 +97,9 @@ impl Render for RenameDialog {
             .items_center()
             .justify_center()
             .bg(cx.theme().overlay.opacity(0.62))
+            .on_action(cx.listener(|this, _: &crate::app::Escape, _, cx| {
+                this.cancel(cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {

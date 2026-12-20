@@ -19,6 +19,10 @@ path = "src/bin/wb-gluon.rs"
 name = "hadron-forge-mcp"
 path = "src/bin/hadron-forge-mcp.rs"
 
+[[bin]]
+name = "wb-cli-shim"
+path = "src/bin/wb-cli-shim.rs"
+
 [dependencies]
 wb-domain.workspace = true
 wb-store.workspace = true
@@ -28,7 +32,10 @@ wb-agent.workspace = true
 wb-hadron = { workspace = true }
 # 与工作台同目录发布的守护进程 / MCP 启动壳（src/bin 中引用）。
 hadron-gluon = { workspace = true }
+hadron-lattice = { workspace = true }
+hadron-forge = { workspace = true }
 hadron-forge-mcp = { workspace = true }
+rmcp = { version = "2.2.0", features = ["server", "transport-io"] }
 gpui-kit.workspace = true
 reqwest_client.workspace = true
 anyhow.workspace = true
@@ -38,7 +45,9 @@ env_logger.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+reqwest = { workspace = true }
+base64.workspace = true
 uuid.workspace = true
 tray-icon.workspace = true
 raw-window-handle = "0.6"
