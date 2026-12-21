@@ -20,9 +20,9 @@ pub(super) fn prefs_lock() -> &'static Mutex<()> {
 }
 
 /// Serializes whole-store read-modify-write from independent threads. The UI
-/// thread's debounced writer and a background sub-agent both touch
-/// `workbench.json`; without this they can interleave and one snapshot drops
-/// the other's edits.
+/// thread's debounced writer and a background worker in the same process both
+/// touch `workbench.json`; without this they can interleave and one snapshot
+/// drops the other's edits. Cross-process exclusion is `workbench.lock`.
 pub(super) fn store_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -73,6 +73,7 @@ impl Default for SaveStatus {
 
 mod backup;
 mod load;
+mod lock;
 mod messages;
 mod peer;
 mod prefs;
@@ -89,7 +90,11 @@ pub(in crate::persist) use backup::{
 };
 #[cfg(test)]
 pub(in crate::persist) use backup::{copy_core_with_manifest, stage_restore_into};
+pub(in crate::persist) use load::load_store_detailed_unlocked;
 pub(in crate::persist) use load::{load_store_at, prune_corrupt_with_prefix};
+#[cfg(test)]
+pub(in crate::persist) use lock::StoreFileLock;
+pub(in crate::persist) use lock::{acquire_prefs_io_lock, acquire_store_io_lock};
 #[cfg(test)]
 pub(in crate::persist) use messages::{AgentMessagesFile, AgentMessagesShard, shard_file_name};
 pub(in crate::persist) use messages::{load_agent_messages, write_transcripts};

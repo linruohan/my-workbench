@@ -72,7 +72,14 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn import_snapshot(&mut self, snap: WorkbenchSnapshot) {
-        self.tasks = snap.tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
+        self.tasks = snap
+            .tasks
+            .into_iter()
+            .map(|mut task| {
+                normalize_task_schedule(&mut task);
+                (task.id.clone(), task)
+            })
+            .collect();
         self.projects = snap
             .projects
             .into_iter()

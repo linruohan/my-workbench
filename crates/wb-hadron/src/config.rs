@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +98,7 @@ pub struct ChamberPrefs {
     /// with no such key behaves exactly as it always has.
     #[serde(default)]
     pub default_mode: hadron_lattice::Mode,
-    /// Optional custom UI font family (defaults to bundled Inter).
+    /// 旧界面字体。嵌入工作台后由宿主 `prefs.json` 接管，保存时清空，只保留读入兼容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_font_family: Option<String>,
     /// Optional custom UI font size in pixels (defaults to 14.0).
@@ -109,7 +110,7 @@ pub struct ChamberPrefs {
     /// Optional custom monospace font size in pixels (defaults to 13.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mono_font_size: Option<f32>,
-    /// Optional color theme preset (defaults to Obsidian Neutral).
+    /// 旧配色。嵌入工作台后由宿主外观页接管，保存时清空，只保留读入兼容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_preset: Option<ThemePreset>,
     /// Optional primary accent color choice (defaults to Amethyst).
@@ -1600,8 +1601,36 @@ pub fn load() -> ChamberPrefs {
     config_path().map(|p| load_from(&p)).unwrap_or_default()
 }
 
+static HOST_OWNS_THEME: AtomicBool = AtomicBool::new(false);
+
+/// 工作台嵌入后调用：颜色、界面字体改由宿主 `prefs.json` 写入。
+/// 之后 `save` 会丢掉 chamber 里对应的旧字段，磁盘上的旧值仍能被读进来。
+pub fn set_host_owns_theme(owns: bool) {
+    HOST_OWNS_THEME.store(owns, Ordering::Relaxed);
+}
+
+impl ChamberPrefs {
+    /// 去掉宿主已经接管的主题字段。代码字体仍留在 chamber。
+    pub fn without_host_theme(&self) -> Self {
+        let mut next = self.clone();
+        next.ui_font_family = None;
+        next.ui_font_size = None;
+        next.theme_preset = None;
+        next.accent_choice = None;
+        next.custom_theme = None;
+        next
+    }
+}
+
 /// Save to the resolved config path (no-op if the path can't be resolved).
 pub fn save(prefs: &ChamberPrefs) -> std::io::Result<()> {
+    let frozen;
+    let prefs = if HOST_OWNS_THEME.load(Ordering::Relaxed) {
+        frozen = prefs.without_host_theme();
+        &frozen
+    } else {
+        prefs
+    };
     match config_path() {
         Some(p) => save_to(&p, prefs),
         None => Ok(()),
@@ -1830,6 +1859,32 @@ mod tests {
         // Idempotent: a second run finds nothing to move.
         prefs.rename_quark_ids(hadron_lattice::legacy_id_renames());
         assert!(prefs.quarks.contains_key("cli-agy"));
+    }
+
+    #[test]
+    fn host_owned_theme_drops_ui_fields_and_keeps_code_font() {
+        let prefs = ChamberPrefs {
+            ui_font_family: Some("Inter".into()),
+            ui_font_size: Some(16.0),
+            mono_font_family: Some("Cascadia Code".into()),
+            mono_font_size: Some(12.0),
+            theme_preset: Some(ThemePreset::default()),
+            accent_choice: Some(AccentChoice::default()),
+            custom_theme: Some(ThemeDefinition::from_preset(ThemePreset::default())),
+            ..Default::default()
+        };
+        let frozen = prefs.without_host_theme();
+        assert!(frozen.ui_font_family.is_none());
+        assert!(frozen.ui_font_size.is_none());
+        assert!(frozen.theme_preset.is_none());
+        assert!(frozen.accent_choice.is_none());
+        assert!(frozen.custom_theme.is_none());
+        assert_eq!(frozen.mono_font_family.as_deref(), Some("Cascadia Code"));
+        assert_eq!(frozen.mono_font_size, Some(12.0));
+        let back: ChamberPrefs =
+            serde_json::from_str(&serde_json::to_string(&frozen).unwrap()).unwrap();
+        assert!(back.theme_preset.is_none());
+        assert_eq!(back.mono_font_size, Some(12.0));
     }
 
     #[test]

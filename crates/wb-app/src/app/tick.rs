@@ -6,6 +6,7 @@ impl WorkbenchApp {
     pub(super) fn on_tick(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
         self.checkpoint_timer();
+        self.state.remember_session();
         self.timed.update(cx, |timed, cx| timed.tick_due(cx));
         self.refresh_workspace_sessions();
         self.focus_pending_hadron_session(cx);

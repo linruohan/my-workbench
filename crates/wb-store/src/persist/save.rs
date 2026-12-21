@@ -3,7 +3,7 @@
 use super::*;
 
 pub fn save_store(repo: &mut MemoryWorkbenchRepository) -> Result<SaveStatus> {
-    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _io = acquire_store_io_lock()?;
     save_store_unlocked(repo)
 }
 
@@ -27,8 +27,8 @@ pub fn update_store<F, T>(f: F) -> Result<T>
 where
     F: FnOnce(&mut MemoryWorkbenchRepository) -> T,
 {
-    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
-    let (mut repo, notice, read_failed) = load_store_detailed();
+    let _io = acquire_store_io_lock()?;
+    let (mut repo, notice, read_failed) = load_store_detailed_unlocked();
     if let Some(notice) = notice {
         log::warn!("更新快照前载入异常: {notice}");
     }
@@ -116,7 +116,7 @@ struct DoneTasksArchive<'a> {
 }
 
 pub fn save_snapshot(snap: WorkbenchSnapshot, agent_messages_serial: u64) -> Result<SaveStatus> {
-    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _io = acquire_store_io_lock()?;
     save_snapshot_unlocked(snap, agent_messages_serial)
 }
 
@@ -171,7 +171,7 @@ pub(in crate::persist) fn reconcile_snapshot_with_disk(
 /// UI 线程在保存前和定时 tick 调用：子智能体经 [`update_store`] 写盘后，
 /// 内存副本不会自动看见那些行，下一次整份保存就会把它们盖掉。
 pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool> {
-    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _io = acquire_store_io_lock()?;
     let path = store_path()?;
     let (disk, notice, failed) = load_store_at(&path);
     if let Some(notice) = notice {

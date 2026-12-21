@@ -87,17 +87,20 @@ impl AppState {
                 }
                 prefs.session.timer_task_id = Some(id.clone());
                 prefs.session.timer_started_at = Some(now);
+                prefs.session.timer_revision = prefs.session.timer_revision.saturating_add(1);
                 prefs_dirty = true;
                 Some((id, now))
             }
             (Some(_), _) | (_, Some(_)) => {
                 prefs.session.timer_task_id = None;
                 prefs.session.timer_started_at = None;
+                prefs.session.timer_revision = prefs.session.timer_revision.saturating_add(1);
                 prefs_dirty = true;
                 None
             }
             _ => None,
         };
+        let timer_revision = prefs.session.timer_revision;
         if repo.is_dirty()
             && let Err(e) = save_store(&mut repo)
         {
@@ -122,6 +125,7 @@ impl AppState {
                 kb_pending_query: None,
                 last_tick: now,
                 active_timer,
+                timer_revision,
                 hadron_workspace_root: None,
                 hadron_workspace_index: None,
                 hadron_session_id: None,

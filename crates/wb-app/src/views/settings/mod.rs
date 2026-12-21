@@ -45,7 +45,9 @@ pub struct SettingsPane {
     mcp_json: Entity<InputState>,
     subagents_json: Entity<InputState>,
     hooks_json: Entity<InputState>,
+    #[allow(dead_code)]
     pub(crate) model_editor: ModelEditor,
+    #[allow(dead_code)]
     _model_subs: Vec<Subscription>,
     /// 设置页选中状态：由 hadron 设置左侧导航驱动，组件自身的侧栏已隐藏。
     settings_state: Entity<SettingsState>,
@@ -86,24 +88,25 @@ pub struct SettingsPane {
 /// 工作台设置页签（顺序必须与 `SettingsPane::pages()` 返回的 `SettingPage` 一致）。
 ///
 /// 外观、技能、模型会合并进 hadron 内置页，不再单独出现在导航里；其余条目
-/// 由 hadron 设置导航逐行渲染，点击某行时把 id 传回来切页。
-pub(crate) const WORKBENCH_SETTINGS_TABS: &[(&str, &str)] = &[
-    ("general", "常规"),
-    ("appearance", "外观"),
-    ("tools", "工具"),
-    ("notify", "通知"),
-    ("voice", "语音输入"),
-    ("data", "数据"),
-    ("model", "模型"),
-    ("skills", "技能"),
-    ("plugins", "插件"),
-    ("commands", "命令"),
-    ("personality", "个性化"),
-    ("memory", "记忆"),
-    ("subagents", "子智能体"),
-    ("mcp", "MCP 服务器"),
-    ("hooks", "钩子"),
-    ("about", "关于"),
+/// 由 hadron 设置导航按分组渲染，点击某行时把 id 传回来切页。
+/// 第三列是中文树分组：工作台 / 外观 / 模型座位 / Agent 扩展 / 数据。
+pub(crate) const WORKBENCH_SETTINGS_TABS: &[(&str, &str, &str)] = &[
+    ("general", "常规", "工作台"),
+    ("appearance", "外观", "外观"),
+    ("tools", "工具", "工作台"),
+    ("notify", "通知", "工作台"),
+    ("voice", "语音输入", "工作台"),
+    ("data", "数据", "数据"),
+    ("model", "模型", "模型座位"),
+    ("skills", "技能", "Agent 扩展"),
+    ("plugins", "插件", "Agent 扩展"),
+    ("commands", "命令", "Agent 扩展"),
+    ("personality", "个性化", "Agent 扩展"),
+    ("memory", "记忆", "Agent 扩展"),
+    ("subagents", "子智能体", "Agent 扩展"),
+    ("mcp", "MCP 服务器", "Agent 扩展"),
+    ("hooks", "钩子", "Agent 扩展"),
+    ("about", "关于", "工作台"),
 ];
 
 pub(super) fn poke(entity: &WeakEntity<SettingsPane>, cx: &mut App) {

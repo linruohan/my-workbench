@@ -154,6 +154,7 @@ impl WorkbenchApp {
 
         // Hadron 聊天区 + 右侧栏：初始化字体/快捷键并构建嵌入式 Chamber。
         // field 落在当前工作区的 `.hadron/field.jsonl`。
+        wb_hadron::config::set_host_owns_theme(true);
         wb_hadron::app::init_embedded(cx, &repo_root);
         wb_hadron::app::bind_embedded_keys(cx);
         let chamber_init = wb_hadron::app::prepare_embedded(&repo_root);

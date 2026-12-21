@@ -30,11 +30,11 @@
 | **提醒 / 通知** | 计划与截止提醒、应用内通知中心、冷却与稍后提醒 | 系统 Toast 随 `systemNotifications` 开关 |
 | **外观** | 浅色 / 深色 / 跟随系统、系统字体扫描、界面字体 | 网页字体偏好字段保留，WebView 未单独套用 |
 
-设置分组：常规、外观、通知、语音输入、工具、个性化、记忆、子智能体、插件、MCP 服务器、技能、命令、钩子、数据与关于。主聊天座位在 Providers 页；旧供应商编辑器合并进同一页，不再单独放「模型」导航。
+设置是一棵中文树：工作台（常规、通知、语音输入、工具、关于）、外观、模型座位、Agent 扩展（执行、环境、技能、定时、插件、命令、个性化、记忆、子智能体、MCP、钩子）、数据。主聊天座位在「模型座位」页。旧 `providers.json` 编辑器不再挂进这条主路径。
 
 ## 3. 信息架构
 
-侧栏按「任务 / 知识库 / Agent」组织；设置与通知不占常驻第三栏。
+侧栏按「任务 / 知识库 / 工作区会话」组织；设置与通知不占常驻第三栏。
 
 ```
 工作台
@@ -44,8 +44,8 @@
 │   ├── 定时任务
 │   └── 项目（收件箱 + 自建项目）
 ├── 知识库
-├── Agent
-│   └── 工作区 → 会话（置顶 / 归档）
+├── 工作区
+│   └── 会话（置顶 / 归档）
 └── 底栏：本地账号 · 设置
 ```
 
@@ -57,7 +57,7 @@
 
 | 键 | 作用 |
 | --- | --- |
-| `Ctrl+P` / `Ctrl+K` | 打开全局命令面板 |
+| `Ctrl+P` / `Ctrl+K` | 打开全局命令面板。聊天区聚焦时 `Ctrl+K` 也打开命令面板；上一个座位用 `Ctrl+Alt+K` |
 | `Ctrl+N` | 聚焦当前视图的快速输入 |
 | `Ctrl+N`（设置内） | 不拦截 |
 | `Esc` | 关闭最上一层宿主浮层（重命名 → 命令面板 → 通知 → 设置）；没有宿主浮层时交给 Hadron |
@@ -148,10 +148,10 @@ SQLite 仓储仍是未落地项。当前桌面运行时只读写 JSON 快照，�
 | 内容 | 位置 |
 | --- | --- |
 | 常规设置、Agent 个性化、记忆、钩子、子智能体、命令、MCP、技能开关、插件目录 | `prefs.json` |
-| 主题 | `theme.json` |
+| 主题 | `prefs.json` 的 `themeMode`；旧 `theme.json` 只在没有 prefs 时读一次 |
 | 工作区列表与活动下标 | `workspaces.json`（临时文件 + rename；目录暂时不可达时条目保留并灰显，启动不回写） |
 | 主聊天座位与模型 | 工作区 `.hadron/team.json`，定义在 `~/.hadron/team.json` |
-| 子智能体供应商与默认模型 | `providers.json` |
+| 旧供应商留档（主聊天不读） | `providers.json` |
 | API Key | `credentials.json`（仅随请求发送给对应 Provider） |
 | 本地模型 | `%APPDATA%\my-workbench\models\*` |
 | Agent 超长输出 | 工作区 `.hadron\spill\*`（30 天启动清理） |
@@ -186,8 +186,10 @@ wb-domain
 - 模型请求经 `wb-host::model_http` 发起，便于代理与超时控制。
 - 隔离靠领域函数、权限门与工具契约，而不是进程边界。
 - 提醒与定时扫描在界面层约 15 秒轮询；应用未运行时不会触发。
-- 知识库不落 SQLite FTS；检索以文件名扫描与命令面板为主。
+- 知识库不落 SQLite FTS；检索以文件名扫描与命令面板为主。个人规模继续用 JSON 快照，FTS / SQLite 仍按既有触发线，不提前换库。
 - JSON 快照字段保持 camelCase，兼容旧 Tauri 版本数据。
+- `wb-hadron` 继续当移植层：只收嵌入 API，不重写 Chamber。下次升 `hadron-*` git rev 时再看上游 `field_cache` 是否有界，并重验 `gpui-kit` / tree-sitter pin。
+- 颜色与界面字体只写 `prefs.json`。`theme.json` 与 `chamber.json` 里的配色、强调色、界面字体只读兼容：嵌入后保存会丢掉 chamber 侧这些字段，代码字体仍由 chamber 写。
 
 ### 6.1 谁拥有什么数据
 
@@ -223,10 +225,10 @@ wb-domain
 
 主聊天的模型由 Hadron 座位决定，在设置的 Providers 页增删座位、改 transport 与 model。工作区 `.hadron/team.json` 只保留 roster 覆盖，座位定义在 `~/.hadron/team.json`。
 
-`providers.json` 仍保留旧的 `ProviderKind`（`builtin`、`openai-chat-completions`、`openai-responses`、`anthropic-messages`），只给设置里合并进来的供应商编辑器留档。设置导航不再单独放「模型」页，避免看起来像在给主聊天换模型。
+`providers.json` 仍保留旧的 `ProviderKind`（`builtin`、`openai-chat-completions`、`openai-responses`、`anthropic-messages`），只留档。设置主路径不再展示这份编辑器，避免看起来像在给主聊天换模型。
 
-- 旧供应商页仍可拉取模型列表、做单模型连通性测试，`model_ref` 形如 `providerId/modelId`。主聊天座位不读这份配置。
-- 设置里的 HTTP 代理只影响工作台旧供应商请求，不读取系统环境变量。`wb-gluon` 会为 LocalQuark 聊天单独走内置代理，用来补工作台工具。
+- 主聊天座位不读 `providers.json`。`model_ref` 形如 `providerId/modelId` 只属于这份留档。
+- 设置 → 常规里的 HTTP 代理只影响工作台自己发出的请求，不读取系统环境变量。`wb-gluon` 会为 LocalQuark 聊天单独走内置代理，用来补工作台工具。
 - 密钥不出现在工具参数与会话快照中。
 
 ### 7.3 工具面
@@ -290,7 +292,7 @@ wb-domain
 
 ## 10. 外观与性能
 
-- 主题：浅色 / 深色 / 跟随系统；`prefs.json` 的 `themeMode` 为主，保存时同步写 `theme.json`；可设 `uiFont`。
+- 主题：浅色 / 深色 / 跟随系统；只写 `prefs.json` 的 `themeMode`。旧 `theme.json` 只在还没有 prefs 时读一次，之后不再回写。
 - 主题桥接 `wb_hadron::theme_config` 把 preset 展开成 `gpui_kit::ThemeConfig` 时，**颜色与 `highlight`（编辑器底色、行号、状态色、语法色）一起给**：`Theme::apply_config` 只在 `highlight` 存在时才替换 gpui-kit 默认的 Default Light 高亮主题，漏了它知识库源码、JSON 文本框这类 `Editor` 会在深色界面里继续用白底 + 浅色语法色（源码模式与渲染预览对不上）。
 - 全局 `Theme` 只有一个写入方：宿主（`wb-app` 的外观页 / 标题栏齿轮）负责颜色、界面字体/字号与 active preset；chamber 在嵌入模式下只投影代码字体（`apply_theme_and_typography_for(.., false)`），也不再调 `theme::set_active_preset`，改由宿主每次应用主题时调 `wb_hadron::theme::sync_embedded_preset(name)` 让 chamber 的取色 helper（`bg_surface` / 语法色等）跟随同一个 preset。嵌入设置卡里不再展示 Color theme preset / Primary accent / 自定义主题引擎这三处颜色入口，避免两套 prefs 打架。
 - 知识库预览的标题彩虹色与 callout 从全局 `Theme` 基色取：`theme_config` 经 serde `"base.*"` 键把 preset 点缀色注入基色（`ThemeConfigColors` 的基色字段私有，只能这么写），六级标题依次映射 primary/magenta/yellow/green/cyan/blue，callout 按语义取 info/success/warning/primary/danger。源码面板用界面字体 + 全局字号（Obsidian 同款），等宽字体只留给预览里的代码块。
@@ -303,7 +305,7 @@ wb-domain
 
 - **任务派生数据**：`wb-domain` 一次扫描建 `child_index` / `child_counts_by_parent`；「今日」排序的位置比较改用哈希表索引，列表渲染复用预计算结果，避免在比较与逐行渲染里全量扫任务。
 - **保存调度**：单后台写线程，仅保留最新快照，连续编辑合并为一次落盘；退出时同步写一次内存最新状态，规避后台快照与落盘之间的竞态。
-- **原子写入**：`wb-store` 用单次 rename 替换目标文件；`theme.json` 内容未变化时不重复落盘。
+- **原子写入**：`wb-store` 用单次 rename 替换目标文件。`theme.json` 不再随每次保存重写。
 - **后台唤醒**：托盘不可用时不启动轮询；知识库实时联动仅在知识库页面启用，空闲唤醒间隔 32ms → 400ms。
 - **知识库搜索**：按代次取消过期扫描，`wb-host` 支持中途停止，连续输入不会叠加全库扫描；面板内搜索直接复用已缓存的文件列表，不再每次输入重走整库。
 - **知识库预览**：不再在 `render()` 里同步重排；编辑后 150ms 去抖、后台线程转换、代次只让最新一版落地，滚动联动的大纲按内容哈希缓存。实机基线（release，1.5 万字长文档滚 5 秒）：25 格/秒 p50/p95 = 0.55/33.1ms，40 格/秒 p95 = 32.6ms，60 格/秒 p50/p95 = 0.59/16.6ms，三档 ≥300ms 重绘均为 0 次（p95 在 33ms 附近就是 32ms 联动节拍本身）。测量方法见 `scripts/baseline/`。

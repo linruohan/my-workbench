@@ -3,11 +3,11 @@
 use super::super::model_settings::model_page;
 use super::agent::AgentForm;
 use super::agent_pages::*;
-use super::{SettingsPane, in_section, poke};
+use super::{SettingsPane, in_section};
 use crate::state::AppState;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::setting::{SettingField, SettingGroup, SettingItem, SettingPage};
+use gpui_kit::component::setting::{SettingGroup, SettingItem, SettingPage};
 use gpui_kit::component::*;
 use gpui_kit::*;
 
@@ -32,44 +32,11 @@ pub(super) fn agent_pages(
     let memory_state = state.clone();
     let dirs_entity = entity.clone();
     let json_entity = entity.clone();
-    let proxy_read = state.clone();
-    let proxy_write = state.clone();
-    let proxy_entity = entity.clone();
     let skills_state = state.clone();
     let skills_entity = entity.clone();
     let _ = state;
     vec![
-        in_section(
-            model_page(model_entity).group(
-                SettingGroup::new().title("代理").in_nav(false).item(
-                    SettingItem::new(
-                        "HTTP 代理",
-                        SettingField::input(
-                            move |_| {
-                                proxy_read
-                                    .with(|inner| {
-                                        inner.prefs.http_proxy.clone().unwrap_or_default()
-                                    })
-                                    .into()
-                            },
-                            move |value: SharedString, cx: &mut App| {
-                                proxy_write.with_mut(|inner| {
-                                    inner.prefs.http_proxy = if value.trim().is_empty() {
-                                        None
-                                    } else {
-                                        Some(value.trim().to_string())
-                                    };
-                                });
-                                proxy_write.persist_prefs();
-                                poke(&proxy_entity, cx);
-                            },
-                        ),
-                    )
-                    .description("只影响工作台自己的模型请求，例如拉取供应商列表和子智能体回合。例如 http://127.0.0.1:7890，留空则不走代理。"),
-                ),
-            ),
-            "模型",
-        ),
+        in_section(model_page(model_entity), "模型"),
         in_section(
             super::skills::skills_page(skills_state, skills_entity, skills_msg),
             "技能",
@@ -105,7 +72,7 @@ pub(super) fn agent_pages(
                         .keywords(["人格", "system", "提示"]),
                     ),
                 ),
-            "Agent",
+            "Agent 扩展",
         ),
         in_section(
             SettingPage::new("记忆")
@@ -170,7 +137,7 @@ pub(super) fn agent_pages(
                         .keywords(["记忆", "memory"]),
                     ),
                 ),
-            "Agent",
+            "Agent 扩展",
         ),
         in_section(
             subagents_page(
@@ -178,7 +145,7 @@ pub(super) fn agent_pages(
                 json_entity.clone(),
                 agent_json_msg.clone(),
             ),
-            "Agent",
+            "Agent 扩展",
         ),
         in_section(
             mcp_page(
@@ -186,11 +153,11 @@ pub(super) fn agent_pages(
                 json_entity.clone(),
                 agent_json_msg.clone(),
             ),
-            "Agent",
+            "Agent 扩展",
         ),
         in_section(
             hooks_page(hooks_json.clone(), json_entity, agent_json_msg),
-            "Agent",
+            "Agent 扩展",
         ),
     ]
 }

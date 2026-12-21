@@ -76,7 +76,7 @@ fn page_header(view: &ModelView, cx: &App) -> impl IntoElement {
                     div()
                         .text_sm()
                         .text_color(muted)
-                        .child("这些供应商只给旧回合的子智能体使用。主聊天的模型在上方座位里改。"),
+                        .child("这份配置只留档。主聊天的模型在 Providers 座位里改。"),
                 ),
         )
         .child(

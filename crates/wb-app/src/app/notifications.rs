@@ -8,7 +8,7 @@ fn notification_kind_label(kind: wb_domain::NotificationKind) -> &'static str {
         K::TaskRemind => "任务提醒",
         K::DeadlineRemind => "截止提醒",
         K::EventRemind => "日程提醒",
-        K::Agent => "Agent",
+        K::Agent => "会话",
         K::System => "系统",
     }
 }
@@ -20,7 +20,7 @@ fn notification_kind_short(kind: wb_domain::NotificationKind) -> &'static str {
         K::TaskRemind => "任务",
         K::DeadlineRemind => "截止",
         K::EventRemind => "日程",
-        K::Agent => "Agent",
+        K::Agent => "会话",
         K::System => "系统",
     }
 }

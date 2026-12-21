@@ -10,6 +10,17 @@ thread_local! {
     static SCHEDULE_REGISTRY_CACHE: std::cell::RefCell<Option<CachedScheduleRegistry>> = const { std::cell::RefCell::new(None) };
 }
 
+fn settings_group_header(title: &'static str) -> gpui_kit::Div {
+    div()
+        .px_1()
+        .pt_3()
+        .pb_1()
+        .text_xs()
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .text_color(theme::text_muted())
+        .child(title)
+}
+
 pub(in crate::app) fn cached_schedule_registry(
     repo_root: &std::path::Path,
 ) -> hadron_lattice::ScheduleRegistry {
@@ -61,121 +72,14 @@ impl super::Chamber {
     ) -> gpui_kit::Div {
         let target = self.settings_target.clone();
 
-        // Left nav: Settings (General: Appearance, Execution, Environment; Providers; Skills), then Roster (Human, Quarks)
-        let is_general_active = matches!(
-            target,
-            SettingsTarget::General
-                | SettingsTarget::Appearance
-                | SettingsTarget::Execution
-                | SettingsTarget::Environment
-        );
-        let mut nav = v_flex()
-            .gap_0p5()
-            .child(
-                div()
-                    .px_1()
-                    .pt_2()
-                    .pb_1()
-                    .text_xs()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(theme::text_muted())
-                    .child("SETTINGS"),
-            )
-            .child(
-                h_flex()
-                    .id("settings-group-general")
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .px_2()
-                    .py_1p5()
-                    .rounded_md()
-                    .bg(if is_general_active && !self.settings_general_expanded {
-                        theme::bg_surface_raised()
-                    } else if is_general_active {
-                        theme::bg_surface()
-                    } else {
-                        theme::bg_base()
-                    })
-                    .hover(|s| s.bg(theme::bg_surface()))
-                    .cursor_pointer()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(24.0))
-                                    .text_color(if is_general_active {
-                                        theme::accent()
-                                    } else {
-                                        theme::text_muted()
-                                    })
-                                    .child(Icon::new(IconName::Settings).small()),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(if is_general_active {
-                                        theme::text()
-                                    } else {
-                                        theme::text_secondary()
-                                    })
-                                    .child("General"),
-                            ),
-                    )
-                    .child(
-                        Icon::new(if self.settings_general_expanded {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .xsmall()
-                        .text_color(theme::text_muted()),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.settings_general_expanded = !this.settings_general_expanded;
-                        if this.settings_general_expanded
-                            && !matches!(
-                                this.settings_target,
-                                SettingsTarget::Appearance
-                                    | SettingsTarget::Execution
-                                    | SettingsTarget::Environment
-                            )
-                        {
-                            this.select_settings_target(SettingsTarget::Appearance, window, cx);
-                        }
-                        cx.notify();
-                    })),
-            )
-            .when(self.settings_general_expanded, |nav| {
-                nav.child(self.settings_sub_nav_row(SettingsTarget::Appearance, &target, cx))
-                    .child(self.settings_sub_nav_row(SettingsTarget::Execution, &target, cx))
-                    .child(self.settings_sub_nav_row(SettingsTarget::Environment, &target, cx))
-            })
+        // 一棵中文树：工作台 / 外观 / 模型座位 / Agent 扩展 / 数据。
+        let mut nav = v_flex().gap_0p5().child(settings_group_header("工作台"));
+        nav = self.append_workbench_group(nav, "工作台", &target, cx);
+        nav = nav
+            .child(settings_group_header("外观"))
+            .child(self.settings_nav_row(SettingsTarget::Appearance, &target, cx))
+            .child(settings_group_header("模型座位"))
             .child(self.settings_nav_row(SettingsTarget::Providers, &target, cx))
-            .child(self.settings_nav_row(SettingsTarget::Skills, &target, cx))
-            .child(self.settings_nav_row(SettingsTarget::Schedules, &target, cx))
-            // 工作台设置：不再单独分组，逐条并入 hadron 设置导航，与自带条目同级。
-            .children(self.workbench_tabs.iter().map(|(id, label)| {
-                let selected = matches!(self.settings_target, SettingsTarget::Workbench)
-                    && self.workbench_tab.as_deref() == Some(id.as_str());
-                self.workbench_nav_row(id.clone(), label.clone(), selected, cx)
-            }))
-            .child(
-                div()
-                    .px_1()
-                    .pt_3()
-                    .pb_1()
-                    .text_xs()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(theme::text_muted())
-                    .child("ROSTER"),
-            )
             .child(self.settings_nav_row(SettingsTarget::Human, &target, cx));
 
         let (active_quark_ids, catalogue_quark_ids) =
@@ -196,7 +100,7 @@ impl super::Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(theme::accent())
-                            .child("ACTIVE"),
+                            .child("启用"),
                     )
                     .child(
                         div()
@@ -226,7 +130,7 @@ impl super::Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(theme::text_muted())
-                            .child("CATALOGUE"),
+                            .child("目录"),
                     )
                     .child(
                         div()
@@ -269,12 +173,21 @@ impl super::Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(theme::accent())
-                        .child("Add Quark"),
+                        .child("添加座位"),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_settings_target(SettingsTarget::Providers, window, cx)
                 })),
         );
+        nav = nav
+            .child(settings_group_header("Agent 扩展"))
+            .child(self.settings_nav_row(SettingsTarget::Execution, &target, cx))
+            .child(self.settings_nav_row(SettingsTarget::Environment, &target, cx))
+            .child(self.settings_nav_row(SettingsTarget::Skills, &target, cx))
+            .child(self.settings_nav_row(SettingsTarget::Schedules, &target, cx));
+        nav = self.append_workbench_group(nav, "Agent 扩展", &target, cx);
+        nav = nav.child(settings_group_header("数据"));
+        nav = self.append_workbench_group(nav, "数据", &target, cx);
 
         // Live preview: the target resolved, but with the in-progress name/image
         // from the inputs so it tracks typing.
@@ -363,20 +276,20 @@ impl super::Chamber {
                 div()
                     .text_color(theme::text_secondary())
                     .child(match target {
-                        SettingsTarget::General => "General Settings".to_string(),
-                        SettingsTarget::Appearance => "Appearance & Typography".to_string(),
-                        SettingsTarget::Execution => "Execution & Swarm Limits".to_string(),
-                        SettingsTarget::Environment => "Environment & Defaults".to_string(),
-                        SettingsTarget::Providers => "Providers".to_string(),
-                        SettingsTarget::Skills => "Skills".to_string(),
-                        SettingsTarget::Schedules => "Scheduled Tasks".to_string(),
-                        // WORKBENCH 页签直接用当前选中的页签名做标题。
+                        SettingsTarget::General => "常规".to_string(),
+                        SettingsTarget::Appearance => "外观".to_string(),
+                        SettingsTarget::Execution => "执行".to_string(),
+                        SettingsTarget::Environment => "环境".to_string(),
+                        SettingsTarget::Providers => "模型座位".to_string(),
+                        SettingsTarget::Skills => "技能".to_string(),
+                        SettingsTarget::Schedules => "定时".to_string(),
+                        // 工作台页签直接用当前选中的页签名做标题。
                         SettingsTarget::Workbench => self
                             .workbench_tabs
                             .iter()
-                            .find(|(id, _)| Some(id.as_str()) == self.workbench_tab.as_deref())
-                            .map(|(_, label)| label.clone())
-                            .unwrap_or_else(|| "Workbench Settings".to_string()),
+                            .find(|(id, _, _)| Some(id.as_str()) == self.workbench_tab.as_deref())
+                            .map(|(_, label, _)| label.clone())
+                            .unwrap_or_else(|| "工作台设置".to_string()),
                         _ => format!("Editing {}", preview.name),
                     }),
             )
@@ -414,7 +327,7 @@ impl super::Chamber {
                 .environment_settings_view(window, cx)
                 .into_any_element(),
             SettingsTarget::Providers => {
-                // 工作台的旧供应商页合并进 Providers 尾部，主聊天仍以本页座位为准。
+                // 主聊天只认本页座位；旧 providers.json 编辑器不再挂进这条路径。
                 let mut view = v_flex().w_full().gap_4().child(
                     div()
                         .w_full()
@@ -892,81 +805,6 @@ impl super::Chamber {
         surface
     }
 
-    /// One indented sub-row under a category group (e.g. Appearance under General).
-    pub(super) fn settings_sub_nav_row(
-        &self,
-        who: SettingsTarget,
-        current: &SettingsTarget,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let selected = &who == current;
-        let id = SharedString::from(format!("settings-sub-{}", who.key()));
-
-        let (icon, label) = match &who {
-            SettingsTarget::Appearance => (IconName::Palette, "Appearance"),
-            SettingsTarget::Execution => (IconName::Cpu, "Execution"),
-            SettingsTarget::Environment => (IconName::Settings, "Environment"),
-            _ => (IconName::Info, "Details"),
-        };
-
-        h_flex()
-            .id(id)
-            .items_center()
-            .w_full()
-            .pl(px(24.0))
-            .pr_2()
-            .py_1()
-            .rounded_md()
-            .bg(if selected {
-                theme::bg_surface_raised()
-            } else {
-                theme::bg_base()
-            })
-            .hover(|s| s.bg(theme::bg_surface()))
-            .cursor_pointer()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(18.0))
-                            .text_color(if selected {
-                                theme::accent()
-                            } else {
-                                theme::text_muted()
-                            })
-                            .child(Icon::new(icon).xsmall()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .font_weight(if selected {
-                                gpui_kit::FontWeight::SEMIBOLD
-                            } else {
-                                gpui_kit::FontWeight::NORMAL
-                            })
-                            .truncate()
-                            .text_color(if selected {
-                                theme::text()
-                            } else {
-                                theme::text_secondary()
-                            })
-                            .child(label),
-                    ),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.select_settings_target(who.clone(), window, cx)
-            }))
-    }
-
     /// One row in the Settings identity nav: avatar + name + optional status dot,
     /// highlighted when it's the identity currently being edited.
     pub(super) fn settings_nav_row(
@@ -1141,14 +979,15 @@ impl super::Chamber {
                                 theme::text_secondary()
                             })
                             .child(match &who {
-                                SettingsTarget::General => "General".to_string(),
-                                SettingsTarget::Appearance => "Appearance".to_string(),
-                                SettingsTarget::Execution => "Execution".to_string(),
-                                SettingsTarget::Environment => "Environment".to_string(),
-                                SettingsTarget::Providers => "Providers".to_string(),
-                                SettingsTarget::Skills => "Skills".to_string(),
-                                SettingsTarget::Schedules => "Schedules".to_string(),
-                                SettingsTarget::Workbench => "Workbench".to_string(),
+                                SettingsTarget::General => "常规".to_string(),
+                                SettingsTarget::Appearance => "外观".to_string(),
+                                SettingsTarget::Execution => "执行".to_string(),
+                                SettingsTarget::Environment => "环境".to_string(),
+                                SettingsTarget::Providers => "座位".to_string(),
+                                SettingsTarget::Skills => "技能".to_string(),
+                                SettingsTarget::Schedules => "定时".to_string(),
+                                SettingsTarget::Workbench => "工作台".to_string(),
+                                SettingsTarget::Human => "用户".to_string(),
                                 _ => resolved.name.clone(),
                             }),
                     ),
@@ -1159,7 +998,25 @@ impl super::Chamber {
             }))
     }
 
-    /// WORKBENCH 分组里的一行：图标 + 标签，点击切换到对应的工作台设置页。
+    fn append_workbench_group(
+        &self,
+        mut nav: gpui_kit::Div,
+        group: &str,
+        _target: &SettingsTarget,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        for (id, label, tab_group) in &self.workbench_tabs {
+            if tab_group != group {
+                continue;
+            }
+            let selected = matches!(self.settings_target, SettingsTarget::Workbench)
+                && self.workbench_tab.as_deref() == Some(id.as_str());
+            nav = nav.child(self.workbench_nav_row(id.clone(), label.clone(), selected, cx));
+        }
+        nav
+    }
+
+    /// 工作台分组里的一行：图标 + 标签，点击切换到对应的工作台设置页。
     fn workbench_nav_row(
         &self,
         id: String,

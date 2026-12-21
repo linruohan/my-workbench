@@ -1143,6 +1143,17 @@ pub fn read_events_uncached(path: &std::path::Path) -> Vec<Event> {
         .unwrap_or_default()
 }
 
+/// 工作区默认 field 上的全局权限模式。给宿主工具门禁用，不走 lattice 进程缓存。
+pub fn workspace_global_mode_label(root: &std::path::Path) -> &'static str {
+    let field = root.join(".hadron").join("field.jsonl");
+    match global_mode(&read_events_uncached(&field)) {
+        Mode::Ask => "ask",
+        Mode::Write => "write",
+        Mode::Auto => "auto",
+        Mode::Bypass => "bypass",
+    }
+}
+
 /// Read every archived session under `sessions_dir` in a single pass, returning both
 /// the concatenated projected [`MessageRow`] history for wider [`StatsWindow`]s and
 /// the [`SessionInfo`] list (oldest first).

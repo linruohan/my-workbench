@@ -79,6 +79,16 @@ pub fn apply_schedule_patch(task: &mut Task, patch: &SchedulePatch) {
     }
 }
 
+/// 计划时刻优先：同时有日和时刻时清掉日字段，与读取口径一致。
+pub fn normalize_task_schedule(task: &mut Task) {
+    if task.due_with_time.is_some() {
+        task.due_day = None;
+    }
+    if task.deadline_with_time.is_some() {
+        task.deadline_day = None;
+    }
+}
+
 pub fn clear_plan_fields(task: &mut Task) {
     task.due_day = None;
     task.due_with_time = None;

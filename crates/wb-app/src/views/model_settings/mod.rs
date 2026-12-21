@@ -1,4 +1,5 @@
-//! 模型设置里的供应商编辑器：本机 / 自定义列表，以及右侧的连接与模型配置。
+//! 旧供应商编辑器留档。设置主路径不再渲染这份界面。
+#![allow(dead_code)]
 
 mod actions;
 mod chrome;
@@ -11,7 +12,6 @@ mod models;
 mod render;
 
 use helpers::*;
-use render::render_model_settings;
 
 use super::settings::SettingsPane;
 use crate::state::AppState;
@@ -170,7 +170,7 @@ impl ModelEditor {
     }
 }
 
-pub(crate) fn model_page(entity: WeakEntity<SettingsPane>) -> SettingPage {
+pub(crate) fn model_page(_entity: WeakEntity<SettingsPane>) -> SettingPage {
     let hidden = StyleRefinement::default()
         .h(px(0.))
         .min_h(px(0.))
@@ -188,15 +188,12 @@ pub(crate) fn model_page(entity: WeakEntity<SettingsPane>) -> SettingPage {
                 .variant(GroupBoxVariant::Normal)
                 .in_nav(false)
                 .item(
-                    SettingItem::render(move |_, _, cx| render_model_settings(&entity, cx))
-                        .keywords([
-                            "模型",
-                            "供应商",
-                            "provider",
-                            "Base URL",
-                            "API Key",
-                            "添加供应商",
-                        ]),
+                    SettingItem::render(|_, _, _| {
+                        div().text_sm().child(
+                            "主聊天模型在 Providers 座位里改。旧 providers.json 只留档，不再出现在设置主路径。",
+                        )
+                    })
+                    .keywords(["模型", "供应商", "provider", "Providers"]),
                 ),
         )
 }

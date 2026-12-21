@@ -35,34 +35,32 @@ impl TaskForm {
             task.title = title;
             task.notes = notes;
             task.project_id = project_id.clone();
-            if start_ms.is_some() {
-                task.due_with_time = start_ms;
-                task.due_day = None;
-            } else {
-                task.due_with_time = None;
-                task.due_day = None;
-            }
-            if deadline_ms.is_some() {
-                task.deadline_with_time = deadline_ms;
-                task.deadline_day = None;
-            } else {
-                task.deadline_with_time = None;
-                task.deadline_day = None;
-            }
-            task.remind_at = start_ms.and_then(|due| shift_remind_at(due, plan_remind));
-            task.deadline_remind_at =
-                deadline_ms.and_then(|due| shift_remind_at(due, deadline_remind));
-            let now = now_ms();
-            match status {
-                TaskStatus::Done if !task.is_done => mark_task_complete(&mut task, now),
-                TaskStatus::Todo | TaskStatus::Doing if task.is_done => {
-                    mark_task_incomplete(&mut task, now);
-                }
-                _ => task.updated_at = now,
-            }
+            apply_schedule_patch(
+                &mut task,
+                &SchedulePatch {
+                    due_day: Some(None),
+                    due_with_time: Some(start_ms),
+                    deadline_day: Some(None),
+                    deadline_with_time: Some(deadline_ms),
+                    remind_at: Some(start_ms.and_then(|due| shift_remind_at(due, plan_remind))),
+                    deadline_remind_at: Some(
+                        deadline_ms.and_then(|due| shift_remind_at(due, deadline_remind)),
+                    ),
+                },
+            );
+            let was_done = task.is_done;
             let _ = set_task_repeat_preset(&mut task, repeat);
             let id = task.id.clone();
             s.repo.upsert_task(task);
+            match status {
+                TaskStatus::Done if !was_done => {
+                    s.repo.complete_task(&id);
+                }
+                TaskStatus::Todo | TaskStatus::Doing if was_done => {
+                    s.repo.incomplete_task(&id);
+                }
+                _ => {}
+            }
             let current = s.repo.tags_for_task(&id);
             for tag in &current {
                 if !tag_ids.iter().any(|kept| kept == &tag.id) {

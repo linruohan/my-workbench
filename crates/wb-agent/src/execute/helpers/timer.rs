@@ -1,4 +1,4 @@
-//! 工具侧任务计时。
+//! 工具侧任务计时。跑表状态写在 `prefs.json` 的会话字段里，和界面共用。
 
 use super::*;
 
@@ -7,9 +7,32 @@ pub(in crate::execute) struct RunningTimer {
     started: i64,
 }
 
-pub(in crate::execute) fn tool_timer() -> &'static Mutex<Option<RunningTimer>> {
-    static TIMER: OnceLock<Mutex<Option<RunningTimer>>> = OnceLock::new();
-    TIMER.get_or_init(|| Mutex::new(None))
+fn read_running_timer() -> Result<Option<RunningTimer>, String> {
+    let prefs = load_prefs().map_err(|err| format!("读取计时状态失败: {err}"))?;
+    Ok(
+        match (prefs.session.timer_task_id, prefs.session.timer_started_at) {
+            (Some(task_id), Some(started)) => Some(RunningTimer { task_id, started }),
+            _ => None,
+        },
+    )
+}
+
+fn write_running_timer(timer: Option<&RunningTimer>) -> Result<(), String> {
+    update_prefs(|prefs| {
+        prefs.session.timer_revision = prefs.session.timer_revision.saturating_add(1);
+        match timer {
+            Some(running) => {
+                prefs.session.timer_task_id = Some(running.task_id.clone());
+                prefs.session.timer_started_at = Some(running.started);
+            }
+            None => {
+                prefs.session.timer_task_id = None;
+                prefs.session.timer_started_at = None;
+            }
+        }
+        Ok(())
+    })
+    .map_err(|err| format!("写入计时状态失败: {err}"))
 }
 
 pub(in crate::execute) fn settle_running(
@@ -42,16 +65,16 @@ pub(in crate::execute) fn start_tool_timer(
     {
         return Err("有子任务的父任务不能直接计时".into());
     }
-    let previous = tool_timer().lock().unwrap().take();
+    let previous = read_running_timer()?;
     let settled = if let Some(prev) = previous {
         settle_running(repo, prev)
     } else {
         String::new()
     };
-    *tool_timer().lock().unwrap() = Some(RunningTimer {
+    write_running_timer(Some(&RunningTimer {
         task_id: task.id.clone(),
         started: now_ms(),
-    });
+    }))?;
     let msg = format!("开始为「{}」计时", task.title);
     if settled.is_empty() {
         Ok(msg)
@@ -63,9 +86,19 @@ pub(in crate::execute) fn start_tool_timer(
 pub(in crate::execute) fn stop_tool_timer(
     repo: &mut MemoryWorkbenchRepository,
 ) -> Result<String, String> {
-    let previous = tool_timer().lock().unwrap().take();
-    match previous {
-        Some(running) => Ok(settle_running(repo, running)),
+    match read_running_timer()? {
+        Some(running) => {
+            let message = settle_running(repo, running);
+            write_running_timer(None)?;
+            Ok(message)
+        }
         None => Err("没有正在进行的计时".into()),
     }
+}
+
+pub(in crate::execute) fn running_timer_task_id() -> Option<String> {
+    read_running_timer()
+        .ok()
+        .flatten()
+        .map(|running| running.task_id)
 }

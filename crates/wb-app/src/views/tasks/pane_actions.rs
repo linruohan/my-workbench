@@ -194,6 +194,8 @@ impl TasksPane {
     pub(in crate::views::tasks) fn toggle_timer(&mut self, id: &str, cx: &mut Context<Self>) {
         let today = self.state.today();
         let now = now_ms();
+        self.state.absorb_disk_writes();
+        self.state.absorb_timer_from_prefs();
         self.ensure_task_cache();
         let blocked = self.state.with(|s| {
             let timing_this = s.active_timer.as_ref().is_some_and(|(tid, _)| tid == id);
@@ -209,11 +211,13 @@ impl TasksPane {
                     s.repo.upsert_task(task);
                 }
                 if tid == id {
+                    s.timer_revision = s.timer_revision.saturating_add(1);
                     return;
                 }
             }
             s.active_timer = Some((id.to_string(), now));
             s.selected_task_id = Some(id.to_string());
+            s.timer_revision = s.timer_revision.saturating_add(1);
         });
         self.state.persist_if_dirty();
         self.state.remember_session();

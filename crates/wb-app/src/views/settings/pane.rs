@@ -49,15 +49,15 @@ impl SettingsPane {
         // 合并进 hadron 内置页的固定页状态：外观 / 技能 / 模型。
         let appearance_ix = WORKBENCH_SETTINGS_TABS
             .iter()
-            .position(|(id, _)| *id == "appearance")
+            .position(|(id, _, _)| *id == "appearance")
             .unwrap_or(1);
         let skills_ix = WORKBENCH_SETTINGS_TABS
             .iter()
-            .position(|(id, _)| *id == "skills")
+            .position(|(id, _, _)| *id == "skills")
             .unwrap_or(7);
         let model_ix = WORKBENCH_SETTINGS_TABS
             .iter()
-            .position(|(id, _)| *id == "model")
+            .position(|(id, _, _)| *id == "model")
             .unwrap_or(6);
         let appearance_state = cx.new(|cx| {
             let mut state = SettingsState::new(window, cx);

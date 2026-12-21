@@ -5,7 +5,6 @@ use crate::session_todo::list_todos;
 use anyhow::Result;
 use serde_json::Value;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use wb_domain::{
     AgentMessage, AgentPermissionMode, NotificationKind, PatchAction, ReminderOptionId,

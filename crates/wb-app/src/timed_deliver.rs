@@ -57,7 +57,7 @@ pub fn fire_timed_task<T: 'static>(
         state.push_notification(
             NotificationKind::System,
             &format!("定时任务：{}", task.title),
-            "还没有可用的 Hadron 工作区，这次定时投递没有交给 Agent；先打开一个工作区即可。",
+            "还没有可用的工作区，这次定时投递没有交给会话；先打开一个工作区即可。",
             Some(&task.id),
         );
         state.persist_if_dirty();

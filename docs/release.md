@@ -54,7 +54,7 @@ SemVer `MAJOR.MINOR.PATCH`：
 ### 3.4 Agent
 
 - 新建 / 归档 / 置顶 Hadron 会话。
-- Providers 页增删座位、改 transport 与 model；旧供应商编辑器仍可拉取模型列表、做连通性测试。
+- Providers 页增删座位、改 transport 与 model。旧 `providers.json` 不再出现在设置主路径。
 - 三档权限行为正确；破坏性操作始终确认；审批结果落库。
 - 工作区工具：读 / 写 / 补丁 / glob / grep / shell / 终端 / 后台任务 / web / todo / 提问 / 子智能体 / goal / 定时 / 会话检索。
 - 技能、记忆、命令、钩子、子智能体、插件、MCP 的启用与生效。

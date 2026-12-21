@@ -250,7 +250,7 @@ impl RightRailTab {
     pub(super) fn label(self) -> &'static str {
         match self {
             RightRailTab::Terminal => "Terminal",
-            RightRailTab::FileTree => "File Tree",
+            RightRailTab::FileTree => "仓库文件",
             RightRailTab::Git => "Git",
             RightRailTab::Mission => "Mission",
             RightRailTab::Visualizer => "Visualizer",

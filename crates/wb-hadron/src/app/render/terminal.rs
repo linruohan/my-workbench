@@ -517,73 +517,83 @@ impl super::Chamber {
                         });
                     }
 
-                    let toolbar =
-                        h_flex()
-                            .id("file-tree-toolbar")
-                            .w_full()
-                            .px_2()
-                            .py_1p5()
-                            .gap_1p5()
-                            .items_center()
-                            .border_b_1()
-                            .border_color(theme::border())
-                            .bg(theme::bg_surface())
-                            .child(
-                                div().flex_1().min_w(px(80.0)).child(
+                    let toolbar = v_flex()
+                        .id("file-tree-toolbar")
+                        .w_full()
+                        .child(
+                            div()
+                                .px_2()
+                                .pt_1p5()
+                                .text_xs()
+                                .text_color(theme::text_muted())
+                                .child("当前工作区仓库"),
+                        )
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .px_2()
+                                .py_1p5()
+                                .gap_1p5()
+                                .items_center()
+                                .border_b_1()
+                                .border_color(theme::border())
+                                .bg(theme::bg_surface())
+                                .child(div().flex_1().min_w(px(80.0)).child(
                                     Input::new(&self.file_tree_filter_input).xsmall().w_full(),
-                                ),
-                            )
-                            .child(text_button("file-tree-new-file", "+ File").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.start_file_tree_pending_op(
-                                        FileTreePendingOp::NewFile {
-                                            parent_dir: String::new(),
-                                        },
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            ))
-                            .child(text_button("file-tree-new-folder", "+ Folder").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.start_file_tree_pending_op(
-                                        FileTreePendingOp::NewFolder {
-                                            parent_dir: String::new(),
-                                        },
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            ))
-                            .child(text_button("file-tree-collapse-all", "Collapse").on_click(
-                                cx.listener(|this, _, _window, cx| {
-                                    this.file_tree_expanded.clear();
-                                    this.refresh_file_tree();
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                text_button(
-                                    "file-tree-toggle-ignored",
-                                    if hide_ignored {
-                                        "Show Ignored"
-                                    } else {
-                                        "Hide Ignored"
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    |this, _, _window, cx| {
-                                        this.file_tree_hide_ignored = !this.file_tree_hide_ignored;
+                                ))
+                                .child(text_button("file-tree-new-file", "+ File").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.start_file_tree_pending_op(
+                                            FileTreePendingOp::NewFile {
+                                                parent_dir: String::new(),
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                ))
+                                .child(text_button("file-tree-new-folder", "+ Folder").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.start_file_tree_pending_op(
+                                            FileTreePendingOp::NewFolder {
+                                                parent_dir: String::new(),
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                ))
+                                .child(text_button("file-tree-collapse-all", "Collapse").on_click(
+                                    cx.listener(|this, _, _window, cx| {
+                                        this.file_tree_expanded.clear();
+                                        this.refresh_file_tree();
                                         cx.notify();
-                                    },
+                                    }),
+                                ))
+                                .child(
+                                    text_button(
+                                        "file-tree-toggle-ignored",
+                                        if hide_ignored {
+                                            "Show Ignored"
+                                        } else {
+                                            "Hide Ignored"
+                                        },
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _window, cx| {
+                                            this.file_tree_hide_ignored =
+                                                !this.file_tree_hide_ignored;
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(text_button("file-tree-refresh", "Refresh").on_click(
+                                    cx.listener(|this, _, _window, cx| {
+                                        this.refresh_file_tree();
+                                        cx.notify();
+                                    }),
                                 )),
-                            )
-                            .child(text_button("file-tree-refresh", "Refresh").on_click(
-                                cx.listener(|this, _, _window, cx| {
-                                    this.refresh_file_tree();
-                                    cx.notify();
-                                }),
-                            ));
+                        );
 
                     let pending_bar = self.file_tree_pending_op.as_ref().map(|op| {
                         let label = match op {
@@ -680,25 +690,45 @@ impl super::Chamber {
                         .size_full()
                         .child(toolbar)
                         .when_some(pending_bar, |v, bar| v.child(bar))
-                        .child(
-                            div().flex_1().min_h_0().min_w_0().p_2().pb_8().child(
-                                gpui_kit::list(
-                                    self.file_tree_list.clone(),
-                                    move |ix, _window, app| match rows.get(ix) {
-                                        Some(row) => render_file_tree_row(
-                                            row,
-                                            &row_entity,
-                                            app,
-                                            &row_repo,
-                                            has_clipboard,
-                                        ),
-                                        None => div().into_any_element(),
-                                    },
-                                )
+                        .child(if rows.is_empty() {
+                            div()
                                 .flex_1()
-                                .min_h_0(),
-                            ),
-                        )
+                                .min_h_0()
+                                .p_3()
+                                .text_xs()
+                                .text_color(theme::text_muted())
+                                .child(if filter_query.is_empty() {
+                                    "这个工作区仓库里没有可列出的文件"
+                                } else {
+                                    "没有匹配的仓库文件"
+                                })
+                                .into_any_element()
+                        } else {
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .min_w_0()
+                                .p_2()
+                                .pb_8()
+                                .child(
+                                    gpui_kit::list(
+                                        self.file_tree_list.clone(),
+                                        move |ix, _window, app| match rows.get(ix) {
+                                            Some(row) => render_file_tree_row(
+                                                row,
+                                                &row_entity,
+                                                app,
+                                                &row_repo,
+                                                has_clipboard,
+                                            ),
+                                            None => div().into_any_element(),
+                                        },
+                                    )
+                                    .flex_1()
+                                    .min_h_0(),
+                                )
+                                .into_any_element()
+                        })
                         .into_any_element()
                 }
             }

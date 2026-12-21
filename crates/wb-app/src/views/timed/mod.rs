@@ -90,7 +90,7 @@ impl TimedPane {
             state,
             title: cx.new(|cx| InputState::new(window, cx).placeholder("标题，例如：晨间简报")),
             command: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("投递给 Agent 的指令；留空则只发通知")
+                InputState::new(window, cx).placeholder("投递给当前会话的指令；留空则只发通知")
             }),
             custom_every: cx.new(|cx| {
                 InputState::new(window, cx)

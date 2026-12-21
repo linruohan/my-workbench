@@ -14,7 +14,7 @@ pub(super) fn note_tools() -> Vec<ToolSpec> {
         tool(
             "note_create",
             ToolEffect::Write,
-            "在快照里创建一条残留应用内笔记；日常笔记请写知识库 Markdown",
+            "已冻结：快照里的应用内笔记只读。日常笔记请写知识库 Markdown",
             serde_json::json!({
                 "title": { "type": "string" },
                 "body": { "type": "string" }
@@ -40,7 +40,7 @@ pub(super) fn note_tools() -> Vec<ToolSpec> {
         tool(
             "note_update",
             ToolEffect::Write,
-            "更新快照里残留应用内笔记的标题或正文",
+            "已冻结：快照里的应用内笔记只读。日常笔记请写知识库 Markdown",
             serde_json::json!({
                 "noteId": { "type": "string" },
                 "title": { "type": "string" },
@@ -50,7 +50,7 @@ pub(super) fn note_tools() -> Vec<ToolSpec> {
         tool(
             "note_delete",
             ToolEffect::Write,
-            "删除快照里残留的应用内笔记",
+            "已冻结：快照里的应用内笔记只读，不再删除残留条目",
             serde_json::json!({
                 "noteId": { "type": "string" }
             }),

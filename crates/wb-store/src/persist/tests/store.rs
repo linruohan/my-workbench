@@ -160,3 +160,13 @@ fn archive_done_tasks_writes_archive_and_records_tombstones() {
     assert_eq!(again.archived, 0);
     assert!(again.path.is_none());
 }
+
+#[test]
+fn store_file_lock_can_be_reacquired_after_drop() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let _lock = StoreFileLock::acquire(dir.path()).unwrap();
+        assert!(dir.path().join("workbench.lock").exists());
+    }
+    let _again = StoreFileLock::acquire(dir.path()).unwrap();
+}

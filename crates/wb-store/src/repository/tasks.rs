@@ -17,7 +17,8 @@ impl MemoryWorkbenchRepository {
         self.tasks.get(id)
     }
 
-    pub fn upsert_task(&mut self, task: Task) {
+    pub fn upsert_task(&mut self, mut task: Task) {
+        normalize_task_schedule(&mut task);
         self.tasks.insert(task.id.clone(), task);
         self.touch();
     }

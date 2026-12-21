@@ -141,7 +141,7 @@ impl SettingsPane {
     pub(crate) fn select_settings_page(&mut self, tab_id: &str, cx: &mut Context<Self>) {
         let Some(page_ix) = WORKBENCH_SETTINGS_TABS
             .iter()
-            .position(|(id, _)| *id == tab_id)
+            .position(|(id, _, _)| *id == tab_id)
         else {
             return;
         };
@@ -189,7 +189,7 @@ impl SettingsPane {
             .into_any_element()
     }
 
-    /// 生成注入给 hadron 设置的内容：外观、技能、模型分别并进对应内置页。
+    /// 生成注入给 hadron 设置的内容：外观、技能分别并进对应内置页。
     pub(crate) fn merged_injected_settings(
         &self,
         cx: &mut Context<Self>,
@@ -199,22 +199,8 @@ impl SettingsPane {
             merged: vec![
                 ("appearance", self.render_fixed_page("appearance", cx)),
                 ("skills", self.render_fixed_page("skills", cx)),
-                ("providers", self.render_merged_model_page(cx)),
             ],
         }
-    }
-
-    fn render_merged_model_page(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        v_flex()
-            .w_full()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .child("上面的座位决定主聊天用哪个模型。下面的供应商只给仍走旧回合的子智能体，改这里不会切换当前 Hadron 会话。"),
-            )
-            .child(self.render_fixed_page("model", cx))
-            .into_any_element()
     }
 
     pub(super) fn pages(&self, cx: &mut Context<Self>) -> Vec<SettingPage> {

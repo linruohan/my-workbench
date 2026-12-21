@@ -38,14 +38,19 @@ fn task_project_tag_note_roundtrip() {
     .unwrap();
     assert!(add.ok);
 
+    let created = repo.create_note("备忘", "hello");
     let note = execute_tool(
         &mut repo,
         "note_create",
-        &json!({ "title": "备忘", "body": "hello" }),
+        &json!({ "title": "不该写入", "body": "hello" }),
         None,
     )
     .unwrap();
-    assert!(note.ok);
+    assert!(!note.ok);
+    assert!(note.content.contains("知识库"));
+    let listed = execute_tool(&mut repo, "note_list", &json!({}), None).unwrap();
+    assert!(listed.content.contains(&created.title));
+    assert!(!listed.content.contains("不该写入"));
 
     let incomplete = execute_tool(
         &mut repo,
@@ -174,14 +179,15 @@ fn task_note_schedule_and_timer_tools() {
     assert!(child.ok);
     let blocked = execute_tool(&mut repo, "timer_start", &json!({ "taskId": id }), None).unwrap();
     assert!(!blocked.ok);
-    let note = execute_tool(
+    repo.create_note("备忘", "关键词甲");
+    let frozen = execute_tool(
         &mut repo,
-        "note_create",
-        &json!({ "title": "备忘", "body": "关键词甲" }),
+        "note_update",
+        &json!({ "title": "备忘", "body": "不该改" }),
         None,
     )
     .unwrap();
-    assert!(note.ok);
+    assert!(!frozen.ok);
     let found = execute_tool(
         &mut repo,
         "note_search",

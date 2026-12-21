@@ -33,6 +33,27 @@ pub fn is_host_tool(name: &str) -> bool {
 }
 
 pub fn dispatch_host_tool(root: &str, name: &str, args: &Value) -> Result<String, String> {
+    dispatch_host_tool_with_gate(root, name, args, false)
+}
+
+/// LocalQuark 代理自己执行宿主工具，不会经过 Hadron 座位审批，这里按工作区模式拦截。
+pub fn dispatch_host_tool_enforcing_mode(
+    root: &str,
+    name: &str,
+    args: &Value,
+) -> Result<String, String> {
+    dispatch_host_tool_with_gate(root, name, args, true)
+}
+
+fn dispatch_host_tool_with_gate(
+    root: &str,
+    name: &str,
+    args: &Value,
+    enforce_mode: bool,
+) -> Result<String, String> {
+    if enforce_mode {
+        enforce_host_tool_gate(root, name)?;
+    }
     match name {
         "subagent" => spawn_hadron_subagent(root, args),
         "list_agents"
@@ -46,6 +67,25 @@ pub fn dispatch_host_tool(root: &str, name: &str, args: &Value) -> Result<String
         "send_message" => send_hadron_subagent_message(root, args),
         "interrupt_agent" => interrupt_hadron_subagent(root, args),
         _ => call_host_tool(root, name, args),
+    }
+}
+
+fn enforce_host_tool_gate(root: &str, name: &str) -> Result<(), String> {
+    use wb_domain::{AgentPermissionMode, ToolGate};
+    let mode = match wb_hadron::model::workspace_global_mode_label(&repo_root_of_workspace(
+        Path::new(root),
+    )) {
+        "write" => AgentPermissionMode::Write,
+        "auto" => AgentPermissionMode::Auto,
+        "bypass" => AgentPermissionMode::Bypass,
+        _ => AgentPermissionMode::Ask,
+    };
+    match wb_agent::check_gate(name, mode) {
+        ToolGate::Run => Ok(()),
+        ToolGate::Block => Err(format!("当前权限不允许执行工具 {name}")),
+        ToolGate::Ask => Err(format!(
+            "当前是确认模式，工具 {name} 需要先批准。请在会话里把权限调到 write / auto / bypass 后再试。"
+        )),
     }
 }
 

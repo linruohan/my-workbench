@@ -48,11 +48,11 @@ cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 - 快照：`%APPDATA%\my-workbench\workbench.json`（任务 / 项目 / 标签 / 残留应用内笔记 / 通知 / 定时任务 / 旧 Agent 索引）
 - 会话正文：`agent_messages/<thread>.json` 分片（与快照分开写，只重写有改动的会话分片；旧单文件 `agent_messages.json` 启动时合并迁移并改名 `agent_messages.migrated-<stamp>.json` 留档；旧版放在快照里的消息同样在启动时迁移过来）
 - 偏好：`prefs.json`（含 `themeMode` / `uiFont` / `kbMode`）
-- 主题镜像：`theme.json`（与 prefs 同步，兼容旧数据）
+- 旧主题文件：`theme.json`（只在没有 `prefs.json` 时读一次，不再回写）
 - 主聊天座位：工作区 `.hadron/team.json` 与 `~/.hadron/team.json`
 - CLI MCP shim：`cli-shims/`（`claude` / `copilot` / `codex` / `opencode` / `pi`、`workbench-mcp.json` 与绝对路径对照 `real-paths.json`）
 - LocalQuark：`wb-gluon` 启动后写入本进程 team 覆盖层，把 HTTP / HTTPS 聊天请求转到内置代理，补上工作台工具
-- 子智能体供应商：`providers.json`
+- 旧供应商留档：`providers.json`（主聊天座位在 `~/.hadron/team.json`）
 - 密钥：`credentials.json`
 - 语音 / OCR 模型：`models/<engine>/`
 - 滚动备份：`workbench.bak.<day>.json` / `agent_messages.bak.<day>.json`（各留 7 天；会话备份是合并格式，用于分片损坏时按线程恢复）

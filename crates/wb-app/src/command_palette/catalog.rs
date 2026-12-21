@@ -62,7 +62,7 @@ impl CommandPalette {
             },
             PaletteItem {
                 id: "nav-agent".into(),
-                label: "Agent".into(),
+                label: "会话".into(),
                 kind: "页面",
                 nav: Some(AppNav::Agent),
                 task_id: None,

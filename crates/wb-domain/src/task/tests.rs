@@ -46,6 +46,20 @@ fn today_member_overdue() {
 }
 
 #[test]
+fn normalize_prefers_plan_time_over_day() {
+    let mut task = create_task_draft("x", None, None, Some(1));
+    task.due_day = Some("2026-01-02".into());
+    task.due_with_time = Some(1_700_000_000_000);
+    task.deadline_day = Some("2026-01-03".into());
+    task.deadline_with_time = Some(1_700_000_100_000);
+    normalize_task_schedule(&mut task);
+    assert_eq!(task.due_day, None);
+    assert_eq!(task.due_with_time, Some(1_700_000_000_000));
+    assert_eq!(task.deadline_day, None);
+    assert_eq!(task.deadline_with_time, Some(1_700_000_100_000));
+}
+
+#[test]
 fn advance_daily_repeat_reopens() {
     let mut t = create_task_draft("日报", None, None, Some(1_700_000_000_000));
     set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();

@@ -20,6 +20,9 @@ pub struct UiSession {
     /// Last time the running timer was checkpointed into `timeSpent`.
     #[serde(default)]
     pub timer_started_at: Option<i64>,
+    /// 界面与 `timer_*` 共用的计时世代。谁改跑表谁加一，另一侧按更大的值吸收。
+    #[serde(default)]
+    pub timer_revision: u64,
 }
 
 /// Local workspace preferences shown on the General settings page.

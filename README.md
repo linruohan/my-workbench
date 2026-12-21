@@ -17,7 +17,7 @@
 ```
 crates/wb-app      GPUI 窗口与界面（入口二进制 my-workbench）
 crates/wb-domain   无 IO 的领域规则
-crates/wb-store    内存仓储 + workbench.json / prefs.json / theme.json 持久化
+crates/wb-store    内存仓储 + workbench.json / prefs.json 持久化（theme.json 只读导入）
 crates/wb-host     原生能力（kb、shell、HTTP、PTT、OCR ONNX、字体）
 crates/wb-agent    工作台工具分派、旧回合兼容、Provider
 crates/wb-asr      SenseVoice 独立助手进程（避开与 OCR 的 CRT 冲突）

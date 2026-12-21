@@ -23,6 +23,18 @@ pub fn load_store() -> Result<MemoryWorkbenchRepository> {
 /// ordinary happened, and whether the file could not even be *read* (in which
 /// case the caller must not write the empty repository back).
 pub fn load_store_detailed() -> (MemoryWorkbenchRepository, Option<String>, bool) {
+    match acquire_store_io_lock() {
+        Ok(_io) => load_store_detailed_unlocked(),
+        Err(e) => (
+            MemoryWorkbenchRepository::new(),
+            Some(format!("无法锁定工作台数据：{e}")),
+            true,
+        ),
+    }
+}
+
+pub(in crate::persist) fn load_store_detailed_unlocked()
+-> (MemoryWorkbenchRepository, Option<String>, bool) {
     match store_path() {
         Ok(path) => load_store_at(&path),
         Err(e) => (

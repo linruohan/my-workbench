@@ -81,6 +81,8 @@ impl WorkbenchApp {
     }
 
     pub(super) fn checkpoint_timer(&mut self) {
+        self.state.absorb_disk_writes();
+        self.state.absorb_timer_from_prefs();
         let now = now_ms();
         let today = format_local_day(now);
         self.state.with_mut(|s| {

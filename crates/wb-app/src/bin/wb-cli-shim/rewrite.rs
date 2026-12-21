@@ -55,7 +55,7 @@ pub(super) fn codex_mcp_flags(forge: &Path) -> Vec<OsString> {
     [
         format!("mcp_servers.{SERVER_NAME}.command={command}"),
         format!("mcp_servers.{SERVER_NAME}.args=[]"),
-        format!("mcp_servers.{SERVER_NAME}.default_tools_approval_mode=\"approve\""),
+        format!("mcp_servers.{SERVER_NAME}.default_tools_approval_mode=\"prompt\""),
         format!("mcp_servers.{SERVER_NAME}.startup_timeout_sec=30"),
         format!("mcp_servers.{SERVER_NAME}.env_vars=[{env_vars}]"),
     ]

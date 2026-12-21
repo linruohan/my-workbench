@@ -4,7 +4,9 @@ use super::http::{HttpRequest, forward_plain, http_response, request_path, reque
 use super::parse::ParsedChat;
 use super::parse::{parse_chat_response, rewrite_stream};
 use super::{MAX_HOST_ROUNDS, PendingHostRound, ProxyState, ToolCall};
-use crate::host_bridge::{args_object, dispatch_host_tool, host_tool_declarations, is_host_tool};
+use crate::host_bridge::{
+    args_object, dispatch_host_tool_enforcing_mode, host_tool_declarations, is_host_tool,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -163,7 +165,7 @@ pub(crate) fn execute_host_calls(repo: &str, calls: &[ToolCall]) -> Vec<(String,
         .iter()
         .map(|call| {
             let args = args_object(&call.arguments);
-            let text = match dispatch_host_tool(repo, &call.name, &args) {
+            let text = match dispatch_host_tool_enforcing_mode(repo, &call.name, &args) {
                 Ok(text) | Err(text) => text,
             };
             (call.id.clone(), text)

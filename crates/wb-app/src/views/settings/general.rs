@@ -63,6 +63,9 @@ pub(super) fn general_page(state: AppState, entity: WeakEntity<SettingsPane>) ->
     let confirm_state = state.clone();
     let confirm_write = state.clone();
     let confirm_entity = entity.clone();
+    let proxy_read = state.clone();
+    let proxy_write = state.clone();
+    let proxy_entity = entity.clone();
     let week_state = state.clone();
     let week_write = state.clone();
     let week_entity = entity.clone();
@@ -168,7 +171,7 @@ pub(super) fn general_page(state: AppState, entity: WeakEntity<SettingsPane>) ->
                             },
                         ),
                     )
-                    .description("右侧栏和 Agent 里新开的终端使用这个程序。Alacritty 会打开独立窗口，其余在内嵌终端中运行。"),
+                    .description("右侧栏和会话里新开的终端使用这个程序。Alacritty 会打开独立窗口，其余在内嵌终端中运行。"),
                 )
                 .item(
                     SettingItem::new(
@@ -228,7 +231,7 @@ pub(super) fn general_page(state: AppState, entity: WeakEntity<SettingsPane>) ->
                                 ("planner".into(), "计划".into()),
                                 ("timed".into(), "定时任务".into()),
                                 ("knowledge".into(), "知识库".into()),
-                                ("agent".into(), "Agent".into()),
+                                ("agent".into(), "会话".into()),
                             ],
                             move |_| {
                                 startup_state
@@ -354,6 +357,34 @@ pub(super) fn general_page(state: AppState, entity: WeakEntity<SettingsPane>) ->
                     ),
                 )
                 .description("进入知识库时优先打开最近编辑的笔记"),
+            ),
+        )
+        .group(
+            SettingGroup::new().title("网络").in_nav(false).item(
+                SettingItem::new(
+                    "HTTP 代理",
+                    SettingField::input(
+                        move |_| {
+                            proxy_read
+                                .with(|inner| inner.prefs.http_proxy.clone().unwrap_or_default())
+                                .into()
+                        },
+                        move |value: SharedString, cx: &mut App| {
+                            proxy_write.with_mut(|inner| {
+                                inner.prefs.http_proxy = if value.trim().is_empty() {
+                                    None
+                                } else {
+                                    Some(value.trim().to_string())
+                                };
+                            });
+                            proxy_write.persist_prefs();
+                            poke(&proxy_entity, cx);
+                        },
+                    ),
+                )
+                .description(
+                    "只影响工作台自己发出的请求。例如 http://127.0.0.1:7890，留空则不走代理。",
+                ),
             ),
         )
 }

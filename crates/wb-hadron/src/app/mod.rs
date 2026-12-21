@@ -475,8 +475,8 @@ pub struct Chamber {
     /// Whether the Settings overlay is showing, and which identity it edits.
     settings_open: bool,
     settings_target: SettingsTarget,
-    /// 宿主（wb-app）注入的工作台设置页签：(id, 显示名)。为空表示不显示 WORKBENCH 分组。
-    workbench_tabs: Vec<(String, String)>,
+    /// 宿主（wb-app）注入的工作台设置页签：(id, 显示名, 分组)。为空表示不显示工作台条目。
+    workbench_tabs: Vec<(String, String, String)>,
     /// 当前选中的工作台设置页签 id，用于导航行高亮。
     workbench_tab: Option<String>,
     /// 点击工作台设置页签时通知宿主切换页面（chamber 不感知宿主类型）。
@@ -523,8 +523,6 @@ pub struct Chamber {
     settings_model_params_applies: bool,
     /// Whether the "Advanced Model Parameters" collapsible section is expanded in Settings.
     settings_advanced_expanded: bool,
-    /// Whether the "General" settings group is expanded in the sidebar.
-    settings_general_expanded: bool,
     /// Whether the "Standard Swarm Skills" collapsible accordion is expanded in Settings.
     settings_standard_skills_expanded: bool,
     /// Inline validation error when a Quark display name is reserved or collides with another Quark.
@@ -1160,11 +1158,11 @@ impl Chamber {
 
     /// 注入工作台设置的页签列表（顺序即左侧导航顺序）。
     ///
-    /// hadron 只负责把它们渲染成 WORKBENCH 分组下的独立导航行；具体页面内容
+    /// hadron 只负责把它们按分组渲染成独立导航行；具体页面内容
     /// 由宿主通过 [`Chamber::render_settings_surface`] 的 `workbench` 参数提供。
-    pub fn set_workbench_settings_tabs(&mut self, tabs: Vec<(String, String)>) {
+    pub fn set_workbench_settings_tabs(&mut self, tabs: Vec<(String, String, String)>) {
         if self.workbench_tab.is_none() {
-            self.workbench_tab = tabs.first().map(|(id, _)| id.clone());
+            self.workbench_tab = tabs.first().map(|(id, _, _)| id.clone());
         }
         self.workbench_tabs = tabs;
     }
@@ -2935,7 +2933,6 @@ impl Chamber {
             settings_secret_applies: false,
             settings_model_params_applies: false,
             settings_advanced_expanded: false,
-            settings_general_expanded: true,
             settings_standard_skills_expanded: false,
             settings_name_error: None,
             settings_schedule_id,
@@ -3227,7 +3224,8 @@ fn default_key_bindings_scoped(global: Option<&str>) -> Vec<KeyBinding> {
         KeyBinding::new("alt-up", PrevStatsSubTab, global),
         // Roster cursor (vim-style j/k) and open-selected.
         KeyBinding::new("ctrl-j", NextQuark, Some(KEY_CONTEXT)),
-        KeyBinding::new("ctrl-k", PrevQuark, Some(KEY_CONTEXT)),
+        // Ctrl+K 留给宿主命令面板；上一个座位改用 Ctrl+Alt+K。
+        KeyBinding::new("ctrl-alt-k", PrevQuark, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-alt-enter", ToggleSelectedQuark, Some(KEY_CONTEXT)),
         // App menu overlay — F10 (the conventional "focus the menu" key) plus
         // `ctrl-m` as a chord that reaches the menu without leaving the home row.

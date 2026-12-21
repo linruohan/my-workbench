@@ -178,7 +178,9 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use host_bridge::{mark_session_live, quark_replies, repo_root_of_workspace};
+    use host_bridge::{
+        dispatch_host_tool_enforcing_mode, mark_session_live, quark_replies, repo_root_of_workspace,
+    };
     use std::fs;
     use wb_domain::now_ms;
 
@@ -187,6 +189,19 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".hadron").join("trees").join("quark")).unwrap();
         dir
+    }
+
+    #[test]
+    fn ask_mode_blocks_local_quark_host_writes() {
+        let repo = temp_repo("gate");
+        let err = dispatch_host_tool_enforcing_mode(
+            repo.to_str().unwrap(),
+            "task_create",
+            &json!({ "title": "不该写进去" }),
+        )
+        .expect_err("默认 Ask 应拦住写工具");
+        assert!(err.contains("确认模式"), "{err}");
+        let _ = fs::remove_dir_all(&repo);
     }
 
     #[test]

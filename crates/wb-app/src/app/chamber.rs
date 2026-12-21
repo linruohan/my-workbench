@@ -22,11 +22,18 @@ pub(in crate::app) fn configure_chamber(
     })
     .detach();
     // 外观/技能/模型已合并进 hadron 内置页，不再单独出现在导航里。
-    let workbench_tabs: Vec<(String, String)> = crate::views::settings::WORKBENCH_SETTINGS_TABS
-        .iter()
-        .filter(|(id, _)| !matches!(*id, "appearance" | "skills" | "model"))
-        .map(|(id, label)| ((*id).to_string(), (*label).to_string()))
-        .collect();
+    let workbench_tabs: Vec<(String, String, String)> =
+        crate::views::settings::WORKBENCH_SETTINGS_TABS
+            .iter()
+            .filter(|(id, _, _)| !matches!(*id, "appearance" | "skills" | "model"))
+            .map(|(id, label, group)| {
+                (
+                    (*id).to_string(),
+                    (*label).to_string(),
+                    (*group).to_string(),
+                )
+            })
+            .collect();
     let settings = settings.clone();
     let nav_host = cx.weak_entity();
     chamber.update(cx, |chamber, _| {

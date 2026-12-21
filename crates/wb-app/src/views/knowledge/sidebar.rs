@@ -29,6 +29,12 @@ impl KnowledgePane {
                     .bg(cx.theme().sidebar)
                     .p_3()
                     .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child("知识库笔记"),
+                    )
                     .child({
                         let lib = Button::new("kb-lib")
                             .small()
@@ -96,7 +102,7 @@ impl KnowledgePane {
                             .child(if filtering {
                                 "没有匹配的文件"
                             } else {
-                                "库中没有可打开的文件"
+                                "这个知识库里没有可打开的笔记"
                             })
                             .into_any_element()
                     } else {

@@ -359,10 +359,11 @@ DSH：统一协作式取消 + 超时错误映射。
 | `task_list` / `task_list_today` / `task_get` / `task_create` / `task_update` / `task_complete` / `task_incomplete` / `task_reopen` / `task_schedule` / `task_set_deadline` / `task_set_reminder` / `task_move_backlog` / `task_add_subtask` / `task_delete` | ✅ |
 | `project_list` / `project_create` / `project_archive` | ✅ |
 | `tag_list` / `tag_create` / `tag_add` / `tag_assign` | ✅ |
-| `note_list` / `note_get` / `note_search` / `note_create` / `note_update` / `note_delete` | 🟡 只读写快照里残留的应用内笔记；日常笔记走知识库 Markdown |
+| `note_list` / `note_get` / `note_search` | 🟡 只读快照里残留的应用内笔记；日常笔记走知识库 Markdown |
+| `note_create` / `note_update` / `note_delete` | 🟡 已冻结，调用会失败并提示改写知识库 Markdown |
 | `notification_list` / `notification_create` / `notification_dismiss` / `notification_snooze` | ✅ |
 | `schedule_list` / `schedule_view` / `schedule_create` / `schedule_edit` / `schedule_enable` / `schedule_delete` | ✅ |
-| `timer_status` / `timer_add` / `timer_start` / `timer_stop` | ✅（工具计时记入当日用时；界面跑表仍独立） |
+| `timer_status` / `timer_add` / `timer_start` / `timer_stop` | ✅（与界面跑表共用 `prefs.json` 里的会话计时） |
 | `read` / `write` / `str_replace` / `edit` / `shell` / `bash` / `pwsh` | ✅（越界拒绝；shell 环境 scrub + `WB_*` 注入） |
 | `apply_patch` | ✅ Codex Add/Update/Delete |
 | `str_replace_editor` | ✅ view/create/str_replace/insert |

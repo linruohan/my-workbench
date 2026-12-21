@@ -194,7 +194,7 @@ pub(super) fn task_tools() -> Vec<ToolSpec> {
         tool(
             "timer_start",
             ToolEffect::Write,
-            "开始为任务计时（有子任务的父任务不可计时）",
+            "开始为任务计时，与界面跑表共用同一份状态（有子任务的父任务不可计时）",
             serde_json::json!({
                 "taskId": { "type": "string" }
             }),
@@ -202,7 +202,7 @@ pub(super) fn task_tools() -> Vec<ToolSpec> {
         tool(
             "timer_stop",
             ToolEffect::Write,
-            "停止当前计时并记入当日用时",
+            "停止当前计时并记入当日用时；界面上正在跑的表也会停",
             serde_json::json!({}),
         ),
         tool(

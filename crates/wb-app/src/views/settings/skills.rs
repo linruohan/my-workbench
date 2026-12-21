@@ -46,7 +46,7 @@ pub(in crate::views::settings) fn skills_page(
                         .w_full()
                         .child(
                             div().text_sm().text_color(muted).child(
-                                "添加本机技能目录。目录本身或子目录内含 SKILL.md 时会被发现；已启用技能的短描述进入会话，完整说明由 Agent 调用 skill_load 读取。",
+                                "添加本机技能目录。目录本身或子目录内含 SKILL.md 时会被发现；已启用技能的短描述进入会话，完整说明由会话调用 skill_load 读取。",
                             ),
                         )
                         .child(

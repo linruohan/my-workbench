@@ -14,10 +14,9 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wb_domain::{
-    INBOX_PROJECT_ID, ReminderOptionId, Task, TimedSchedulePreset, at_local_time,
-    create_task_draft, mark_task_complete, mark_task_incomplete,
-    milliseconds_diff_to_remind_option, now_ms, remind_option_label, set_task_repeat_preset,
-    shift_remind_at, task_repeat_preset,
+    INBOX_PROJECT_ID, ReminderOptionId, SchedulePatch, Task, TimedSchedulePreset,
+    apply_schedule_patch, at_local_time, create_task_draft, milliseconds_diff_to_remind_option,
+    now_ms, remind_option_label, set_task_repeat_preset, shift_remind_at, task_repeat_preset,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -212,7 +212,7 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|arg| { arg.contains("default_tools_approval_mode=\"approve\"") })
+                .any(|arg| { arg.contains("default_tools_approval_mode=\"prompt\"") })
         );
         assert_eq!(texts[texts.len() - 2], "--");
         assert_eq!(texts[texts.len() - 1], "hello");

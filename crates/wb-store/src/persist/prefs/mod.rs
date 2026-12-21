@@ -14,15 +14,15 @@ pub(in crate::persist) use peer::{
 #[cfg(test)]
 pub(in crate::persist) use theme::{ThemeFile, parse_theme_mode};
 
-use theme::{load_theme_file_mode, save_theme_file};
+use theme::load_theme_file_mode;
 
 pub fn load_prefs() -> Result<AppPrefs> {
-    let _guard = prefs_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = acquire_prefs_io_lock()?;
     load_prefs_unlocked()
 }
 
 pub fn save_prefs(prefs: &AppPrefs) -> Result<()> {
-    let _guard = prefs_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = acquire_prefs_io_lock()?;
     save_prefs_unlocked(prefs)
 }
 
@@ -31,7 +31,7 @@ pub fn update_prefs<F, T>(f: F) -> Result<T>
 where
     F: FnOnce(&mut AppPrefs) -> Result<T>,
 {
-    let _guard = prefs_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = acquire_prefs_io_lock()?;
     let mut prefs = load_prefs_unlocked()?;
     let out = f(&mut prefs)?;
     save_prefs_unlocked(&prefs)?;
@@ -92,9 +92,7 @@ fn quarantine_prefs(path: &Path) -> Result<PathBuf> {
 fn save_prefs_unlocked(prefs: &AppPrefs) -> Result<()> {
     let path = prefs_path()?;
     let json = serde_json::to_string_pretty(prefs)?;
-    write_text_atomic(&path, &json)?;
-    let _ = save_theme_file(prefs.theme_mode);
-    Ok(())
+    write_text_atomic(&path, &json)
 }
 
 /// 与 [`save_prefs_unlocked`] 相同的序列化写入，但写到显式目录（peer 合并 / 测试用）；

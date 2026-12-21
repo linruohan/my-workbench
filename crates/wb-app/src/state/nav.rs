@@ -25,7 +25,7 @@ impl AppNav {
             Self::Projects => "项目",
             Self::Tags => "标签",
             Self::Knowledge => "知识库",
-            Self::Agent => "Agent",
+            Self::Agent => "会话",
             Self::Settings => "设置",
         }
     }
@@ -40,7 +40,7 @@ impl AppNav {
             "projects" => Some(Self::Projects),
             "tags" | "tag" => Some(Self::Tags),
             "knowledge" | "kb" => Some(Self::Knowledge),
-            "agent" => Some(Self::Agent),
+            "agent" | "session" | "sessions" => Some(Self::Agent),
             "settings" => Some(Self::Settings),
             _ => None,
         }

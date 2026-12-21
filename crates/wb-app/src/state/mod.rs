@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
 use wb_domain::{AppPrefs, ThemeModePref, format_local_day, now_ms};
-use wb_store::{MemoryWorkbenchRepository, SaveStatus, merge_disk_into_repo, save_prefs};
+use wb_store::{
+    MemoryWorkbenchRepository, SaveStatus, load_prefs, merge_disk_into_repo, save_prefs,
+};
 
 /// Crash recovery only counts a short slice. A later relaunch must not add the
 /// hours the app was closed onto a running timer.
@@ -35,6 +37,8 @@ pub struct AppStateInner {
     pub last_tick: i64,
     /// Active timer: (task_id, started_at_ms)
     pub active_timer: Option<(String, i64)>,
+    /// 与 `prefs.session.timer_revision` 对齐；工具改跑表后界面按更大的值吸收。
+    pub timer_revision: u64,
     /// 当前 Hadron 工作区根目录。定时投递写进这个工作区的会话 field。
     pub hadron_workspace_root: Option<String>,
     /// 当前 Hadron 工作区在宿主列表中的下标。
@@ -74,6 +78,7 @@ impl AppState {
     }
 
     pub fn persist_prefs(&self) {
+        self.absorb_timer_from_prefs();
         self.with(|s| {
             if let Err(e) = save_prefs(&s.prefs) {
                 log::warn!("保存 prefs 失败: {e}");
@@ -81,8 +86,33 @@ impl AppState {
         });
     }
 
+    /// 工具进程改过跑表时，把磁盘上更新的计时吸收进界面。
+    pub fn absorb_timer_from_prefs(&self) -> bool {
+        let Ok(prefs) = load_prefs() else {
+            return false;
+        };
+        self.with_mut(|s| {
+            if prefs.session.timer_revision <= s.timer_revision {
+                return false;
+            }
+            s.timer_revision = prefs.session.timer_revision;
+            s.active_timer = match (
+                prefs.session.timer_task_id.clone(),
+                prefs.session.timer_started_at,
+            ) {
+                (Some(id), Some(started)) if s.repo.get_task(&id).is_some() => Some((id, started)),
+                _ => None,
+            };
+            s.prefs.session.timer_task_id = s.active_timer.as_ref().map(|(id, _)| id.clone());
+            s.prefs.session.timer_started_at = s.active_timer.as_ref().map(|(_, started)| *started);
+            s.prefs.session.timer_revision = s.timer_revision;
+            true
+        })
+    }
+
     /// Write the open page, task, and running timer into `prefs.json`.
     pub fn remember_session(&self) {
+        self.absorb_timer_from_prefs();
         let changed = self.with_mut(|s| {
             let next = wb_domain::UiSession {
                 nav: Some(s.nav.id().into()),
@@ -92,6 +122,7 @@ impl AppState {
                 tag_id: s.active_tag_id.clone(),
                 timer_task_id: s.active_timer.as_ref().map(|(id, _)| id.clone()),
                 timer_started_at: s.active_timer.as_ref().map(|(_, started)| *started),
+                timer_revision: s.timer_revision,
             };
             if s.prefs.session == next {
                 false

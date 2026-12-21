@@ -69,7 +69,7 @@ impl WorkbenchApp {
                 label,
                 WorkbenchNavIcon::Project,
             )
-            // 切到 Agent 页时，高亮留给当前会话那一行。
+            // 切到会话页时，高亮留给当前会话那一行。
             .active(is_active && nav != AppNav::Agent)
             .muted(offline);
             // 不可达的工作区不提供「+」（会在这条路径上建目录/拉守护进程）。
@@ -155,7 +155,7 @@ impl WorkbenchApp {
 
         let nav_groups = vec![
             WorkbenchNavGroup::new("任务").items(task_items),
-            // 无标题分组：知识库 / 定时任务与任务平级（Agent 入口已并入工作区会话）。
+            // 无标题分组：知识库 / 定时任务与任务平级（会话入口已并入工作区）。
             WorkbenchNavGroup::new("").items(vec![
                 WorkbenchNavItem::new("knowledge", "知识库", WorkbenchNavIcon::Knowledge)
                     .active(nav == AppNav::Knowledge),

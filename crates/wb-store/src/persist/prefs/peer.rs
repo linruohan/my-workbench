@@ -1,6 +1,5 @@
 //! 偏好设置对端合并。
 
-use super::theme::save_theme_file;
 use super::*;
 
 /// 用户放进数据目录、等着被合并的「另一台机器的偏好设置」。
@@ -138,13 +137,8 @@ pub fn apply_prefs_peer_in(dir: &Path, local: AppPrefs) -> Option<String> {
     merge_prefs_values(&mut local_v, &peer_v, &default_v, "", &mut report);
     let merged: AppPrefs = serde_json::from_value(local_v).unwrap_or(local.clone());
 
-    // 写盘只动 prefs.json，不碰 theme 镜像（测试传隔离目录时不写真实数据目录）；
-    // 合并真的换了主题时再补一次镜像。
-    let theme_changed = merged.theme_mode != local.theme_mode;
+    // 只写 prefs.json。theme.json 只在尚无 prefs 时被读一次，不再当镜像回写。
     let save_err = save_prefs_into(dir, &merged).err();
-    if theme_changed {
-        let _ = save_theme_file(merged.theme_mode);
-    }
     let applied = dir.join(format!("{PREFS_PEER_APPLIED_PREFIX}{stamp}.json"));
     let moved = fs::rename(&peer, &applied).is_ok();
 

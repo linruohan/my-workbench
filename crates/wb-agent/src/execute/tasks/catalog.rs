@@ -120,8 +120,13 @@ pub(super) fn dispatch(
                 Some(t) => {
                     let today = format_local_day(now_ms());
                     let today_ms = t.time_spent_on_day.get(&today).copied().unwrap_or(0);
+                    let running = if running_timer_task_id().as_deref() == Some(t.id.as_str()) {
+                        " · 正在计时"
+                    } else {
+                        ""
+                    };
                     Ok(ToolResult::ok_text(format!(
-                        "{} · 合计 {}ms · 今日 {}ms",
+                        "{} · 合计 {}ms · 今日 {}ms{running}",
                         t.title, t.time_spent, today_ms
                     )))
                 }
