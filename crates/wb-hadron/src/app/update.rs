@@ -380,10 +380,10 @@ pub fn perform_cargo_install(target_version: &str) -> UpdateState {
         // all. Spelled out by hand it drifted the moment `--tag` was added, and advice
         // that installs something other than what the pill offered is worse than none.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => UpdateState::Failed(format!(
-            "Cargo is not installed or not on PATH. Run manually: {}",
+            "未安装 Cargo，或不在 PATH 中。请手动运行：{}",
             manual_install_hint(&tag)
         )),
-        Err(e) => UpdateState::Failed(format!("Failed to run cargo: {}", e)),
+        Err(e) => UpdateState::Failed(format!("无法运行 cargo：{}", e)),
     }
 }
 
@@ -514,7 +514,7 @@ pub fn perform_binary_install(target_version: &str, exe_path: &Path) -> UpdateSt
 
     let parent = match exe_path.parent() {
         Some(p) => p,
-        None => return UpdateState::Failed("Failed to resolve binary directory".into()),
+        None => return UpdateState::Failed("无法解析程序目录".into()),
     };
 
     let update_dir = match update_dir() {
@@ -522,7 +522,7 @@ pub fn perform_binary_install(target_version: &str, exe_path: &Path) -> UpdateSt
         None => std::env::temp_dir().join("hadron-update"),
     };
     if let Err(e) = std::fs::create_dir_all(&update_dir) {
-        return UpdateState::Failed(format!("Failed to create update directory: {e}"));
+        return UpdateState::Failed(format!("无法创建更新目录：{e}"));
     }
     let is_windows = cfg!(windows);
     let script_filename = if is_windows {
@@ -558,9 +558,9 @@ pub fn perform_binary_install(target_version: &str, exe_path: &Path) -> UpdateSt
                 &String::from_utf8_lossy(&o.stderr),
                 log.as_deref(),
             );
-            return UpdateState::Failed(format!("Failed to download installer script: {msg}"));
+            return UpdateState::Failed(format!("无法下载安装脚本：{msg}"));
         }
-        Err(e) => return UpdateState::Failed(format!("Failed to invoke curl: {e}")),
+        Err(e) => return UpdateState::Failed(format!("无法调用 curl：{e}")),
         Ok(_) => {}
     }
 
@@ -611,7 +611,7 @@ pub fn perform_binary_install(target_version: &str, exe_path: &Path) -> UpdateSt
             );
             UpdateState::Failed(msg)
         }
-        Err(e) => UpdateState::Failed(format!("Failed to run installer script: {e}")),
+        Err(e) => UpdateState::Failed(format!("无法运行安装脚本：{e}")),
     }
 }
 

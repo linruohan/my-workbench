@@ -338,19 +338,19 @@ impl super::Chamber {
         let transcript_pct = transcript_frac * 100.0;
 
         let header_line = match quark_id.as_deref() {
-            Some(id) => format!("Prompt Context Anatomy (@{id}):"),
-            None => "Prompt Context Anatomy:".to_string(),
+            Some(id) => format!("提示上下文构成（@{id}）："),
+            None => "提示上下文构成：".to_string(),
         };
 
         let colors = prompt_anatomy_colors();
         let items = [
-            ("Rules/Invariants", rules, rules_pct, colors[0]),
-            ("Nucleus Memory", nucleus, nucleus_pct, colors[1]),
-            ("Active Skill", skill, skill_pct, colors[2]),
-            ("Task/Directive", task, task_pct, colors[3]),
-            ("Transcript/Tools", transcript, transcript_pct, colors[4]),
+            ("规则与不变量", rules, rules_pct, colors[0]),
+            ("知识库记忆", nucleus, nucleus_pct, colors[1]),
+            ("当前技能", skill, skill_pct, colors[2]),
+            ("任务与指令", task, task_pct, colors[3]),
+            ("对话与工具", transcript, transcript_pct, colors[4]),
         ];
-        let footer_line = format!("Total: {:.1} KB (~{} tokens)", total_kb, est_tokens);
+        let footer_line = format!("合计：{:.1} KB（约 {} tokens）", total_kb, est_tokens);
 
         h_flex()
             .id("prompt-anatomy-hud")
@@ -433,7 +433,7 @@ impl super::Chamber {
         // Surface in-flight merge gates and Gluon system operations
         for gate_act in &self.last_gate_activities {
             let detail = if gate_act.detail.is_empty() {
-                format!("merging `{}`", gate_act.quark.as_str())
+                format!("正在合并 `{}`", gate_act.quark.as_str())
             } else {
                 widgets::humanize_activity_detail(&gate_act.detail)
             };
@@ -452,7 +452,7 @@ impl super::Chamber {
         if let Some(Some(gluon_act)) = self.last_live_activities.get("gluon").cloned() {
             if self.last_gate_activities.is_empty() {
                 let detail = if gluon_act.detail.is_empty() {
-                    gluon_act.doing.label().to_string()
+                    widgets::doing_label_zh(gluon_act.doing).to_string()
                 } else {
                     widgets::humanize_activity_detail(&gluon_act.detail)
                 };
@@ -514,7 +514,7 @@ impl super::Chamber {
                                     div()
                                         .text_xs()
                                         .text_color(theme::text_muted())
-                                        .child("writing\u{2026}"),
+                                        .child("正在写…"),
                                 ),
                         )
                         // Plain text, NOT markdown: this element re-renders on every
@@ -553,9 +553,9 @@ impl super::Chamber {
                 .max()
                 .unwrap_or(0);
 
-            // Base width: 6px dot + 6px gap + ~8px per bold char + 4px breathing room.
-            // Clamped between 38px (fits 3-letter names like Agy compactly) and 130px.
-            let name_col_w = (max_name_len as f32 * 8.0 + 16.0).clamp(38.0, 130.0);
+            // 名字列按字符估宽：拉丁大约 8px，汉字更宽，所以用 12px 系数。
+            // 下限 38px，上限 168px，超出部分截断。
+            let name_col_w = (max_name_len as f32 * 12.0 + 16.0).clamp(38.0, 168.0);
 
             v_flex()
                 .id("live-cards-list")
@@ -575,7 +575,7 @@ impl super::Chamber {
                     let name = identity.name;
                     let (state_color, action_icon, action_label) = match cap.doing {
                         hadron_lattice::live::Doing::Thinking => {
-                            (theme::halo_reasoning(), IconName::Bot, "thinking")
+                            (theme::halo_reasoning(), IconName::Bot, "思考")
                         }
                         hadron_lattice::live::Doing::Working => {
                             let icon = if cap.quark_id == "gluon" {
@@ -583,16 +583,16 @@ impl super::Chamber {
                             } else {
                                 IconName::SquareTerminal
                             };
-                            (theme::halo_active(), icon, "exec")
+                            (theme::halo_active(), icon, "执行")
                         }
                         hadron_lattice::live::Doing::Planning => {
-                            (theme::halo_active(), IconName::Folder, "planning")
+                            (theme::halo_active(), IconName::Folder, "规划")
                         }
                         hadron_lattice::live::Doing::Speaking => {
-                            (theme::halo_reasoning(), IconName::Bot, "speaking")
+                            (theme::halo_reasoning(), IconName::Bot, "回复")
                         }
                         hadron_lattice::live::Doing::Gating => {
-                            (theme::halo_active(), IconName::CircleCheck, "gating")
+                            (theme::halo_active(), IconName::CircleCheck, "门禁")
                         }
                     };
 
@@ -653,12 +653,12 @@ impl super::Chamber {
                         )
                         .child(
                             h_flex()
-                                .w(px(78.0))
+                                .min_w(px(78.0))
                                 .flex_none()
                                 .items_center()
                                 .justify_center()
                                 .gap_1()
-                                .px_1p5()
+                                .px_2()
                                 .py_0p5()
                                 .rounded_sm()
                                 .bg(theme::glass_card())
@@ -939,7 +939,7 @@ impl super::Chamber {
                                             .text_xs()
                                             .italic()
                                             .text_color(theme::text_muted())
-                                            .child("Live preview — type below to see rendered Markdown."),
+                                            .child("实时预览 — 在下面输入即可看到渲染后的 Markdown。"),
                                     )
                                 } else {
                                     el.child(
@@ -1038,7 +1038,7 @@ impl super::Chamber {
                                                     }))
                                                     .tooltip(|window, cx| {
                                                         Tooltip::new(
-                                                            "Permission mode — F6 or click to cycle",
+                                                            "权限模式 — 按 F6 或点击切换",
                                                         )
                                                         .build(window, cx)
                                                     })
@@ -1053,7 +1053,7 @@ impl super::Chamber {
                                                     }))
                                                     .tooltip(|window, cx| {
                                                         Tooltip::new(
-                                                            "Sandbox confinement — F7 or click to cycle",
+                                                            "沙箱隔离 — 按 F7 或点击切换",
                                                         )
                                                         .build(window, cx)
                                                     })
@@ -1150,7 +1150,7 @@ impl super::Chamber {
                                                      .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                                      .cursor_pointer()
                                                      .child(Icon::new(if self.composer_preview_mode { IconName::EyeOff } else { IconName::Eye }).xsmall())
-                                                     .child("Preview")
+                                                     .child("预览")
                                                      .on_click(cx.listener(|this, _, window, cx| {
                                                          this.composer_preview_mode = !this.composer_preview_mode;
                                                          if this.composer_preview_mode {
@@ -1248,7 +1248,7 @@ impl super::Chamber {
                                 .text_color(theme::warning()),
                         )
                         .child(div().text_xs().text_color(theme::text()).child(format!(
-                            "Scheduled task '{}' (`{}`) is overdue (due {} UTC)",
+                            "定时任务「{}」（`{}`）已逾期（应于 {} UTC）",
                             job_name, job_task, due_formatted
                         ))),
                 )
@@ -1269,7 +1269,7 @@ impl super::Chamber {
                                 .text_color(theme::text())
                                 .hover(|s| s.opacity(0.85))
                                 .cursor_pointer()
-                                .child("Run Now")
+                                .child("立即运行")
                                 .on_click(cx.listener(move |this, _, _window, cx| {
                                     this.run_scheduled_job(&run_id, &run_root, cx);
                                 })),
@@ -1288,7 +1288,7 @@ impl super::Chamber {
                                 .text_color(theme::text_muted())
                                 .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                 .cursor_pointer()
-                                .child("Skip")
+                                .child("跳过")
                                 .on_click(cx.listener(move |this, _, _window, cx| {
                                     this.skip_scheduled_job(&skip_id, &skip_root, cx);
                                 })),
@@ -1337,16 +1337,11 @@ impl super::Chamber {
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .text_color(theme::text())
-                                        .child("1. Git Worktree Physics Ready"),
+                                        .child("1. Git 工作树已就绪"),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme::text_muted())
-                                        .child(
-                                            "Repository initialized with base commit — Quarks operate in isolated `.hadron/trees/`.",
-                                        ),
-                                ),
+                                .child(div().text_xs().text_color(theme::text_muted()).child(
+                                    "仓库已有初始提交 — 座位在隔离的 `.hadron/trees/` 里工作。",
+                                )),
                         ),
                 )
         } else {
@@ -1380,14 +1375,14 @@ impl super::Chamber {
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .text_color(theme::text())
-                                        .child("1. Git Repository Required for Quark Worktrees"),
+                                        .child("1. 座位工作树需要 Git 仓库"),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(theme::text_muted())
                                         .child(
-                                            "Initialize Git here (creates `.gitignore` + root commit on `main`) or switch folders.",
+                                            "在这里初始化 Git（会创建 `.gitignore` 并在 `main` 上做根提交），或换一个文件夹。",
                                         ),
                                 ),
                         ),
@@ -1412,7 +1407,7 @@ impl super::Chamber {
                                 .text_color(theme::text())
                                 .hover(|s| s.opacity(0.88))
                                 .cursor_pointer()
-                                .child("Initialize Git Repository")
+                                .child("初始化 Git 仓库")
                                 .on_click(cx.listener(|this, _, _window, cx| {
                                     this.init_git_from_onboarding(cx);
                                 })),
@@ -1431,7 +1426,7 @@ impl super::Chamber {
                                 .text_color(theme::text_secondary())
                                 .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                 .cursor_pointer()
-                                .child("Select Folder…")
+                                .child("选择文件夹…")
                                 .on_click(cx.listener(|this, _, _window, cx| {
                                     this.open_workspace(cx);
                                 })),
@@ -1472,18 +1467,15 @@ impl super::Chamber {
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .text_color(theme::text())
                                         .child(format!(
-                                            "2. Swarm Seated ({} Active Quark{})",
-                                            readiness.active_quark_count,
-                                            if readiness.active_quark_count == 1 { "" } else { "s" }
+                                            "2. 蜂群已就位（{} 个活动座位）",
+                                            readiness.active_quark_count
                                         )),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(theme::text_muted())
-                                        .child(
-                                            "Primary @orchestrator routes tasks across worker Quarks automatically.",
-                                        ),
+                                        .child("主 @orchestrator 会自动把任务分给工作座位。"),
                                 ),
                         ),
                 )
@@ -1529,7 +1521,7 @@ impl super::Chamber {
                                 .text_color(theme::text_secondary())
                                 .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                 .cursor_pointer()
-                                .child("Add Quark…")
+                                .child("添加座位…")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_provider_wizard(window, cx);
                                 })),
@@ -1566,14 +1558,14 @@ impl super::Chamber {
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .text_color(theme::text())
-                                        .child("2. Onboard Your First Quark (@orchestrator)"),
+                                        .child("2. 接入第一个座位（@orchestrator）"),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(theme::text_muted())
                                         .child(
-                                            "Auto-detect installed CLI agents & API keys (first Quark becomes @orchestrator) or configure manually.",
+                                            "自动检测已安装的 CLI 座位和 API 密钥（第一个座位成为 @orchestrator），或手动配置。",
                                         ),
                                 ),
                         ),
@@ -1598,7 +1590,7 @@ impl super::Chamber {
                                 .text_color(theme::text())
                                 .hover(|s| s.opacity(0.88))
                                 .cursor_pointer()
-                                .child("Auto-Detect Agents & Keys")
+                                .child("自动检测座位与密钥")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.auto_detect_and_seed_quarks(window, cx);
                                 })),
@@ -1617,7 +1609,7 @@ impl super::Chamber {
                                 .text_color(theme::text_secondary())
                                 .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                 .cursor_pointer()
-                                .child("Configure Providers…")
+                                .child("配置模型座位…")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_provider_wizard(window, cx);
                                 })),
@@ -1628,17 +1620,17 @@ impl super::Chamber {
         let starter_prompts = [
             (
                 "nux-starter-map",
-                "Map Architecture",
+                "梳理架构",
                 "@orchestrator Map this repository and summarize its architecture.",
             ),
             (
                 "nux-starter-debate",
-                "Start Debate",
+                "开始辩论",
                 "/debate Evaluate architectural options and trade-offs for ",
             ),
             (
                 "nux-starter-brainstorm",
-                "Brainstorm Feature",
+                "头脑风暴",
                 "/brainstorm Let's design and plan ",
             ),
         ];
@@ -1667,14 +1659,14 @@ impl super::Chamber {
                                     .text_base()
                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                     .text_color(theme::text())
-                                    .child("Welcome to Hadron"),
+                                    .child("欢迎使用 Hadron"),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(theme::text_muted())
                                     .child(
-                                        "Zero-config swarm setup for beginners and power users (`hadron init`). Complete the checklist below or type a message to begin.",
+                                        "面向新手和进阶用户的零配置蜂群（`hadron init`）。完成下面的清单，或直接输入消息开始。",
                                     ),
                             ),
                     )
@@ -1689,7 +1681,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme::text_secondary())
-                                    .child("3. Quick-Start Missions"),
+                                    .child("3. 快速开始"),
                             )
                             .child(
                                 h_flex()
@@ -1739,7 +1731,7 @@ impl super::Chamber {
             {
                 return v_flex()
                     .p_4()
-                    .child(empty_hint("No chat messages match your filter."))
+                    .child(empty_hint("没有匹配当前筛选的聊天消息。"))
                     .into_any_element();
             }
             return self.render_onboarding_card(cx).into_any_element();
@@ -1824,7 +1816,7 @@ impl super::Chamber {
             return v_flex()
                 .gap_3()
                 .p_4()
-                .child(empty_hint("The field is empty."))
+                .child(empty_hint("会话场还是空的。"))
                 .into_any_element();
         }
 
@@ -1838,7 +1830,7 @@ impl super::Chamber {
                 .size_full()
                 .p_3()
                 .child(filter_bar)
-                .child(empty_hint("No events match your filter."))
+                .child(empty_hint("没有匹配当前筛选的事件。"))
                 .into_any_element();
         }
 
@@ -1940,7 +1932,7 @@ impl super::Chamber {
                                                 if !sel.trim().is_empty() {
                                                     let ent_c = ent.clone();
                                                     let sel_text = sel.clone();
-                                                    menu = menu.item(PopupMenuItem::new("Copy Selected Text").on_click(
+                                                    menu = menu.item(PopupMenuItem::new("复制所选文本").on_click(
                                                         move |_, window, cx| {
                                                             let to_copy = {
                                                                 let cur = gpui_kit::base::TextSelection::selected_text(window, cx);
@@ -1962,7 +1954,7 @@ impl super::Chamber {
                                                 }
                                                 let ent_line = ent.clone();
                                                 let line_copy = event_line.clone();
-                                                menu = menu.item(PopupMenuItem::new("Copy Event Line").on_click(
+                                                menu = menu.item(PopupMenuItem::new("复制事件行").on_click(
                                                     move |_, window, cx| {
                                                         let to_copy = line_copy.clone();
                                                         ent_line.update(cx, |this, cx| {
@@ -1976,7 +1968,7 @@ impl super::Chamber {
                                                 ));
                                                 let ent_m = ent.clone();
                                                 let log_text = text.clone();
-                                                menu = menu.item(PopupMenuItem::new("Copy Log Message").on_click(
+                                                menu = menu.item(PopupMenuItem::new("复制日志正文").on_click(
                                                     move |_, window, cx| {
                                                         let to_copy = log_text.clone();
                                                         ent_m.update(cx, |this, cx| {
@@ -1990,7 +1982,7 @@ impl super::Chamber {
                                                 ));
                                                 let ent_j = ent.clone();
                                                 let json_copy = event_json.clone();
-                                                menu.item(PopupMenuItem::new("Copy Event as JSON").on_click(
+                                                menu.item(PopupMenuItem::new("复制事件 JSON").on_click(
                                                     move |_, window, cx| {
                                                         let to_copy = json_copy.clone();
                                                         ent_j.update(cx, |this, cx| {
@@ -2075,7 +2067,7 @@ impl super::Chamber {
                                 .text_xs()
                                 .text_color(theme::text_muted())
                                 .hover(|s| s.text_color(theme::text()))
-                                .child("Clear")
+                                .child("清除")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.clear_log_filter(window, cx);
                                 })),
@@ -2140,7 +2132,7 @@ impl super::Chamber {
                     .truncate()
                     .text_color(theme::text_secondary())
                     .child(format!(
-                        "Filtering chat: {shown} of {total} messages — \u{201c}{}\u{201d}",
+                        "正在筛选聊天：{shown} / {total} 条 — \u{201c}{}\u{201d}",
                         self.chat_search_query
                     )),
             )
@@ -2157,7 +2149,7 @@ impl super::Chamber {
                     .border_color(theme::glass_highlight())
                     .text_color(theme::text_muted())
                     .hover(|s| s.text_color(theme::text()))
-                    .child("Clear (Esc)")
+                    .child("清除（Esc）")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.clear_chat_filter(window, cx);
                     })),
@@ -2225,7 +2217,7 @@ impl super::Chamber {
                         let code = code_block.code();
                         gpui_kit::component::clipboard::Clipboard::new("code-copy")
                             .value(code)
-                            .tooltip("Copy")
+                            .tooltip("复制")
                             .on_copied(|val, _window, _cx| {
                                 crate::sys::copy_to_system_clipboard(&val);
                             })
@@ -2305,14 +2297,10 @@ impl super::Chamber {
                 if duration_secs > 0 || num_tools > 0 {
                     let mut parts = Vec::new();
                     if duration_secs > 0 {
-                        parts.push(format!("thought for {}", format_duration(duration_secs)));
+                        parts.push(format!("思考了 {}", format_duration(duration_secs)));
                     }
                     if num_tools > 0 {
-                        parts.push(format!(
-                            "ran {} tool{}",
-                            num_tools,
-                            if num_tools == 1 { "" } else { "s" }
-                        ));
+                        parts.push(format!("调用了 {} 个工具", num_tools));
                     }
                     row = row.child(
                         h_flex()
@@ -2432,7 +2420,7 @@ impl super::Chamber {
                 if !sel.trim().is_empty() {
                     let ent_c = ent.clone();
                     let sel_text = sel.clone();
-                    menu = menu.item(PopupMenuItem::new("Copy Selected Text").on_click(
+                    menu = menu.item(PopupMenuItem::new("复制所选文本").on_click(
                         move |_, window, cx| {
                             let to_copy = {
                                 let cur = gpui_kit::base::TextSelection::selected_text(window, cx);
@@ -2454,8 +2442,8 @@ impl super::Chamber {
                 }
                 let ent_m = ent.clone();
                 let msg_body = text.clone();
-                menu = menu.item(PopupMenuItem::new("Copy Message").on_click(
-                    move |_, window, cx| {
+                menu = menu.item(
+                    PopupMenuItem::new("复制消息").on_click(move |_, window, cx| {
                         let to_copy = msg_body.clone();
                         ent_m.update(cx, |this, cx| {
                             this.handle_context_menu_action(
@@ -2464,10 +2452,10 @@ impl super::Chamber {
                             );
                         });
                         window.refresh();
-                    },
-                ));
-                menu.item(PopupMenuItem::new("Promote to Nucleus Lesson").on_click(
-                    move |_, window, cx| {
+                    }),
+                );
+                menu.item(
+                    PopupMenuItem::new("提升为知识库经验").on_click(move |_, window, cx| {
                         let first_line = text.lines().next().unwrap_or("lesson").trim();
                         let slug = first_line
                             .chars()
@@ -2493,7 +2481,7 @@ impl super::Chamber {
                                     },
                                     fact: text.clone(),
                                     description: if desc.is_empty() {
-                                        "Lesson learned".to_string()
+                                        "经验总结".to_string()
                                     } else {
                                         desc
                                     },
@@ -2502,8 +2490,8 @@ impl super::Chamber {
                             );
                         });
                         window.refresh();
-                    },
-                ))
+                    }),
+                )
             })
             .child(identity_avatar(id, avatar_size))
             .child(
@@ -2560,7 +2548,10 @@ impl super::Chamber {
                                     .when_some(m.usage.as_ref(), |this, u| {
                                         let mut parts = Vec::new();
                                         if let Some(ctx) = &u.context {
-                                            parts.push(format!("ctx: {:.1}%", ctx.used_percentage));
+                                            parts.push(format!(
+                                                "上下文：{:.1}%",
+                                                ctx.used_percentage
+                                            ));
                                         }
                                         if !u.spend.is_empty() {
                                             let fresh = u.spend.fresh().unwrap_or(0);
@@ -2572,12 +2563,12 @@ impl super::Chamber {
                                             };
                                             if cached > 0 {
                                                 parts.push(format!(
-                                                    "spent: {} fresh, {} cached{}",
+                                                    "消耗：{} 新 tokens，{} 缓存{}",
                                                     fresh, cached, cost_str
                                                 ));
                                             } else {
                                                 parts.push(format!(
-                                                    "spent: {} fresh{}",
+                                                    "消耗：{} 新 tokens{}",
                                                     fresh, cost_str
                                                 ));
                                             }
@@ -2607,7 +2598,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .text_color(theme::text_muted())
                                     .tooltip(|window, cx| {
-                                        Tooltip::new("Copy message text").build(window, cx)
+                                        Tooltip::new("复制消息正文").build(window, cx)
                                     })
                                     .on_click(move |_, window, cx| {
                                         let text = copy_body.clone();
@@ -2624,7 +2615,7 @@ impl super::Chamber {
                                             .items_center()
                                             .gap_1()
                                             .child(Icon::new(IconName::Copy).xsmall())
-                                            .child("Copy"),
+                                            .child("复制"),
                                     )
                             }),
                     )
@@ -2713,7 +2704,7 @@ impl super::Chamber {
                                             window.refresh();
                                         })
                                         .child(format!(
-                                            "Switch @{} to {} mode & retry",
+                                            "把 @{} 切到 {} 模式并重试",
                                             notice.quark_id,
                                             req_mode.as_str()
                                         )),
@@ -2780,7 +2771,7 @@ impl super::Chamber {
                                             });
                                             window.refresh();
                                         })
-                                        .child(format!("Assign to @{peer_label}")),
+                                        .child(format!("改派给 @{peer_label}")),
                                 );
                             }
 
@@ -2841,26 +2832,24 @@ impl super::Chamber {
             .flex_wrap()
             .mt_1()
             .child(
-                button("inspect", "Inspect 3-Way Diff", false).on_click(move |_, _, cx| {
+                button("inspect", "查看三方差异", false).on_click(move |_, _, cx| {
                     ent_inspect.update(cx, |this, cx| this.inspect_gate_branch(&q_inspect, cx));
                 }),
             )
+            .child(button("fix", "派发修复", false).on_click(move |_, _, cx| {
+                ent_fix.update(cx, |this, cx| {
+                    this.post_chat_message(Actor::Human, fix_msg.clone(), cx)
+                });
+            }))
             .child(
-                button("fix", "Dispatch Fix", false).on_click(move |_, _, cx| {
-                    ent_fix.update(cx, |this, cx| {
-                        this.post_chat_message(Actor::Human, fix_msg.clone(), cx)
-                    });
-                }),
-            )
-            .child(
-                button("retry", "Retry Gate", false).on_click(move |_, _, cx| {
+                button("retry", "重试门禁", false).on_click(move |_, _, cx| {
                     ent_retry.update(cx, |this, cx| {
                         this.post_chat_message(Actor::Human, retry_msg.clone(), cx)
                     });
                 }),
             )
             .child(
-                button("abandon", "Abandon Branch", true).on_click(move |_, window, cx| {
+                button("abandon", "放弃分支", true).on_click(move |_, window, cx| {
                     ent.update(cx, |this, cx| {
                         this.prefill_chat_input(&abandon_line, window, cx)
                     });
@@ -2907,7 +2896,7 @@ impl super::Chamber {
                     None
                 }
             })
-            .unwrap_or("AST Edit");
+            .unwrap_or("AST 编辑");
 
         let hash_badge = hadron_forge::block::short_hash(body);
 
@@ -2954,7 +2943,7 @@ impl super::Chamber {
                         div()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child("Edit-by-Hash"),
+                            .child("按哈希编辑"),
                     ),
             )
             .child(
@@ -3335,9 +3324,9 @@ mod milestone_3_tests {
         assert_eq!(ChatTab::from_index(2), ChatTab::Stats);
         assert_eq!(ChatTab::from_index(99), ChatTab::Chat);
 
-        assert_eq!(ChatTab::Chat.label(), "Chat");
-        assert_eq!(ChatTab::Log.label(), "Event Log");
-        assert_eq!(ChatTab::Stats.label(), "Stats");
+        assert_eq!(ChatTab::Chat.label(), "聊天");
+        assert_eq!(ChatTab::Log.label(), "事件日志");
+        assert_eq!(ChatTab::Stats.label(), "统计");
 
         let n = ChatTab::ALL.len() as isize;
         let mut cur = ChatTab::Chat.index() as isize;
@@ -3445,7 +3434,7 @@ mod milestone_3_tests {
         let comp =
             completion_candidates("@acp", 4, &quarks, &files, &sessions).expect("candidates");
         assert!(!comp.candidates.is_empty());
-        assert_eq!(comp.candidates[0].detail, "Quark");
+        assert_eq!(comp.candidates[0].detail, "座位");
 
         let comp_files =
             completion_candidates("@src", 4, &quarks, &files, &sessions).expect("file candidates");

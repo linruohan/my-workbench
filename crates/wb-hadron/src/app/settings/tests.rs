@@ -461,7 +461,7 @@ fn test_theme_token_get_and_set_hex() {
     // Verify initial values from default preset
     assert_eq!(ThemeTokenKey::CanvasBase.get_hex(&theme), "#0f0f0f");
     assert_eq!(ThemeTokenKey::TextPrimary.get_hex(&theme), "#ededed");
-    assert_eq!(ThemeTokenKey::TextMuted.get_hex(&theme), "#8e8e8e");
+    assert_eq!(ThemeTokenKey::TextMuted.get_hex(&theme), "#6e6e6e");
     assert_eq!(ThemeTokenKey::SyntaxKeyword.get_hex(&theme), "#f97583");
     assert_eq!(ThemeTokenKey::TermBg.get_hex(&theme), "#0f0f0f");
 
@@ -514,9 +514,9 @@ fn test_sandbox_settings_mode_and_tag_mapping() {
     use hadron_lattice::SandboxMode;
 
     // Verify tag labels
-    assert_eq!(sandbox_tag_label(SandboxMode::WorktreeOnly), "SANDBOX: ON");
-    assert_eq!(sandbox_tag_label(SandboxMode::Strict), "SANDBOX: STRICT");
-    assert_eq!(sandbox_tag_label(SandboxMode::Off), "SANDBOX: OFF");
+    assert_eq!(sandbox_tag_label(SandboxMode::WorktreeOnly), "沙箱：开");
+    assert_eq!(sandbox_tag_label(SandboxMode::Strict), "沙箱：严格");
+    assert_eq!(sandbox_tag_label(SandboxMode::Off), "沙箱：关");
 
     // Verify cycling
     assert_eq!(
@@ -531,32 +531,29 @@ fn test_sandbox_settings_mode_and_tag_mapping() {
 
     // Verify dropdown mapping strings
     let map_label = |mode: SandboxMode| match mode {
-        SandboxMode::WorktreeOnly => "Worktree Only",
-        SandboxMode::Strict => "Strict (Offline)",
-        SandboxMode::Off => "Off (Host Direct)",
+        SandboxMode::WorktreeOnly => "仅工作树",
+        SandboxMode::Strict => "严格（离线）",
+        SandboxMode::Off => "关闭（主机直连）",
     };
-    assert_eq!(map_label(SandboxMode::WorktreeOnly), "Worktree Only");
-    assert_eq!(map_label(SandboxMode::Strict), "Strict (Offline)");
-    assert_eq!(map_label(SandboxMode::Off), "Off (Host Direct)");
+    assert_eq!(map_label(SandboxMode::WorktreeOnly), "仅工作树");
+    assert_eq!(map_label(SandboxMode::Strict), "严格（离线）");
+    assert_eq!(map_label(SandboxMode::Off), "关闭（主机直连）");
 
     let parse_label = |val: &str| match val {
-        "Worktree Only" => Some(SandboxMode::WorktreeOnly),
-        "Strict (Offline)" => Some(SandboxMode::Strict),
-        "Off (Host Direct)" => Some(SandboxMode::Off),
+        "仅工作树" => Some(SandboxMode::WorktreeOnly),
+        "严格（离线）" => Some(SandboxMode::Strict),
+        "关闭（主机直连）" => Some(SandboxMode::Off),
         _ => None,
     };
-    assert_eq!(
-        parse_label("Worktree Only"),
-        Some(SandboxMode::WorktreeOnly)
-    );
-    assert_eq!(parse_label("Strict (Offline)"), Some(SandboxMode::Strict));
-    assert_eq!(parse_label("Off (Host Direct)"), Some(SandboxMode::Off));
+    assert_eq!(parse_label("仅工作树"), Some(SandboxMode::WorktreeOnly));
+    assert_eq!(parse_label("严格（离线）"), Some(SandboxMode::Strict));
+    assert_eq!(parse_label("关闭（主机直连）"), Some(SandboxMode::Off));
     assert_eq!(parse_label("Unknown"), None);
 
     // Verify hints are descriptive and non-empty
-    assert!(sandbox_hint(SandboxMode::WorktreeOnly).contains("worktree"));
-    assert!(sandbox_hint(SandboxMode::Strict).contains("network"));
-    assert!(sandbox_hint(SandboxMode::Off).contains("host"));
+    assert!(sandbox_hint(SandboxMode::WorktreeOnly).contains("工作树"));
+    assert!(sandbox_hint(SandboxMode::Strict).contains("网络"));
+    assert!(sandbox_hint(SandboxMode::Off).contains("主机"));
 }
 
 #[test]

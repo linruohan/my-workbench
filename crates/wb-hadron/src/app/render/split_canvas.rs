@@ -51,9 +51,12 @@ impl Chamber {
 
         let mut grid_rows = v_flex().gap_2().w_full();
         if tiles.is_empty() {
-            grid_rows = grid_rows.child(div().text_xs().text_color(theme::text_muted()).child(
-                "No active split-canvas tiles yet. Run `/canvas` or click Sync Roster below.",
-            ));
+            grid_rows = grid_rows.child(
+                div()
+                    .text_xs()
+                    .text_color(theme::text_muted())
+                    .child("还没有分屏画布。运行 `/canvas`，或点下方「同步名册」。"),
+            );
         } else {
             for (chunk_ix, chunk) in tiles.chunks(cols.max(1)).enumerate() {
                 let mut row = h_flex().gap_2().w_full();
@@ -65,8 +68,8 @@ impl Chamber {
                         .last_live_activities
                         .get(qid)
                         .and_then(|a| a.as_ref())
-                        .map(|a| format!("{}: {}", a.doing.label(), a.detail))
-                        .unwrap_or_else(|| "Ready · Idle".to_string());
+                        .map(|a| format!("{}：{}", widgets::doing_label_zh(a.doing), a.detail))
+                        .unwrap_or_else(|| "就绪 · 空闲".to_string());
 
                     row = row.child(
                         v_flex()
@@ -119,7 +122,7 @@ impl Chamber {
                                                 .bg(theme::accent().opacity(0.18))
                                                 .text_xs()
                                                 .text_color(theme::accent())
-                                                .child("FOCUSED"),
+                                                .child("焦点"),
                                         )
                                     }),
                             )
@@ -153,11 +156,7 @@ impl Chamber {
                                 .text_xs()
                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                 .text_color(theme::text())
-                                .child(format!(
-                                    "Live Split-Canvas ({} tiles · {} cols)",
-                                    tiles.len(),
-                                    cols
-                                )),
+                                .child(format!("实时分屏（{} 块 · {} 列）", tiles.len(), cols)),
                         ),
                     )
                     .child(
@@ -177,7 +176,7 @@ impl Chamber {
                                     .text_xs()
                                     .text_color(theme::text_muted())
                                     .hover(|s| s.text_color(theme::text()))
-                                    .child("Sync Roster")
+                                    .child("同步名册")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let ids: Vec<String> = this
                                             .view
@@ -205,7 +204,7 @@ impl Chamber {
                                     .text_xs()
                                     .text_color(theme::text_muted())
                                     .hover(|s| s.text_color(theme::text()))
-                                    .child("Cycle Focus")
+                                    .child("切换焦点")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.split_canvas.cycle_focus();
                                         cx.notify();

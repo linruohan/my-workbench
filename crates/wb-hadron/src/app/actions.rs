@@ -367,7 +367,7 @@ impl Chamber {
                         let _ = this.update(cx, |chamber, cx| {
                             chamber.toast_manager.push(
                                 ToastKind::Error,
-                                format!("Failed to open {dir}: {e}"),
+                                format!("无法打开 {dir}：{e}"),
                                 Some(3),
                             );
                             cx.notify();
@@ -379,7 +379,7 @@ impl Chamber {
                             chamber.project_switcher_open = false;
                             chamber.toast_manager.push(
                                 ToastKind::Success,
-                                format!("Opened {dir} in new chamber window"),
+                                format!("已在新窗口打开 {dir}"),
                                 Some(3),
                             );
                             cx.notify();
@@ -395,7 +395,7 @@ impl Chamber {
     /// Asynchronously refresh local repository health, git remote tracking, GitHub Actions, Security Alerts, and Issues/PRs.
     pub(super) fn refresh_remote_and_github(&mut self, cx: &mut Context<Self>) {
         let repo_root = crate::vcs::repo_root_of(&self.path).to_path_buf();
-        self.github_status_msg = Some("Refreshing remote & GitHub...".to_string());
+        self.github_status_msg = Some("正在刷新远程与 GitHub…".to_string());
         cx.spawn(async move |this, cx| {
             let (health, remote_info, issues_res, prs_res, actions_res, alerts_res) = cx
                 .background_executor()
@@ -459,7 +459,7 @@ impl Chamber {
         cx: &mut Context<Self>,
     ) {
         let repo_root = crate::vcs::repo_root_of(&self.path).to_path_buf();
-        self.github_status_msg = Some(format!("Fetching issue #{number} details..."));
+        self.github_status_msg = Some(format!("正在拉取议题 #{number} 详情…"));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let title_bg = title.clone();
@@ -496,7 +496,7 @@ impl Chamber {
         cx: &mut Context<Self>,
     ) {
         let repo_root = crate::vcs::repo_root_of(&self.path).to_path_buf();
-        self.github_status_msg = Some(format!("Fetching PR #{number} review context..."));
+        self.github_status_msg = Some(format!("正在拉取 PR #{number} 审阅上下文…"));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let title_bg = title.clone();
@@ -3967,18 +3967,15 @@ impl Chamber {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path));
                 self.toast_manager.push(
                     ToastKind::Success,
-                    "Copied path to clipboard".to_string(),
+                    "已复制路径到剪贴板".to_string(),
                     Some(2),
                 );
             }
             ContextMenuAction::CopyText(text) => {
                 crate::sys::copy_to_system_clipboard(&text);
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-                self.toast_manager.push(
-                    ToastKind::Success,
-                    "Copied to clipboard".to_string(),
-                    Some(2),
-                );
+                self.toast_manager
+                    .push(ToastKind::Success, "已复制到剪贴板".to_string(), Some(2));
             }
             ContextMenuAction::PromoteToNucleus {
                 slug,
@@ -3996,14 +3993,14 @@ impl Chamber {
                     Ok(path) => {
                         self.toast_manager.push(
                             ToastKind::Success,
-                            format!("Promoted lesson note to {}", path.display()),
+                            format!("已提升为经验笔记：{}", path.display()),
                             Some(4),
                         );
                     }
                     Err(e) => {
                         self.toast_manager.push(
                             ToastKind::Error,
-                            format!("Failed to promote note: {e}"),
+                            format!("提升笔记失败：{e}"),
                             Some(6),
                         );
                     }
@@ -4031,7 +4028,7 @@ impl Chamber {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(rel));
                 self.toast_manager.push(
                     ToastKind::Success,
-                    "Copied relative path to clipboard".to_string(),
+                    "已复制相对路径到剪贴板".to_string(),
                     Some(2),
                 );
             }
@@ -4042,7 +4039,7 @@ impl Chamber {
                     is_cut: false,
                 });
                 self.toast_manager
-                    .push(ToastKind::Info, format!("Copied '{clean}'"), Some(2));
+                    .push(ToastKind::Info, format!("已复制「{clean}」"), Some(2));
             }
             ContextMenuAction::CutFileItem(path) => {
                 let clean = path.trim_matches('/').to_string();
@@ -4051,7 +4048,7 @@ impl Chamber {
                     is_cut: true,
                 });
                 self.toast_manager
-                    .push(ToastKind::Info, format!("Cut '{clean}'"), Some(2));
+                    .push(ToastKind::Info, format!("已剪切「{clean}」"), Some(2));
             }
             ContextMenuAction::PasteFileItem(dest_dir) => {
                 let Some(clip) = self.file_tree_clipboard.clone() else {
@@ -4076,8 +4073,12 @@ impl Chamber {
                         self.toast_manager.push(
                             ToastKind::Success,
                             format!(
-                                "{} to '{new_rel}'",
-                                if clip.is_cut { "Moved" } else { "Pasted" }
+                                "{}到「{new_rel}」",
+                                if clip.is_cut {
+                                    "已移动"
+                                } else {
+                                    "已粘贴"
+                                }
                             ),
                             Some(3),
                         );
@@ -4094,7 +4095,7 @@ impl Chamber {
                         self.refresh_file_tree();
                         self.toast_manager.push(
                             ToastKind::Success,
-                            format!("Duplicated as '{new_rel}'"),
+                            format!("已创建副本「{new_rel}」"),
                             Some(3),
                         );
                     }
@@ -4117,7 +4118,7 @@ impl Chamber {
                         self.refresh_file_tree();
                         self.toast_manager.push(
                             ToastKind::Success,
-                            format!("Deleted '{clean}'"),
+                            format!("已删除「{clean}」"),
                             Some(3),
                         );
                     }
@@ -4147,7 +4148,7 @@ impl Chamber {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(mention.clone()));
                 self.toast_manager.push(
                     ToastKind::Success,
-                    format!("Copied {mention} to clipboard"),
+                    format!("已复制 {mention} 到剪贴板"),
                     Some(2),
                 );
             }
@@ -4511,7 +4512,7 @@ impl Chamber {
                         chamber.gluon_stopped_notice = false;
                         chamber.toast_manager.push(
                             ToastKind::Success,
-                            format!("Started wb-gluon daemon (PID {pid})"),
+                            format!("已启动 wb-gluon 守护进程（PID {pid}）"),
                             Some(3),
                         );
                         chamber.refresh_hadron_processes(cx);
@@ -4519,7 +4520,7 @@ impl Chamber {
                     Err(e) => {
                         chamber.toast_manager.push(
                             ToastKind::Error,
-                            format!("Failed to start wb-gluon: {e}"),
+                            format!("无法启动 wb-gluon：{e}"),
                             Some(5),
                         );
                     }
@@ -4544,7 +4545,7 @@ impl Chamber {
                         chamber.last_gluon_pid = None;
                         chamber.toast_manager.push(
                             ToastKind::Info,
-                            "Stopped wb-gluon daemon".to_string(),
+                            "已停止 wb-gluon 守护进程".to_string(),
                             Some(3),
                         );
                         chamber.refresh_hadron_processes(cx);
@@ -4556,7 +4557,7 @@ impl Chamber {
                     Err(e) => {
                         chamber.toast_manager.push(
                             ToastKind::Error,
-                            format!("Failed to stop wb-gluon: {e}"),
+                            format!("无法停止 wb-gluon：{e}"),
                             Some(5),
                         );
                     }
@@ -4983,7 +4984,7 @@ impl Chamber {
             Err(e) => {
                 self.show_toast(
                     ToastKind::Error,
-                    format!("Failed to initialize Git repository: {e}"),
+                    format!("无法初始化 Git 仓库：{e}"),
                     Some(5),
                     cx,
                 );

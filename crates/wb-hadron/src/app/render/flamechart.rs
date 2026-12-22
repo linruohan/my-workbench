@@ -21,7 +21,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
     let mut segments = Vec::new();
     if stats.total_input > 0 {
         segments.push(FlameSegment {
-            label: "Input",
+            label: "输入",
             count: stats.total_input,
             ratio: (stats.total_input as f64 / total as f64) as f32,
             color_rgb: 0xc778dd, // Muted Orchid
@@ -29,7 +29,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
     }
     if stats.total_output > 0 {
         segments.push(FlameSegment {
-            label: "Output",
+            label: "输出",
             count: stats.total_output,
             ratio: (stats.total_output as f64 / total as f64) as f32,
             color_rgb: 0xa87ffb, // Warm Violet
@@ -37,7 +37,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
     }
     if stats.total_cache_read > 0 {
         segments.push(FlameSegment {
-            label: "Cache Read",
+            label: "缓存读取",
             count: stats.total_cache_read,
             ratio: (stats.total_cache_read as f64 / total as f64) as f32,
             color_rgb: 0x62c073, // Emerald-Mint
@@ -45,7 +45,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
     }
     if stats.total_cache_write > 0 {
         segments.push(FlameSegment {
-            label: "Cache Write",
+            label: "缓存写入",
             count: stats.total_cache_write,
             ratio: (stats.total_cache_write as f64 / total as f64) as f32,
             color_rgb: 0xe5c07b, // Muted Amber
@@ -123,14 +123,14 @@ impl Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("Token Distribution & Flame Profile"),
+                            .child("Token 分布与火焰图"),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(theme::text_muted())
                             .child(format!(
-                                "Total: {} tokens",
+                                "合计：{} tokens",
                                 format_num(
                                     stats.total_input
                                         + stats.total_output
@@ -162,9 +162,9 @@ mod tests {
 
         let segments = compute_token_flame_segments(&stats);
         assert_eq!(segments.len(), 4);
-        assert_eq!(segments[0].label, "Input");
+        assert_eq!(segments[0].label, "输入");
         assert!((segments[0].ratio - 0.25).abs() < 0.01);
-        assert_eq!(segments[2].label, "Cache Read");
+        assert_eq!(segments[2].label, "缓存读取");
         assert!((segments[2].ratio - 0.50).abs() < 0.01);
     }
 }

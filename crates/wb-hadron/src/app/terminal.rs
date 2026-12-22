@@ -288,11 +288,8 @@ impl super::Chamber {
         if let Some(selected) = self.take_terminal_selection_text() {
             crate::sys::copy_to_system_clipboard(&selected);
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(selected));
-            self.toast_manager.push(
-                ToastKind::Success,
-                "Copied to clipboard".to_string(),
-                Some(2),
-            );
+            self.toast_manager
+                .push(ToastKind::Success, "已复制到剪贴板".to_string(), Some(2));
             cx.notify();
             true
         } else {
@@ -319,7 +316,7 @@ impl super::Chamber {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
         self.toast_manager.push(
             ToastKind::Success,
-            "Copied terminal screen to clipboard".to_string(),
+            "已复制终端屏幕到剪贴板".to_string(),
             Some(2),
         );
         cx.notify();
@@ -379,11 +376,8 @@ impl super::Chamber {
         if !selected.is_empty() {
             crate::sys::copy_to_system_clipboard(&selected);
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(selected));
-            self.toast_manager.push(
-                ToastKind::Success,
-                "Copied to clipboard".to_string(),
-                Some(2),
-            );
+            self.toast_manager
+                .push(ToastKind::Success, "已复制到剪贴板".to_string(), Some(2));
             cx.notify();
         }
     }
@@ -404,11 +398,8 @@ impl super::Chamber {
             if !selected.is_empty() {
                 crate::sys::copy_to_system_clipboard(&selected);
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(selected));
-                self.toast_manager.push(
-                    ToastKind::Success,
-                    "Copied to clipboard".to_string(),
-                    Some(2),
-                );
+                self.toast_manager
+                    .push(ToastKind::Success, "已复制到剪贴板".to_string(), Some(2));
                 cx.notify();
                 return;
             }

@@ -383,13 +383,13 @@ pub fn create_workspace_file(
         return Err(format!("'{}' already exists.", rel_path.trim()));
     }
     if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create parent dir: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("无法创建父目录：{e}"))?;
     }
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&target)
-        .map_err(|e| format!("Failed to create file: {e}"))?;
+        .map_err(|e| format!("无法创建文件：{e}"))?;
     Ok(target)
 }
 
@@ -402,7 +402,7 @@ pub fn create_workspace_dir(
     if target.exists() {
         return Err(format!("'{}' already exists.", rel_path.trim()));
     }
-    std::fs::create_dir_all(&target).map_err(|e| format!("Failed to create folder: {e}"))?;
+    std::fs::create_dir_all(&target).map_err(|e| format!("无法创建文件夹：{e}"))?;
     Ok(target)
 }
 
@@ -421,9 +421,9 @@ pub fn rename_workspace_item(
         return Err(format!("Destination '{}' already exists.", to_rel.trim()));
     }
     if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create parent dir: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("无法创建父目录：{e}"))?;
     }
-    std::fs::rename(&src, &dst).map_err(|e| format!("Failed to rename item: {e}"))?;
+    std::fs::rename(&src, &dst).map_err(|e| format!("无法重命名：{e}"))?;
     Ok(dst)
 }
 
@@ -434,15 +434,15 @@ pub fn delete_workspace_item(repo_root: &Path, rel_path: &str) -> Result<(), Str
         return Err(format!("'{}' does not exist.", rel_path.trim()));
     }
     if target.is_dir() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Failed to delete folder: {e}"))
+        std::fs::remove_dir_all(&target).map_err(|e| format!("无法删除文件夹：{e}"))
     } else {
-        std::fs::remove_file(&target).map_err(|e| format!("Failed to delete file: {e}"))
+        std::fs::remove_file(&target).map_err(|e| format!("无法删除文件：{e}"))
     }
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dst).map_err(|e| format!("Failed to create folder: {e}"))?;
-    let entries = std::fs::read_dir(src).map_err(|e| format!("Failed to read folder: {e}"))?;
+    std::fs::create_dir_all(dst).map_err(|e| format!("无法创建文件夹：{e}"))?;
+    let entries = std::fs::read_dir(src).map_err(|e| format!("无法读取文件夹：{e}"))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
         let ty = entry.file_type().map_err(|e| e.to_string())?;
@@ -450,8 +450,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         if ty.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_child)?;
         } else {
-            std::fs::copy(entry.path(), &dest_child)
-                .map_err(|e| format!("Failed to copy file: {e}"))?;
+            std::fs::copy(entry.path(), &dest_child).map_err(|e| format!("无法复制文件：{e}"))?;
         }
     }
     Ok(())
@@ -527,7 +526,7 @@ pub fn copy_or_move_workspace_item(
         if dst.exists() {
             return Err(format!("Destination '{}' already exists.", file_name));
         }
-        std::fs::rename(&src, &dst).map_err(|e| format!("Failed to move item: {e}"))?;
+        std::fs::rename(&src, &dst).map_err(|e| format!("无法移动：{e}"))?;
         let rel = dst
             .strip_prefix(repo_root)
             .map(|p| p.to_string_lossy().replace('\\', "/"))
@@ -543,7 +542,7 @@ pub fn copy_or_move_workspace_item(
         }
         copy_dir_recursive(&src, &dst)?;
     } else {
-        std::fs::copy(&src, &dst).map_err(|e| format!("Failed to copy file: {e}"))?;
+        std::fs::copy(&src, &dst).map_err(|e| format!("无法复制文件：{e}"))?;
     }
     let rel = dst
         .strip_prefix(repo_root)
@@ -666,12 +665,12 @@ impl EditorChoice {
     /// order, so a new variant cannot be added without deciding how it reads.
     pub fn label(&self) -> &str {
         match self {
-            Self::System => "System default",
+            Self::System => "系统默认",
             Self::Zed => "Zed",
             Self::VsCode => "VS Code",
             Self::Cursor => "Cursor",
             Self::Sublime => "Sublime Text",
-            Self::Custom(_) => "Custom",
+            Self::Custom(_) => "自定义",
         }
     }
 }
@@ -1882,7 +1881,7 @@ mod tests {
         let labels: Vec<&str> = EDITOR_LADDER.iter().map(|c| c.label()).collect();
         assert_eq!(
             labels,
-            vec!["System default", "Zed", "VS Code", "Cursor", "Sublime Text"]
+            vec!["系统默认", "Zed", "VS Code", "Cursor", "Sublime Text"]
         );
         assert_eq!(EditorChoice::default(), EditorChoice::System);
     }

@@ -23,10 +23,10 @@ impl PtySplitMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Single => "⊡ Single",
-            Self::Horizontal => "⬒ Horizontal",
-            Self::Vertical => "⬓ Vertical",
-            Self::Grid => "⊞ Grid",
+            Self::Single => "⊡ 单窗",
+            Self::Horizontal => "⬒ 横排",
+            Self::Vertical => "⬓ 竖排",
+            Self::Grid => "⊞ 网格",
         }
     }
 }
@@ -110,7 +110,7 @@ impl Chamber {
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_xs()
                     .text_color(theme::text_muted())
-                    .child("Terminal ready (idle)")
+                    .child("终端已就绪（空闲）")
                     .into_any_element()
             }
         } else {
@@ -121,7 +121,7 @@ impl Chamber {
                 .p_2()
                 .text_xs()
                 .text_color(theme::text_muted())
-                .child("Starting shell / PTY process...")
+                .child("正在启动 shell / PTY 进程…")
                 .into_any_element()
         };
 
@@ -129,7 +129,7 @@ impl Chamber {
         let (status_label, status_color, dims_label) = if let Some(term) = &tab.term {
             let (cols, rows) = term.size();
             (
-                if is_active { "Active" } else { "Running" },
+                if is_active { "当前" } else { "运行中" },
                 if is_active {
                     theme::accent()
                 } else {
@@ -138,9 +138,9 @@ impl Chamber {
                 Some(format!("{cols}×{rows}")),
             )
         } else if tab.error.is_some() {
-            ("Error", theme::error(), None)
+            ("出错", theme::error(), None)
         } else {
-            ("Starting", theme::warning(), None)
+            ("启动中", theme::warning(), None)
         };
         let view_entity = cx.entity().clone();
         v_flex()
@@ -251,7 +251,7 @@ impl Chamber {
                                     })
                                     .text_color(theme::text_muted())
                                     .text_size(px(10.0))
-                                    .child("Clear")
+                                    .child("清屏")
                                     .on_click(cx.listener(move |this, _, _window, cx| {
                                         if let Some(term) = this
                                             .terminals
@@ -311,23 +311,23 @@ impl Chamber {
             .child(pty_content)
             .context_menu(move |mut menu, _, _| {
                 let v1 = view_entity.clone();
-                menu = menu.item(PopupMenuItem::new("Copy").on_click(move |_, window, cx| {
+                menu = menu.item(PopupMenuItem::new("复制").on_click(move |_, window, cx| {
                     v1.update(cx, |this, cx| {
                         this.copy_terminal_selection_or_screen(Some(tab_ix), cx);
                     });
                     window.refresh();
                 }));
                 let v2 = view_entity.clone();
-                menu = menu.item(PopupMenuItem::new("Copy Screen").on_click(
-                    move |_, window, cx| {
+                menu = menu.item(
+                    PopupMenuItem::new("复制屏幕").on_click(move |_, window, cx| {
                         v2.update(cx, |this, cx| {
                             this.copy_terminal_screen(Some(tab_ix), cx);
                         });
                         window.refresh();
-                    },
-                ));
+                    }),
+                );
                 let v3 = view_entity.clone();
-                menu = menu.item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
+                menu = menu.item(PopupMenuItem::new("粘贴").on_click(move |_, window, cx| {
                     v3.update(cx, |this, cx| {
                         this.paste_to_terminal(Some(tab_ix), cx);
                     });
@@ -345,7 +345,7 @@ impl Chamber {
                 .p_4()
                 .text_xs()
                 .text_color(theme::text_muted())
-                .child("No active PTY terminals")
+                .child("没有活动的终端")
                 .into_any_element();
         }
 
@@ -472,10 +472,10 @@ mod tests {
         assert_eq!(PtySplitMode::Grid.next(), PtySplitMode::Single);
 
         assert_eq!(PtySplitMode::default(), PtySplitMode::Single);
-        assert_eq!(PtySplitMode::Horizontal.label(), "⬒ Horizontal");
-        assert_eq!(PtySplitMode::Vertical.label(), "⬓ Vertical");
-        assert_eq!(PtySplitMode::Grid.label(), "⊞ Grid");
-        assert_eq!(PtySplitMode::Single.label(), "⊡ Single");
+        assert_eq!(PtySplitMode::Horizontal.label(), "⬒ 横排");
+        assert_eq!(PtySplitMode::Vertical.label(), "⬓ 竖排");
+        assert_eq!(PtySplitMode::Grid.label(), "⊞ 网格");
+        assert_eq!(PtySplitMode::Single.label(), "⊡ 单窗");
     }
 
     #[test]

@@ -72,7 +72,7 @@ impl super::Chamber {
     ) -> gpui_kit::Div {
         let target = self.settings_target.clone();
 
-        // 一棵中文树：工作台 / 外观 / 模型座位 / Agent 扩展 / 数据。
+        // 一棵中文树：工作台 / 外观 / 模型座位 / 会话扩展 / 数据。
         let mut nav = v_flex().gap_0p5().child(settings_group_header("工作台"));
         nav = self.append_workbench_group(nav, "工作台", &target, cx);
         nav = nav
@@ -180,12 +180,12 @@ impl super::Chamber {
                 })),
         );
         nav = nav
-            .child(settings_group_header("Agent 扩展"))
+            .child(settings_group_header("会话扩展"))
             .child(self.settings_nav_row(SettingsTarget::Execution, &target, cx))
             .child(self.settings_nav_row(SettingsTarget::Environment, &target, cx))
             .child(self.settings_nav_row(SettingsTarget::Skills, &target, cx))
             .child(self.settings_nav_row(SettingsTarget::Schedules, &target, cx));
-        nav = self.append_workbench_group(nav, "Agent 扩展", &target, cx);
+        nav = self.append_workbench_group(nav, "会话扩展", &target, cx);
         nav = nav.child(settings_group_header("数据"));
         nav = self.append_workbench_group(nav, "数据", &target, cx);
 
@@ -224,7 +224,7 @@ impl super::Chamber {
         // identity's colour (subscribed in `new`). Not value-synced to the target on
         // switch — the swatch ring already shows the current selection, and syncing would
         // re-emit Change and write the colour back on every target change.
-        swatches = swatches.child(ColorPicker::new(&self.color_picker).label("Custom"));
+        swatches = swatches.child(ColorPicker::new(&self.color_picker).label("自定义"));
 
         // Left sidebar: a recessed, scrollable nav column of identities.
         let sidebar = v_flex()
@@ -254,7 +254,7 @@ impl super::Chamber {
                             .text_sm()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("Settings"),
+                            .child("设置"),
                     ),
             )
             .child(
@@ -290,7 +290,7 @@ impl super::Chamber {
                             .find(|(id, _, _)| Some(id.as_str()) == self.workbench_tab.as_deref())
                             .map(|(_, label, _)| label.clone())
                             .unwrap_or_else(|| "工作台设置".to_string()),
-                        _ => format!("Editing {}", preview.name),
+                        _ => format!("正在编辑 {}", preview.name),
                     }),
             )
             .children(show_close.then(|| {
@@ -382,16 +382,16 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme::text_secondary())
-                                    .child("Human Operator"),
+                                    .child("用户"),
                             );
                         }
                         SettingsTarget::Quark(id) => {
                             if let Some(r) = self.view.roster.iter().find(|r| &r.id == id) {
                                 let transport_str = match r.transport {
-                                    hadron_lattice::Transport::Acp => "ACP Agent",
-                                    hadron_lattice::Transport::Http => "HTTP Provider",
-                                    hadron_lattice::Transport::Cli => "CLI Subprocess",
-                                    hadron_lattice::Transport::Sdk => "SDK Agent",
+                                    hadron_lattice::Transport::Acp => "ACP 座位",
+                                    hadron_lattice::Transport::Http => "HTTP 提供方",
+                                    hadron_lattice::Transport::Cli => "CLI 子进程",
+                                    hadron_lattice::Transport::Sdk => "SDK 座位",
                                 };
                                 pills = pills.child(
                                     div()
@@ -429,7 +429,7 @@ impl super::Chamber {
                                 let mode_str = if r.mode_is_override {
                                     format!("{:?}", r.mode)
                                 } else {
-                                    "Default".to_string()
+                                    "默认".to_string()
                                 };
                                 pills = pills.child(
                                     div()
@@ -440,7 +440,7 @@ impl super::Chamber {
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                                         .text_color(theme::accent())
-                                        .child(format!("Mode: {mode_str}")),
+                                        .child(format!("模式：{mode_str}")),
                                 );
                             }
                         }
@@ -482,13 +482,13 @@ impl super::Chamber {
                 // 1. Profile & Visual Identity Card
                 let name_error = self.settings_name_error.clone();
                 let profile_card = settings_card_section(
-                    "Profile & Appearance",
+                    "资料与外观",
                     Some(IconName::Info),
                     v_flex()
                         .gap_3()
                         .child(settings_field(
-                            "Display name",
-                            Some("Shown in chat and the roster."),
+                            "显示名称",
+                            Some("出现在聊天和名册里。"),
                             v_flex()
                                 .w_full()
                                 .gap_1()
@@ -499,13 +499,13 @@ impl super::Chamber {
                                 .into_any_element(),
                         ))
                         .child(settings_field(
-                            "Color accent",
-                            Some("Accent color for identity badges and hero banner."),
+                            "强调色",
+                            Some("身份徽章和顶部横幅用的强调色。"),
                             swatches.into_any_element(),
                         ))
                         .child(settings_field(
-                            "Avatar image",
-                            Some("Custom avatar image shown in the roster and chat."),
+                            "头像",
+                            Some("名册和聊天里显示的自定义头像。"),
                             h_flex()
                                 .gap_2()
                                 .items_center()
@@ -516,10 +516,10 @@ impl super::Chamber {
                                         .min_w(px(140.0))
                                         .child(Input::new(&self.settings_path).w_full()),
                                 )
-                                .child(text_button("settings-browse-img", "Browse").on_click(
+                                .child(text_button("settings-browse-img", "浏览").on_click(
                                     cx.listener(|this, _, _, cx| this.pick_avatar_image(cx)),
                                 ))
-                                .child(text_button("settings-clear-img", "Clear").on_click(
+                                .child(text_button("settings-clear-img", "清除").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.clear_settings_image(window, cx)
                                     }),
@@ -554,15 +554,15 @@ impl super::Chamber {
                     let model_card_content = v_flex()
                         .gap_3()
                         .child(settings_field(
-                            "Model",
-                            Some("Per-repo override; blank inherits catalogue default."),
+                            "模型",
+                            Some("本仓库覆盖；留空则沿用目录默认值。"),
                             model_field,
                         ))
                         .when_some(self.agy_bridge_status_row(cx), |v, row| v.child(row))
                         .when_some(effort_field, |v, field| {
                             v.child(settings_field(
-                                "Effort",
-                                Some("Reasoning effort spent per turn."),
+                                "推理力度",
+                                Some("每一轮投入的推理力度。"),
                                 field,
                             ))
                         })
@@ -595,7 +595,7 @@ impl super::Chamber {
                                                     .text_xs()
                                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                                     .text_color(theme::text_secondary())
-                                                    .child("Advanced Model Parameters"),
+                                                    .child("高级模型参数"),
                                             ),
                                     )
                                     .when(self.settings_advanced_expanded, |v| {
@@ -606,7 +606,7 @@ impl super::Chamber {
                                                 .pt_2()
                                                 .child(
                                                     div().flex_1().child(settings_field_stacked(
-                                                        "Temperature",
+                                                        "温度",
                                                         Input::new(&self.settings_temperature)
                                                             .w_full()
                                                             .into_any_element(),
@@ -622,7 +622,7 @@ impl super::Chamber {
                                                 )
                                                 .child(
                                                     div().flex_1().child(settings_field_stacked(
-                                                        "Max Tokens",
+                                                        "最大 Token",
                                                         Input::new(&self.settings_max_tokens)
                                                             .w_full()
                                                             .into_any_element(),
@@ -634,7 +634,7 @@ impl super::Chamber {
                         });
 
                     view = view.child(settings_card_section(
-                        "Model & Reasoning",
+                        "模型与推理",
                         Some(IconName::Cpu),
                         model_card_content,
                     ));
@@ -643,33 +643,40 @@ impl super::Chamber {
                     let gov_card_content = v_flex()
                         .gap_3()
                         .child(settings_field(
-                            "Permission",
-                            Some("Authority level, from asking every time to full autonomy."),
+                            "权限",
+                            Some("从每次询问到完全自主的权限级别。"),
                             self.mode_select(target.key(), window, cx),
                         ))
                         .child(settings_field_stacked(
-                            "Skills",
+                            "技能",
                             v_flex()
                                 .gap_1p5()
-                                .child(div().text_xs().text_color(theme::text_muted()).child("Skills active for this quark in the swarm. Unselect a skill to disable (deny) it."))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme::text_muted())
+                                        .child("这个座位在蜂群里启用的技能。取消勾选即停用。"),
+                                )
                                 .child(self.skill_selector(cx))
                                 .into_any_element(),
                         ))
                         .when(self.settings_secret_applies, |v| {
                             v.child(settings_field(
-                                "API key",
-                                Some("Stored in OS keychain — never written to team.json."),
+                                "API 密钥",
+                                Some("存在系统钥匙串里，不会写入 team.json。"),
                                 self.secret_field(cx),
                             ))
                         })
                         .child(settings_field(
-                            "Energy limit",
-                            Some("Token budget before throttling. Blank = unlimited."),
-                            Input::new(&self.settings_energy_limit).w_full().into_any_element(),
+                            "用量上限",
+                            Some("限流前的 Token 预算。留空表示不限制。"),
+                            Input::new(&self.settings_energy_limit)
+                                .w_full()
+                                .into_any_element(),
                         ));
 
                     view = view.child(settings_card_section(
-                        "Governance & Security",
+                        "权限与安全",
                         Some(IconName::Settings),
                         gov_card_content,
                     ));
@@ -708,20 +715,21 @@ impl super::Chamber {
                 .when_some(quark_id_opt, |this, qid| {
                     let dup_id = qid.clone();
                     this.child(
-                        text_button(format!("settings-duplicate-{}", qid), "Duplicate Quark")
-                            .on_click(cx.listener(move |this, _, _window, cx| {
+                        text_button(format!("settings-duplicate-{}", qid), "复制座位").on_click(
+                            cx.listener(move |this, _, _window, cx| {
                                 this.duplicate_quark(&dup_id, cx);
-                            })),
+                            }),
+                        ),
                     )
                     .child(
-                        text_button(format!("settings-remove-{}", qid), "Remove Quark").on_click(
+                        text_button(format!("settings-remove-{}", qid), "移除座位").on_click(
                             cx.listener(move |this, _, _window, cx| {
                                 this.remove_quark(&qid, cx);
                             }),
                         ),
                     )
                 })
-                .child(text_button("settings-reset", "Reset to default").on_click(
+                .child(text_button("settings-reset", "恢复默认").on_click(
                     cx.listener(|this, _, window, cx| this.reset_settings_target(window, cx)),
                 ))
                 .into_any_element()
@@ -782,7 +790,7 @@ impl super::Chamber {
             .flex_col()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(theme::field_base().opacity(0.72))
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
@@ -1139,7 +1147,7 @@ impl super::Chamber {
                                     .text_sm()
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
-                                    .child("Standard Swarm Skills"),
+                                    .child("标准蜂群技能"),
                             )
                             .child(
                                 div()
@@ -1165,10 +1173,7 @@ impl super::Chamber {
             .when(self.settings_standard_skills_expanded, |this| {
                 let mut standard_list = v_flex().gap_2().w_full();
                 for b in &builtins {
-                    let desc = b
-                        .description
-                        .as_deref()
-                        .unwrap_or("Standard swarm procedure");
+                    let desc = b.description.as_deref().unwrap_or("标准蜂群流程");
                     standard_list = standard_list.child(
                         h_flex()
                             .w_full()
@@ -1216,9 +1221,12 @@ impl super::Chamber {
                         .pt_1()
                         .border_t_1()
                         .border_color(theme::border())
-                        .child(div().text_xs().text_color(theme::text_muted()).child(
-                            "Core procedures built into Hadron swarm orchestrator and quarks:",
-                        ))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme::text_muted())
+                                .child("Hadron 蜂群编排器和座位内置的核心流程："),
+                        )
                         .child(standard_list),
                 )
             });
@@ -1230,7 +1238,7 @@ impl super::Chamber {
                 div()
                     .text_xs()
                     .text_color(theme::text_muted())
-                    .child("No custom skills found. Create a global (~/.hadron/skills/) or per-repo (.hadron/skills/) skill below."),
+                    .child("还没有自定义技能。可在下面新建全局（~/.hadron/skills/）或本仓库（.hadron/skills/）技能。"),
             );
         } else {
             for (idx, s_item) in skills.iter().enumerate() {
@@ -1238,9 +1246,9 @@ impl super::Chamber {
                 let skill_path = s_item.path.clone();
                 let is_global = s_item.is_global;
                 let scope_label = if is_global {
-                    "global (~/.hadron/skills/)"
+                    "全局（~/.hadron/skills/）"
                 } else {
-                    "repo (.hadron/skills/)"
+                    "仓库（.hadron/skills/）"
                 };
 
                 let path_to_open = skill_path.clone();
@@ -1286,7 +1294,7 @@ impl super::Chamber {
                                 .child(
                                     text_button(
                                         SharedString::from(format!("edit-skill-{idx}")),
-                                        "Edit",
+                                        "编辑",
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, _window, cx| {
@@ -1298,7 +1306,7 @@ impl super::Chamber {
                                 .child(
                                     text_button(
                                         SharedString::from(format!("del-skill-{idx}")),
-                                        "Delete",
+                                        "删除",
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, _window, cx| {
@@ -1312,11 +1320,8 @@ impl super::Chamber {
             }
         }
 
-        let skills_section = settings_card_section(
-            "Installed Custom Skills",
-            Some(IconName::Folder),
-            skills_list,
-        );
+        let skills_section =
+            settings_card_section("已安装的自定义技能", Some(IconName::Folder), skills_list);
 
         // 3. Create New Skill Card
         let f_repo = self.settings_new_role.clone();
@@ -1356,7 +1361,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme::text())
-                                    .child("Repo Skill"),
+                                    .child("仓库技能"),
                             )
                             .child(
                                 div()
@@ -1401,7 +1406,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme::text())
-                                    .child("Global Skill"),
+                                    .child("全局技能"),
                             )
                             .child(
                                 div()
@@ -1423,7 +1428,7 @@ impl super::Chamber {
             );
 
         let create_section =
-            settings_card_section("Create New Skill", Some(IconName::Plus), create_content);
+            settings_card_section("新建技能", Some(IconName::Plus), create_content);
 
         v_flex()
             .gap_4()
@@ -1449,7 +1454,7 @@ impl super::Chamber {
                 div()
                     .text_xs()
                     .text_color(theme::text_muted())
-                    .child("No scheduled tasks configured yet. Add a recurring schedule below or run `/schedule add <id> <cron> <prompt>` in chat."),
+                    .child("还没有定时任务。可在下面添加，或在聊天里运行 `/schedule add <id> <cron> <prompt>`。"),
             );
         } else {
             for (idx, job) in registry.jobs.iter().enumerate() {
@@ -1465,27 +1470,27 @@ impl super::Chamber {
                     hadron_lattice::ScheduleRegistry::evaluate_job(job, &repo_root, now, 3600);
 
                 let (status_label, status_color) = if !enabled {
-                    ("Disabled", theme::text_muted())
+                    ("已停用", theme::text_muted())
                 } else {
                     match &due_status {
                         hadron_lattice::DueStatus::MissingTask { .. } => {
-                            ("Missing TASK.md", theme::error())
+                            ("缺少 TASK.md", theme::error())
                         }
                         hadron_lattice::DueStatus::OverdueAsk { .. } => {
-                            ("Overdue", theme::warning())
+                            ("已逾期", theme::warning())
                         }
-                        hadron_lattice::DueStatus::Due { .. } => ("Due Now", theme::accent()),
-                        hadron_lattice::DueStatus::NotDue => ("Enabled", theme::success()),
+                        hadron_lattice::DueStatus::Due { .. } => ("到期", theme::accent()),
+                        hadron_lattice::DueStatus::NotDue => ("已启用", theme::success()),
                     }
                 };
 
                 let last_run_str = job
                     .last_run_at
-                    .map(|t| format!("Last run: {} UTC", t.format("%Y-%m-%d %H:%M")))
-                    .unwrap_or_else(|| "Last run: Never".to_string());
+                    .map(|t| format!("上次运行：{} UTC", t.format("%Y-%m-%d %H:%M")))
+                    .unwrap_or_else(|| "上次运行：从未".to_string());
                 let last_skip_str = job
                     .last_skipped_at
-                    .map(|t| format!(" • Last skipped: {} UTC", t.format("%Y-%m-%d %H:%M")))
+                    .map(|t| format!(" • 上次跳过：{} UTC", t.format("%Y-%m-%d %H:%M")))
                     .unwrap_or_default();
 
                 let id_for_run = job_id.clone();
@@ -1563,7 +1568,7 @@ impl super::Chamber {
                                         .child(
                                             text_button(
                                                 SharedString::from(format!("run-schedule-{idx}")),
-                                                "Run Now",
+                                                "立即运行",
                                             )
                                             .on_click(cx.listener(move |this, _, _window, cx| {
                                                 this.run_scheduled_job(&id_for_run, &root_for_run, cx);
@@ -1573,7 +1578,7 @@ impl super::Chamber {
                                         .child(
                                             text_button(
                                                 SharedString::from(format!("toggle-schedule-{idx}")),
-                                                if enabled { "Disable" } else { "Enable" },
+                                                if enabled { "停用" } else { "启用" },
                                             )
                                             .on_click(cx.listener(move |this, _, _window, cx| {
                                                 if let Ok(mut reg) = hadron_lattice::ScheduleRegistry::load(&root_for_toggle) {
@@ -1590,7 +1595,7 @@ impl super::Chamber {
                                         .child(
                                             text_button(
                                                 SharedString::from(format!("edit-schedule-{idx}")),
-                                                "Edit Prompt",
+                                                "编辑提示",
                                             )
                                             .on_click(cx.listener(move |this, _, _window, cx| {
                                                 if let Ok(path) = hadron_lattice::ScheduleRegistry::task_markdown_path(&root_for_edit, &task_for_edit) {
@@ -1609,7 +1614,7 @@ impl super::Chamber {
                                         .child(
                                             text_button(
                                                 SharedString::from(format!("del-schedule-{idx}")),
-                                                "Remove",
+                                                "移除",
                                             )
                                             .on_click(cx.listener(move |this, _, _window, cx| {
                                                 if let Ok(mut reg) = hadron_lattice::ScheduleRegistry::load(&root_for_del) {
@@ -1618,7 +1623,7 @@ impl super::Chamber {
                                                     invalidate_schedule_registry_cache();
                                                     this.settings_schedule_status_msg = Some((
                                                         true,
-                                                        format!("Removed scheduled task '{id_for_del}'."),
+                                                        format!("已移除定时任务 '{id_for_del}'。"),
                                                     ));
                                                 }
                                                 cx.notify();
@@ -1640,7 +1645,7 @@ impl super::Chamber {
                                         .rounded_sm()
                                         .bg(theme::bg_surface_raised())
                                         .text_color(theme::text())
-                                        .child(format!("Frequency: {freq_desc} ({cron_str})")),
+                                        .child(format!("频率：{freq_desc}（{cron_str}）")),
                                 )
                                 .child(
                                     div()
@@ -1649,7 +1654,7 @@ impl super::Chamber {
                                         .rounded_sm()
                                         .bg(theme::bg_surface_raised())
                                         .text_color(theme::text_secondary())
-                                        .child(format!("Target: {target_str}")),
+                                        .child(format!("目标：{target_str}")),
                                 )
                                 .child(
                                     div()
@@ -1663,7 +1668,7 @@ impl super::Chamber {
                                         .text_color(theme::text_secondary())
                                         .cursor_pointer()
                                         .hover(|s| s.border_color(theme::accent()).text_color(theme::text()))
-                                        .child(format!("Missed: {} (click to cycle)", policy.label()))
+                                        .child(format!("错过：{}（点击切换）", policy.label()))
                                         .on_click(cx.listener(move |_, _, _window, cx| {
                                             if let Ok(mut reg) = hadron_lattice::ScheduleRegistry::load(&root_for_policy) {
                                                 if let Some(j) = reg.get_mut(&id_for_policy) {
@@ -1684,19 +1689,16 @@ impl super::Chamber {
             }
         }
 
-        let configured_section = settings_card_section(
-            "Configured Scheduled Tasks (.hadron/schedules/schedules.json)",
-            Some(IconName::CircleCheck),
-            jobs_list,
-        );
+        let configured_section =
+            settings_card_section("已配置的定时任务", Some(IconName::CircleCheck), jobs_list);
 
         // 2. Add / Update Scheduled Task Card
         let presets = [
-            ("@hourly", "Hourly"),
-            ("@daily", "Daily"),
-            ("@weekly", "Weekly"),
-            ("@monthly", "Monthly"),
-            ("0 9 * * 1-5", "Weekdays 09:00"),
+            ("@hourly", "每小时"),
+            ("@daily", "每天"),
+            ("@weekly", "每周"),
+            ("@monthly", "每月"),
+            ("0 9 * * 1-5", "工作日 09:00"),
         ];
         let current_cron = self
             .settings_schedule_cron
@@ -1817,7 +1819,7 @@ impl super::Chamber {
                     .gap_3()
                     .child(
                         div().flex_1().child(settings_field_stacked(
-                            "Schedule ID (slug)",
+                            "定时任务 ID",
                             Input::new(&self.settings_schedule_id)
                                 .w_full()
                                 .into_any_element(),
@@ -1825,7 +1827,7 @@ impl super::Chamber {
                     )
                     .child(
                         div().flex_1().child(settings_field_stacked(
-                            "Target Mention",
+                            "目标提及",
                             Input::new(&self.settings_schedule_target)
                                 .w_full()
                                 .into_any_element(),
@@ -1833,7 +1835,7 @@ impl super::Chamber {
                     ),
             )
             .child(settings_field_stacked(
-                "Frequency (5-field Cron or @hourly / @daily / @weekly / @monthly)",
+                "频率（五段 Cron，或 @hourly / @daily / @weekly / @monthly）",
                 v_flex()
                     .gap_1p5()
                     .w_full()
@@ -1842,12 +1844,12 @@ impl super::Chamber {
                     .into_any_element(),
             ))
             .child(settings_field(
-                "Missed Window Policy",
-                Some("Behavior when a scheduled window passed while Hadron was closed."),
+                "错过窗口策略",
+                Some("Hadron 关闭期间错过计划窗口时的处理方式。"),
                 policy_pills.into_any_element(),
             ))
             .child(settings_field_stacked(
-                "Task Prompt (.hadron/schedules/tasks/<id>/TASK.md)",
+                "任务提示（.hadron/schedules/tasks/<id>/TASK.md）",
                 Input::new(&self.settings_schedule_prompt)
                     .w_full()
                     .into_any_element(),
@@ -1878,7 +1880,7 @@ impl super::Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::accent())
-                            .child("Save Scheduled Task"),
+                            .child("保存定时任务"),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let raw_id = this
@@ -1908,13 +1910,13 @@ impl super::Chamber {
 
                         if let Err(e) = hadron_lattice::validate_task_id(&raw_id) {
                             this.settings_schedule_status_msg =
-                                Some((false, format!("Invalid schedule ID: {e}")));
+                                Some((false, format!("定时任务 ID 无效：{e}")));
                             cx.notify();
                             return;
                         }
                         if let Err(e) = hadron_lattice::validate_cron(&raw_cron) {
                             this.settings_schedule_status_msg =
-                                Some((false, format!("Invalid cron expression: {e}")));
+                                Some((false, format!("Cron 表达式无效：{e}")));
                             cx.notify();
                             return;
                         }
@@ -1933,7 +1935,7 @@ impl super::Chamber {
                             &prompt_body,
                         ) {
                             this.settings_schedule_status_msg =
-                                Some((false, format!("Failed to write TASK.md: {e}")));
+                                Some((false, format!("写入 TASK.md 失败：{e}")));
                             cx.notify();
                             return;
                         }
@@ -1960,23 +1962,20 @@ impl super::Chamber {
                                     .update(cx, |s, cx| s.set_value("", window, cx));
                                 this.settings_schedule_status_msg = Some((
                                     true,
-                                    format!("Saved scheduled task '{raw_id}' ({raw_cron})."),
+                                    format!("已保存定时任务 '{raw_id}'（{raw_cron}）。"),
                                 ));
                             }
                             Err(e) => {
                                 this.settings_schedule_status_msg =
-                                    Some((false, format!("Failed to save schedules.json: {e}")));
+                                    Some((false, format!("保存 schedules.json 失败：{e}")));
                             }
                         }
                         cx.notify();
                     })),
             );
 
-        let create_section = settings_card_section(
-            "Add / Update Scheduled Task",
-            Some(IconName::Plus),
-            create_content,
-        );
+        let create_section =
+            settings_card_section("添加或更新定时任务", Some(IconName::Plus), create_content);
 
         v_flex()
             .gap_4()

@@ -112,7 +112,7 @@ impl ResolvedTheme {
 
         let txt_pri = parse_hex_color(&def.text.primary).unwrap_or_else(|| rgb(0xededed));
         let txt_sec = parse_hex_color(&def.text.secondary).unwrap_or_else(|| rgb(0x8e8e8e));
-        let txt_mut = parse_hex_color(&def.text.muted).unwrap_or_else(|| rgb(0x8e8e8e));
+        let txt_mut = parse_hex_color(&def.text.muted).unwrap_or_else(|| rgb(0x6e6e6e));
 
         let syn_kw = parse_hex_color(&def.syntax.keyword).unwrap_or_else(|| rgb(0xf97583));
         let syn_fn = parse_hex_color(&def.syntax.function).unwrap_or_else(|| rgb(0xb392f0));
@@ -736,7 +736,7 @@ pub fn text_muted() -> Rgba {
     if let Some(custom) = active_custom_theme() {
         custom.text_muted
     } else {
-        rgb(0x8e8e8e)
+        rgb(0x6e6e6e)
     }
 }
 
@@ -1210,10 +1210,10 @@ pub fn presence_disabled() -> Rgba {
 /// One-word presence label matching [`presence`], for tooltips/subtitles.
 pub fn presence_label(state: QuarkState) -> &'static str {
     match state {
-        QuarkState::Ground => "available",
-        QuarkState::Excited | QuarkState::Thinking => "working",
-        QuarkState::Waiting => "waiting",
-        QuarkState::Blocked | QuarkState::Error => "unavailable",
+        QuarkState::Ground => "空闲",
+        QuarkState::Excited | QuarkState::Thinking => "工作中",
+        QuarkState::Waiting => "等待中",
+        QuarkState::Blocked | QuarkState::Error => "不可用",
     }
 }
 
@@ -1310,7 +1310,7 @@ mod tests {
         assert_eq!(text(), rgb(0xededed));
         assert_eq!(term_fg(), rgb(0xededed));
         assert_eq!(text_secondary(), rgb(0x8e8e8e));
-        assert_eq!(text_muted(), rgb(0x8e8e8e));
+        assert_eq!(text_muted(), rgb(0x6e6e6e));
     }
 
     #[test]

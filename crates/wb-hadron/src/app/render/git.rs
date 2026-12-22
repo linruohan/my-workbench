@@ -55,13 +55,13 @@ impl super::Chamber {
                                 .items_center()
                                 .text_color(theme::accent())
                                 .font_weight(gpui_kit::FontWeight::BOLD)
-                                .child(div().child("⚠ Git Workspace Required")),
+                                .child(div().child("⚠ 需要 Git 工作区")),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(theme::text_muted())
-                                .child("Hadron uses Git worktrees to isolate Quark execution and track swarm progress. This workspace is not yet a Git repository."),
+                                .child("Hadron 用 Git 工作树隔离座位执行并跟踪蜂群进度。这个工作区还不是 Git 仓库。"),
                         )
                         .child(
                             div()
@@ -76,7 +76,7 @@ impl super::Chamber {
                                 .text_center()
                                 .cursor_pointer()
                                 .hover(|s| s.opacity(0.85))
-                                .child("Initialize Git Workspace")
+                                .child("初始化 Git 工作区")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let root = crate::vcs::repo_root_of(&this.path).to_path_buf();
                                     match crate::vcs::init_repository(&root) {
@@ -95,7 +95,7 @@ impl super::Chamber {
                                         Err(e) => {
                                             this.post_chat_message(
                                                 Actor::Gluon,
-                                                format!("Failed to initialize git repository: {e}"),
+                                                format!("初始化 Git 仓库失败：{e}"),
                                                 cx,
                                             );
                                         }
@@ -126,7 +126,7 @@ impl super::Chamber {
                 div()
                     .id(("git-subtab-pill", ix))
                     .flex_shrink_0()
-                    .px_3()
+                    .px_2()
                     .py_1()
                     .rounded_full()
                     .cursor_pointer()
@@ -212,13 +212,13 @@ impl super::Chamber {
                     div()
                         .p_4()
                         .text_color(theme::text_muted())
-                        .child("No changes in working tree.")
+                        .child("工作区没有改动。")
                         .into_any_element()
                 } else {
                     div()
                         .p_4()
                         .text_color(theme::text_muted())
-                        .child("Loading working tree diff…")
+                        .child("正在加载工作区差异…")
                         .into_any_element()
                 };
                 div()
@@ -419,7 +419,7 @@ impl super::Chamber {
                         .border_color(theme::glass_highlight())
                         .text_xs()
                         .text_color(theme::text_muted())
-                        .child("remote"),
+                        .child("远程"),
                 )
             });
 
@@ -505,7 +505,11 @@ impl super::Chamber {
             })
             .cursor_pointer()
             .hover(|s| s.bg(theme::bg_surface_raised()).text_color(theme::text()))
-            .child(if fetching { "Fetching…" } else { "↻ Fetch" })
+            .child(if fetching {
+                "正在拉取…"
+            } else {
+                "↻ 拉取"
+            })
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.git_fetching_remotes {
                     return;
@@ -552,7 +556,7 @@ impl super::Chamber {
                             Err(err) => {
                                 chamber.toast_manager.push(
                                     ToastKind::Warning,
-                                    format!("Fetch failed: {err}"),
+                                    format!("拉取失败：{err}"),
                                     None,
                                 );
                             }
@@ -575,14 +579,14 @@ impl super::Chamber {
         let rows: gpui_kit::AnyElement = if self.git_branches.is_none()
             && self.git_remote_branches.is_none()
         {
-            Self::muted("Loading branches...").into_any_element()
+            Self::muted("正在加载分支…").into_any_element()
         } else {
             let local = self.git_branches.as_deref().unwrap_or(&[]);
             let remote = self.git_remote_branches.as_deref().unwrap_or(&[]);
             match selected_scope {
                 BranchScope::Local => {
                     if local.is_empty() {
-                        Self::muted("No local branches.").into_any_element()
+                        Self::muted("没有本地分支。").into_any_element()
                     } else {
                         let mut list = v_flex().w_full();
                         for (ix, branch) in local.iter().enumerate() {
@@ -594,7 +598,7 @@ impl super::Chamber {
                 }
                 BranchScope::Remote => {
                     if remote.is_empty() {
-                        Self::muted("No remote-tracking branches found.").into_any_element()
+                        Self::muted("没有远程跟踪分支。").into_any_element()
                     } else {
                         let mut list = v_flex().w_full();
                         for (ix, branch) in remote.iter().enumerate() {
@@ -606,7 +610,7 @@ impl super::Chamber {
                 }
                 BranchScope::All => {
                     if local.is_empty() && remote.is_empty() {
-                        Self::muted("No local or remote branches.").into_any_element()
+                        Self::muted("没有本地或远程分支。").into_any_element()
                     } else {
                         let mut list = v_flex().w_full().gap_2();
                         let mut local_sec = v_flex().w_full();
@@ -617,12 +621,11 @@ impl super::Chamber {
                                 .text_xs()
                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                 .text_color(theme::text_muted())
-                                .child(format!("LOCAL BRANCHES ({})", local.len())),
+                                .child(format!("本地分支（{}）", local.len())),
                         );
                         if local.is_empty() {
-                            local_sec = local_sec.child(
-                                div().px_2().py_1().child(Self::muted("No local branches.")),
-                            );
+                            local_sec = local_sec
+                                .child(div().px_2().py_1().child(Self::muted("没有本地分支。")));
                         } else {
                             for (ix, branch) in local.iter().enumerate() {
                                 local_sec = local_sec.child(
@@ -640,14 +643,11 @@ impl super::Chamber {
                                 .text_xs()
                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                 .text_color(theme::text_muted())
-                                .child(format!("REMOTE BRANCHES ({})", remote.len())),
+                                .child(format!("远程分支（{}）", remote.len())),
                         );
                         if remote.is_empty() {
                             remote_sec = remote_sec.child(
-                                div()
-                                    .px_2()
-                                    .py_1()
-                                    .child(Self::muted("No remote-tracking branches.")),
+                                div().px_2().py_1().child(Self::muted("没有远程跟踪分支。")),
                             );
                         } else {
                             let offset = local.len();
@@ -689,9 +689,9 @@ impl super::Chamber {
     /// the shared collapsible file-diff list.
     fn branch_diff_panel(&self, branch: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let body: gpui_kit::AnyElement = match &self.git_branch_diff {
-            None => Self::muted("Could not diff this branch against main.").into_any_element(),
+            None => Self::muted("无法对比这个分支和 main。").into_any_element(),
             Some(files) if files.is_empty() => {
-                Self::muted("No changes relative to main.").into_any_element()
+                Self::muted("相对 main 没有改动。").into_any_element()
             }
             Some(files) => {
                 let added: usize = files.iter().map(|f| f.added).sum();
@@ -704,7 +704,7 @@ impl super::Chamber {
                     .child(
                         div()
                             .text_color(theme::text_muted())
-                            .child(format!("{n} file{}", if n == 1 { "" } else { "s" })),
+                            .child(format!("{n} 个文件")),
                     )
                     .child(
                         div()
@@ -761,14 +761,14 @@ impl super::Chamber {
                             .min_w_0()
                             .truncate()
                             .text_color(theme::accent())
-                            .child(format!("Changes in {title}")),
+                            .child(format!("{title} 的改动")),
                     )
                     .child(
                         div()
                             .flex_none()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child("close ×"),
+                            .child("关闭 ×"),
                     ),
             )
             .child(body)
@@ -906,10 +906,8 @@ impl super::Chamber {
     /// the shared collapsible file-diff list.
     fn commit_diff_panel(&self, commit_hash: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let body: gpui_kit::AnyElement = match &self.git_commit_diff {
-            None => Self::muted("Could not load diff for this commit.").into_any_element(),
-            Some(files) if files.is_empty() => {
-                Self::muted("No changes in this commit.").into_any_element()
-            }
+            None => Self::muted("无法加载这次提交的差异。").into_any_element(),
+            Some(files) if files.is_empty() => Self::muted("这次提交没有改动。").into_any_element(),
             Some(files) => {
                 let added: usize = files.iter().map(|f| f.added).sum();
                 let removed: usize = files.iter().map(|f| f.removed).sum();
@@ -921,7 +919,7 @@ impl super::Chamber {
                     .child(
                         div()
                             .text_color(theme::text_muted())
-                            .child(format!("{n} file{}", if n == 1 { "" } else { "s" })),
+                            .child(format!("{n} 个文件")),
                     )
                     .child(
                         div()
@@ -979,14 +977,14 @@ impl super::Chamber {
                             .min_w_0()
                             .truncate()
                             .text_color(theme::accent())
-                            .child(format!("Changes in commit {short_hash}")),
+                            .child(format!("提交 {short_hash} 的改动")),
                     )
                     .child(
                         div()
                             .flex_none()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child("close ×"),
+                            .child("关闭 ×"),
                     ),
             )
             .when_some(self.git_commit_message.as_ref(), |this, msg| {
@@ -1096,7 +1094,7 @@ impl super::Chamber {
             .text_color(theme::text_muted())
             .cursor_pointer()
             .hover(|s| s.bg(theme::bg_surface_raised()).text_color(theme::text()))
-            .child("↻ Refresh")
+            .child("↻ 刷新")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.refresh_git_worktrees(cx);
             }));
@@ -1109,9 +1107,9 @@ impl super::Chamber {
             .child(refresh_btn);
 
         let rows: gpui_kit::AnyElement = match &self.git_worktrees {
-            None => Self::muted("Loading worktrees...").into_any_element(),
+            None => Self::muted("正在加载工作树…").into_any_element(),
             Some(worktrees) if worktrees.is_empty() => {
-                Self::muted("No worktrees.").into_any_element()
+                Self::muted("没有工作树。").into_any_element()
             }
             Some(worktrees) => {
                 let mono_font = cx.theme().mono_font_family.clone();
@@ -1124,7 +1122,7 @@ impl super::Chamber {
                         Some(false) => UNMERGED_COLOR,
                         None => NEUTRAL_COLOR,
                     };
-                    let branch_label = wt.branch.clone().unwrap_or_else(|| "detached".to_string());
+                    let branch_label = wt.branch.clone().unwrap_or_else(|| "游离 HEAD".to_string());
                     // Parity with a branch row: a worktree row selects its branch and
                     // opens the same diff panel. A detached worktree has no branch, so
                     // it keeps none of the affordances rather than becoming a dead click.
@@ -1271,9 +1269,9 @@ impl super::Chamber {
                             theme::text_muted()
                         })
                         .child(if show_snapshots {
-                            "✓ Swarm snapshots"
+                            "✓ 蜂群快照"
                         } else {
-                            "Swarm snapshots"
+                            "蜂群快照"
                         }),
                 ),
         );
@@ -1281,9 +1279,9 @@ impl super::Chamber {
         // Rows come from `git_graph_rows` (rebuilt on load and on the snapshot toggle),
         // never re-parsed here: this function runs on every hover transition.
         let body: gpui_kit::AnyElement = if self.git_log_graph.is_none() {
-            Self::muted("Failed to load commit graph.").into_any_element()
+            Self::muted("无法加载提交图。").into_any_element()
         } else if self.git_graph_rows.is_empty() {
-            Self::muted("No commits.").into_any_element()
+            Self::muted("还没有提交。").into_any_element()
         } else {
             let weak_view = cx.entity().downgrade();
             div()
@@ -1869,7 +1867,7 @@ impl super::Chamber {
         use crate::app::delegation::DelegationState;
 
         if self.delegations.is_empty() {
-            return Self::muted("No delegations recorded.").into_any_element();
+            return Self::muted("还没有委派记录。").into_any_element();
         }
 
         let mut list = v_flex().w_full().gap_2();
@@ -1895,11 +1893,11 @@ impl super::Chamber {
             let to_str = format!("@{}", to_identity.name);
 
             let (state_color, state_text) = match del.state {
-                DelegationState::Pending => (0xe5c07b, "Pending"),
-                DelegationState::Working => (0xc778dd, "Working"),
-                DelegationState::Completed => (0x62c073, "Completed"),
-                DelegationState::Blocked => (0x8e8e8e, "Blocked"),
-                DelegationState::Error => (0xe06c75, "Error"),
+                DelegationState::Pending => (0xe5c07b, "待处理"),
+                DelegationState::Working => (0xc778dd, "进行中"),
+                DelegationState::Completed => (0x62c073, "已完成"),
+                DelegationState::Blocked => (0x8e8e8e, "已阻塞"),
+                DelegationState::Error => (0xe06c75, "出错"),
             };
 
             let first_line = del.task.lines().next().unwrap_or("").trim();
@@ -1989,7 +1987,7 @@ impl super::Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("Workspace Repository"),
+                            .child("工作区仓库"),
                     )
                     .child(
                         div()
@@ -2017,7 +2015,7 @@ impl super::Chamber {
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::accent_soft()))
                     .child(Icon::new(IconName::Globe).small())
-                    .child("Refresh")
+                    .child("刷新")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.refresh_remote_and_github(cx);
                     })),
@@ -2032,7 +2030,7 @@ impl super::Chamber {
                 .bg(theme::bg_surface())
                 .border_1()
                 .border_color(theme::border())
-                .child(Self::muted("Loading remote tracking info...")),
+                .child(Self::muted("正在加载远程跟踪信息…")),
             Some(info) => {
                 let mut card = v_flex()
                     .p_3()
@@ -2053,9 +2051,9 @@ impl super::Chamber {
                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                 .text_color(theme::text())
                                 .child(if info.remote_url.is_empty() {
-                                    "Local Git Tracking".to_string()
+                                    "本地 Git 跟踪".to_string()
                                 } else {
-                                    format!("Remote: {}", info.remote_name)
+                                    format!("远程：{}", info.remote_name)
                                 }),
                         ),
                 );
@@ -2092,7 +2090,7 @@ impl super::Chamber {
                             .text_xs()
                             .text_color(theme::text_muted())
                             .truncate()
-                            .child(format!("URL: {}", info.remote_url)),
+                            .child(format!("地址：{}", info.remote_url)),
                     );
                 }
 
@@ -2103,7 +2101,7 @@ impl super::Chamber {
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(div().text_color(theme::text_muted()).child("Branch:"))
+                            .child(div().text_color(theme::text_muted()).child("分支："))
                             .child(
                                 div()
                                     .text_color(theme::accent())
@@ -2115,12 +2113,12 @@ impl super::Chamber {
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(div().text_color(theme::text_muted()).child("Upstream:"))
+                            .child(div().text_color(theme::text_muted()).child("上游："))
                             .child(
                                 div().text_color(theme::text()).child(
                                     info.tracking_branch
                                         .clone()
-                                        .unwrap_or_else(|| "None".to_string()),
+                                        .unwrap_or_else(|| "无".to_string()),
                                 ),
                             ),
                     );
@@ -2138,7 +2136,7 @@ impl super::Chamber {
                                 .rounded_md()
                                 .bg(theme::bg_surface_raised())
                                 .text_color(gpui_kit::rgb(ADD_COLOR))
-                                .child(format!("↑ {} ahead", info.ahead)),
+                                .child(format!("↑ 领先 {}", info.ahead)),
                         )
                         .child(
                             div()
@@ -2147,7 +2145,7 @@ impl super::Chamber {
                                 .rounded_md()
                                 .bg(theme::bg_surface_raised())
                                 .text_color(gpui_kit::rgb(DEL_COLOR))
-                                .child(format!("↓ {} behind", info.behind)),
+                                .child(format!("↓ 落后 {}", info.behind)),
                         )
                 } else if info.tracking_branch.is_some() {
                     h_flex()
@@ -2156,12 +2154,12 @@ impl super::Chamber {
                         .text_xs()
                         .text_color(theme::text_muted())
                         .child(Icon::new(IconName::CircleCheck).small())
-                        .child("Up to date with upstream")
+                        .child("与上游一致")
                 } else {
                     h_flex()
                         .text_xs()
                         .text_color(theme::text_muted())
-                        .child("No upstream tracking branch configured")
+                        .child("还没有配置上游跟踪分支")
                 };
 
                 card = card.child(status_pill);
@@ -2178,7 +2176,7 @@ impl super::Chamber {
                 .bg(theme::bg_surface())
                 .border_1()
                 .border_color(theme::border())
-                .child(Self::muted("Running repository health check...")),
+                .child(Self::muted("正在检查仓库健康…")),
             Some(report) => {
                 let mut card = v_flex()
                     .p_3()
@@ -2189,9 +2187,9 @@ impl super::Chamber {
                     .border_color(theme::border());
 
                 let (badge_text, badge_bg, badge_fg) = if report.is_healthy() {
-                    ("Clean", theme::bg_surface_raised(), theme::text_muted())
+                    ("正常", theme::bg_surface_raised(), theme::text_muted())
                 } else {
-                    ("Issues Detected", theme::accent_soft(), theme::accent())
+                    ("发现问题", theme::accent_soft(), theme::accent())
                 };
 
                 let card_header = h_flex()
@@ -2208,7 +2206,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                     .text_color(theme::text())
-                                    .child("Local Repository Health"),
+                                    .child("本地仓库健康"),
                             ),
                     )
                     .child(
@@ -2245,9 +2243,9 @@ impl super::Chamber {
                                 theme::text()
                             })
                             .child(if report.has_cargo_lock_drift {
-                                "Cargo.lock has uncommitted drift in repository root"
+                                "仓库根目录的 Cargo.lock 有未提交漂移"
                             } else {
-                                "Cargo.lock clean (no drift)"
+                                "Cargo.lock 正常（无漂移）"
                             }),
                     );
                 card = card.child(drift_row);
@@ -2274,9 +2272,9 @@ impl super::Chamber {
                                 theme::text()
                             })
                             .child(if stale_count > 0 {
-                                format!("{stale_count} stale worktree(s) marked in .hadron/trees/")
+                                format!(".hadron/trees/ 里有 {stale_count} 个过期工作树")
                             } else {
-                                "No stale worktrees".to_string()
+                                "没有过期工作树".to_string()
                             }),
                     );
                 card = card.child(stale_row);
@@ -2302,9 +2300,9 @@ impl super::Chamber {
                                 theme::text()
                             })
                             .child(if report.nucleus_issues > 0 {
-                                format!("Nucleus issues: {} alert(s)", report.nucleus_issues)
+                                format!("知识库问题：{} 条告警", report.nucleus_issues)
                             } else {
-                                "Nucleus intact (index and lessons in sync)".to_string()
+                                "知识库完整（索引与经验已同步）".to_string()
                             }),
                     );
 
@@ -2334,7 +2332,7 @@ impl super::Chamber {
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::accent_soft()))
                             .child(Icon::new(IconName::Bot).small())
-                            .child("Dispatch Fix")
+                            .child("派发修复")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.chat_tab = ChatTab::Chat;
                                 this.post_chat_message(
@@ -2358,12 +2356,12 @@ impl super::Chamber {
                     .text_color(theme::text_muted());
                 if report.nucleus_index_bytes > 0 {
                     let over_badge = if report.nucleus_budget_exceeded {
-                        " [OVER BUDGET]"
+                        " [超出预算]"
                     } else {
                         ""
                     };
                     nucleus_details = nucleus_details.child(div().child(format!(
-                        "Index budget: {} / {} bytes{}",
+                        "索引预算：{} / {} 字节{}",
                         report.nucleus_index_bytes, report.nucleus_index_budget, over_badge
                     )));
                 }
@@ -2371,12 +2369,12 @@ impl super::Chamber {
                     nucleus_details = nucleus_details.child(
                         div()
                             .text_color(theme::accent())
-                            .child(format!("Broken link: {broken}")),
+                            .child(format!("失效链接：{broken}")),
                     );
                 }
                 if !report.nucleus_orphaned_notes.is_empty() {
                     nucleus_details = nucleus_details.child(div().child(format!(
-                        "{} unindexed orphan note(s) in notes/",
+                        "notes/ 里有 {} 条未入索引的孤立笔记",
                         report.nucleus_orphaned_notes.len()
                     )));
                 }
@@ -2391,7 +2389,7 @@ impl super::Chamber {
                 graph.step_simulation(100.0, 0.05, 0.9);
                 if !graph.nodes.is_empty() {
                     nucleus_details = nucleus_details.child(div().child(format!(
-                        "Knowledge graph simulation: {} active nodes tracked",
+                        "知识图谱模拟：正在跟踪 {} 个活动节点",
                         graph.nodes.len()
                     )));
                 }
@@ -2413,7 +2411,7 @@ impl super::Chamber {
                     .border_1()
                     .border_color(theme::border())
                     .child(Self::muted(
-                        "Remote is not a GitHub repository. Issues & PR tracking requires GitHub.",
+                        "远程不是 GitHub 仓库。议题和拉取请求跟踪需要 GitHub。",
                     ))
             } else {
                 let mut card = v_flex()
@@ -2458,11 +2456,11 @@ impl super::Chamber {
                         let failed = runs.iter().filter(|r| r.is_failed()).count();
                         let running = runs.iter().filter(|r| r.is_in_progress()).count();
                         if failed > 0 {
-                            (format!("{failed} failed"), theme::error())
+                            (format!("{failed} 次失败"), theme::error())
                         } else if running > 0 {
-                            (format!("{running} running"), theme::warning())
+                            (format!("{running} 次运行中"), theme::warning())
                         } else {
-                            (format!("{} recent", runs.len()), theme::success())
+                            (format!("{} 次近期", runs.len()), theme::success())
                         }
                     }
                     None => ("—".to_string(), theme::text_muted()),
@@ -2479,8 +2477,7 @@ impl super::Chamber {
 
                 if let Some(runs) = &self.github_actions {
                     if runs.is_empty() {
-                        card =
-                            card.child(div().pl_2().child(Self::muted("No recent workflow runs.")));
+                        card = card.child(div().pl_2().child(Self::muted("没有近期工作流运行。")));
                     } else {
                         let mut run_list = v_flex().gap_1p5();
                         for (ix, run) in runs.iter().take(8).enumerate() {
@@ -2488,13 +2485,13 @@ impl super::Chamber {
                             let is_failed = run.is_failed();
                             let is_running = run.is_in_progress();
                             let (badge_label, badge_color) = if is_failed {
-                                ("FAIL", theme::error())
+                                ("失败", theme::error())
                             } else if is_running {
-                                ("RUN", theme::warning())
+                                ("运行中", theme::warning())
                             } else if run.conclusion.as_deref() == Some("success") {
-                                ("PASS", theme::success())
+                                ("通过", theme::success())
                             } else {
-                                ("SKIP", theme::text_muted())
+                                ("跳过", theme::text_muted())
                             };
                             let wf_label = if run.workflow_name.is_empty() {
                                 run.title.clone()
@@ -2563,7 +2560,7 @@ impl super::Chamber {
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme::accent())
                                         .cursor_pointer()
-                                        .child("Dispatch Fix")
+                                        .child("派发修复")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.chat_tab = ChatTab::Chat;
@@ -2582,11 +2579,7 @@ impl super::Chamber {
                         card = card.child(run_list);
                     }
                 } else {
-                    card = card.child(
-                        div()
-                            .pl_2()
-                            .child(Self::muted("No workflow runs fetched yet.")),
-                    );
+                    card = card.child(div().pl_2().child(Self::muted("还没有拉取工作流运行。")));
                 }
 
                 // Security Warnings (CodeQL & Dependabot)
@@ -2604,7 +2597,7 @@ impl super::Chamber {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child("Security Warnings (CodeQL & Dependabot)"),
+                            .child("安全警告（CodeQL 与 Dependabot）"),
                     )
                     .child(
                         h_flex()
@@ -2619,17 +2612,17 @@ impl super::Chamber {
                                         theme::success()
                                     })
                                     .child(if alert_count > 0 {
-                                        format!("{alert_count} open")
+                                        format!("{alert_count} 条未关闭")
                                     } else {
-                                        "0 open".to_string()
+                                        "0 条未关闭".to_string()
                                     }),
                             )
                             .when(alert_count > 0, |actions| {
                                 let alerts_for_all = alerts.to_vec();
                                 let btn_label = if alert_count > 1 {
-                                    "Dispatch Fix All"
+                                    "全部派发修复"
                                 } else {
-                                    "Dispatch Fix"
+                                    "派发修复"
                                 };
                                 actions.child(
                                     div()
@@ -2660,11 +2653,8 @@ impl super::Chamber {
 
                 if let Some(alerts) = &self.github_security_alerts {
                     if alerts.is_empty() {
-                        card = card.child(
-                            div()
-                                .pl_2()
-                                .child(Self::muted("No open security warnings.")),
-                        );
+                        card =
+                            card.child(div().pl_2().child(Self::muted("没有未关闭的安全警告。")));
                     } else {
                         let mut alert_list = v_flex().gap_1p5();
                         for (ix, alert) in alerts.iter().take(10).enumerate() {
@@ -2733,7 +2723,7 @@ impl super::Chamber {
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme::accent())
                                         .cursor_pointer()
-                                        .child("Dispatch Fix")
+                                        .child("派发修复")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.chat_tab = ChatTab::Chat;
@@ -2758,7 +2748,7 @@ impl super::Chamber {
                                         .text_color(theme::text_secondary())
                                         .cursor_pointer()
                                         .hover(|s| s.text_color(theme::text()))
-                                        .child("Close")
+                                        .child("关闭")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             let root = crate::vcs::repo_root_of(&this.path).to_path_buf();
@@ -2788,7 +2778,7 @@ impl super::Chamber {
                                                             list.retain(|a| !(a.number == num && a.source == src));
                                                         }
                                                         chamber.github_status_msg = Some(
-                                                            format!("Closed {src} security alert #{num} on GitHub."),
+                                                            format!("已在 GitHub 关闭 {src} 安全告警 #{num}。"),
                                                         );
                                                     } else if let Err(e) = res {
                                                         chamber.github_status_msg = Some(e);
@@ -2804,11 +2794,7 @@ impl super::Chamber {
                         card = card.child(alert_list);
                     }
                 } else {
-                    card = card.child(
-                        div()
-                            .pl_2()
-                            .child(Self::muted("No security alerts fetched yet.")),
-                    );
+                    card = card.child(div().pl_2().child(Self::muted("还没有拉取安全告警。")));
                 }
 
                 // Pull requests list
@@ -2819,18 +2805,18 @@ impl super::Chamber {
                     .text_xs()
                     .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(theme::text())
-                    .child("Pull Requests")
+                    .child("拉取请求")
                     .child(
                         div()
                             .text_color(theme::text_muted())
-                            .child(format!("{pr_count} open")),
+                            .child(format!("{pr_count} 条未关闭")),
                     );
                 card = card.child(pr_header);
 
                 if let Some(prs) = &self.github_prs {
                     if prs.is_empty() {
                         card =
-                            card.child(div().pl_2().child(Self::muted("No open pull requests.")));
+                            card.child(div().pl_2().child(Self::muted("没有未关闭的拉取请求。")));
                     } else {
                         let mut pr_list = v_flex().gap_1p5();
                         for (ix, pr) in prs.iter().take(10).enumerate() {
@@ -2886,7 +2872,7 @@ impl super::Chamber {
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme::accent())
                                         .cursor_pointer()
-                                        .child("Dispatch Fix")
+                                        .child("派发修复")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.dispatch_github_pr_review(
@@ -2901,7 +2887,7 @@ impl super::Chamber {
                         card = card.child(pr_list);
                     }
                 } else {
-                    card = card.child(div().pl_2().child(Self::muted("No PRs fetched yet.")));
+                    card = card.child(div().pl_2().child(Self::muted("还没有拉取拉取请求。")));
                 }
 
                 // Issues list
@@ -2913,17 +2899,17 @@ impl super::Chamber {
                     .text_xs()
                     .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(theme::text())
-                    .child("Issues")
+                    .child("议题")
                     .child(
                         div()
                             .text_color(theme::text_muted())
-                            .child(format!("{issue_count} open")),
+                            .child(format!("{issue_count} 条未关闭")),
                     );
                 card = card.child(issue_header);
 
                 if let Some(issues) = &self.github_issues {
                     if issues.is_empty() {
-                        card = card.child(div().pl_2().child(Self::muted("No open issues.")));
+                        card = card.child(div().pl_2().child(Self::muted("没有未关闭的议题。")));
                     } else {
                         let mut issue_list = v_flex().gap_1p5();
                         for (ix, issue) in issues.iter().take(10).enumerate() {
@@ -2979,7 +2965,7 @@ impl super::Chamber {
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme::accent())
                                         .cursor_pointer()
-                                        .child("Dispatch")
+                                        .child("派发")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.dispatch_github_issue(
@@ -2994,7 +2980,7 @@ impl super::Chamber {
                         card = card.child(issue_list);
                     }
                 } else {
-                    card = card.child(div().pl_2().child(Self::muted("No issues fetched yet.")));
+                    card = card.child(div().pl_2().child(Self::muted("还没有拉取议题。")));
                 }
 
                 card
@@ -3006,7 +2992,7 @@ impl super::Chamber {
                 .bg(theme::bg_surface())
                 .border_1()
                 .border_color(theme::border())
-                .child(Self::muted("No remote configured for this workspace."))
+                .child(Self::muted("这个工作区还没有配置远程。"))
         };
         container = container.child(github_card);
 

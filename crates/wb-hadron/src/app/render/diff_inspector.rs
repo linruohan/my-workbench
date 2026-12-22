@@ -115,14 +115,16 @@ impl Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::BOLD)
                         .text_color(theme::text())
-                        .child("No 3-Way Differences"),
+                        .child("没有三方差异"),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme::text_muted())
                         .text_center()
-                        .child("The working tree is clean relative to base `main`.\nSelect a branch in the Branches tab to compare 3-way alignment."),
+                        .child(
+                            "相对 `main` 的工作区是干净的。\n在分支页选一个分支即可做三方对比。",
+                        ),
                 )
                 .into_any_element();
         }
@@ -162,7 +164,7 @@ impl Chamber {
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::accent())
                             .child(format!(
-                                "Diff Steering Active: {} staged, {} rejected",
+                                "差异引导进行中：已暂存 {}，已拒绝 {}",
                                 staged_count, rejected_count
                             )),
                     )
@@ -180,7 +182,7 @@ impl Chamber {
                                     .bg(theme::accent())
                                     .text_color(theme::field_base())
                                     .font_weight(gpui_kit::FontWeight::BOLD)
-                                    .child("Dispatch Directive")
+                                    .child("派发指令")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let directive = this.diff_steering.dispatch_steering_directive(
                                             &quark_for_directive,
@@ -208,7 +210,7 @@ impl Chamber {
                                     .border_color(theme::glass_highlight())
                                     .text_color(theme::text_muted())
                                     .hover(|s| s.text_color(theme::text()))
-                                    .child("Clear")
+                                    .child("清除")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.diff_steering.clear();
                                         cx.notify();
@@ -235,32 +237,32 @@ impl Chamber {
                     div()
                         .w(px(35.0))
                         .text_color(theme::syntax_comment())
-                        .child("Line"),
+                        .child("行"),
                 )
                 .child(
                     div()
                         .flex_1()
                         .text_color(theme::syntax_comment())
-                        .child(format!("Base ({base_ref})")),
+                        .child(format!("基线（{base_ref}）")),
                 )
                 .child(
                     div()
                         .flex_1()
                         .text_color(theme::syntax_type())
-                        .child("Ours (Worktree)"),
+                        .child("我方（工作树）"),
                 )
                 .child(
                     div()
                         .flex_1()
                         .text_color(theme::syntax_literal())
-                        .child(format!("Theirs ({theirs_ref})")),
+                        .child(format!("对方（{theirs_ref}）")),
                 )
                 .child(
                     div()
                         .w(px(90.0))
                         .text_right()
                         .text_color(theme::text_muted())
-                        .child("Steer"),
+                        .child("引导"),
                 ),
         );
 
@@ -341,15 +343,13 @@ impl Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::BOLD)
                         .text_color(theme::text())
-                        .child("Loading 3-Way Diff…"),
+                        .child("正在加载三方差异…"),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme::text_muted())
-                        .child(format!(
-                            "Computing 3-way alignment for {theirs_ref} ⟷ {base_ref}"
-                        )),
+                        .child(format!("正在对齐 {theirs_ref} ⟷ {base_ref}")),
                 )
                 .into_any_element();
         };
@@ -396,7 +396,7 @@ impl Chamber {
                             .text_xs()
                             .font_family(mono_font.clone())
                             .text_color(theme::text_muted())
-                            .child(format!("{} diff hunks", changed_count)),
+                            .child(format!("{} 个差异块", changed_count)),
                     ),
             );
 
@@ -503,7 +503,7 @@ impl Chamber {
                                 } else {
                                     this.diff_steering.reject_hunk(hunk_idx);
                                     this.diff_steering
-                                        .set_hunk_comment(hunk_idx, "Revise or revert this hunk");
+                                        .set_hunk_comment(hunk_idx, "修改或还原这一块");
                                 }
                                 cx.notify();
                             })),

@@ -146,7 +146,7 @@ impl super::Chamber {
                             this.wizard_state = WizardState::LocalProvider(
                                 vendor,
                                 ProviderState::Failed(format!(
-                                    "connected, but {} has no models loaded",
+                                    "已连接，但 {} 没有加载任何模型",
                                     vendor.display_name()
                                 )),
                             );
@@ -411,7 +411,7 @@ impl super::Chamber {
         self.add_configured_quark(new_seat, cx);
         self.show_toast(
             toasts::ToastKind::Success,
-            format!("Duplicated {source_id} as {new_id}"),
+            format!("已把 {source_id} 复制为 {new_id}"),
             Some(3),
             cx,
         );
@@ -425,7 +425,7 @@ impl super::Chamber {
     ) -> impl IntoElement {
         let is_custom_active = self.prefs.custom_theme.is_some();
         let active_theme_label = if let Some(custom) = &self.prefs.custom_theme {
-            format!("Custom: {}", custom.name)
+            format!("自定义：{}", custom.name)
         } else {
             self.prefs
                 .theme_preset
@@ -438,40 +438,40 @@ impl super::Chamber {
         // 这里再摆一份只会出现两个值、两套入口。代码字体仍由 chamber 管。
         let host_owns_appearance = self.embedded;
         let typography_card = settings_card_section(
-            "Typography & Appearance",
+            "字体与外观",
             Some(IconName::Palette),
             v_flex()
                 .gap_3()
                 .when(!host_owns_appearance, |card| {
                     card.child(settings_field(
-                        "Color theme preset",
-                        Some("Curated dark surfaces (Obsidian Neutral, OLED True Black, Midnight Slate, Tokyo Dark) or custom themes."),
+                        "颜色主题",
+                        Some("深色表面预设（Obsidian Neutral、OLED True Black、Midnight Slate、Tokyo Dark）或自定义主题。"),
                         self.theme_preset_select(window, cx),
                     ))
                     .child(settings_field(
-                        "Primary accent color",
-                        Some("Accent hue for active indicators, focus outlines, and badges."),
+                        "主强调色",
+                        Some("活动指示、焦点描边和徽章用的强调色。"),
                         self.accent_choice_select(window, cx),
                     ))
                     .child(settings_field(
-                        "UI font family",
-                        Some("Font used across buttons, menus, labels, and chat prose. Verified regular + bold faces."),
+                        "界面字体",
+                        Some("按钮、菜单、标签和聊天正文使用的字体。需同时具备常规和加粗字面。"),
                         self.ui_font_select(window, cx),
                     ))
                     .child(settings_field(
-                        "UI font size",
-                        Some("Base font size for application interface elements."),
+                        "界面字号",
+                        Some("应用界面元素的基础字号。"),
                         self.ui_font_size_select(window, cx),
                     ))
                 })
                 .child(settings_field(
-                    "Code / Monospace font family",
-                    Some("Font used for terminals, diffs, hashes, and code blocks."),
+                    "代码等宽字体",
+                    Some("终端、差异、哈希和代码块使用的字体。"),
                     self.mono_font_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Code / Monospace font size",
-                    Some("Font size for code blocks, terminal grid, and inspector diffs."),
+                    "代码等宽字号",
+                    Some("代码块、终端网格和检查器差异使用的字号。"),
                     self.mono_font_size_select(window, cx),
                 )),
         );
@@ -492,7 +492,7 @@ impl super::Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .text_color(theme::text_secondary())
-                        .child("Theme Name:"),
+                        .child("主题名称："),
                 )
                 .child(
                     div()
@@ -616,7 +616,7 @@ impl super::Chamber {
                                             .text_sm()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::text())
-                                            .child(format!("Edit Token: {}", token.label())),
+                                            .child(format!("编辑令牌：{}", token.label())),
                                     ),
                             )
                             .child(
@@ -645,7 +645,7 @@ impl super::Chamber {
                                     .w(px(140.0))
                                     .child(Input::new(&self.theme_color_hex_input).w_full()),
                             )
-                            .child(ColorPicker::new(&self.theme_color_picker).label("Pick Color"))
+                            .child(ColorPicker::new(&self.theme_color_picker).label("选色"))
                             .child(div().flex_1().min_w_0().child(quick_swatches)),
                     )
                     .into_any_element()
@@ -749,7 +749,7 @@ impl super::Chamber {
         );
 
         let custom_theme_card = settings_card_section(
-            "Custom Theme Engine & Palettes",
+            "自定义主题",
             Some(IconName::Palette),
             v_flex()
                 .gap_3()
@@ -767,7 +767,7 @@ impl super::Chamber {
                                         .text_sm()
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                                         .text_color(theme::text())
-                                        .child("Active Palette:"),
+                                        .child("当前色板："),
                                 )
                                 .child(
                                     div()
@@ -787,7 +787,7 @@ impl super::Chamber {
                                 .gap_2()
                                 .when(!is_custom_active, |this| {
                                     this.child(
-                                        text_button("btn-create-theme", "Create Custom Theme")
+                                        text_button("btn-create-theme", "创建自定义主题")
                                             .bg(theme::bg_surface_raised())
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -826,7 +826,7 @@ impl super::Chamber {
                                                 Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                                                 this.show_toast(
                                                     toasts::ToastKind::Success,
-                                                    "Created new custom theme",
+                                                    "已创建自定义主题",
                                                     Some(3),
                                                     cx,
                                                 );
@@ -836,7 +836,7 @@ impl super::Chamber {
                                 })
                                 .when(is_custom_active, |this| {
                                     this.child(
-                                        text_button("btn-new-theme", "New Theme")
+                                        text_button("btn-new-theme", "新建主题")
                                             .bg(theme::bg_surface_raised())
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -875,7 +875,7 @@ impl super::Chamber {
                                                 Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                                                 this.show_toast(
                                                     toasts::ToastKind::Success,
-                                                    "Created new custom theme copy",
+                                                    "已创建自定义主题副本",
                                                     Some(3),
                                                     cx,
                                                 );
@@ -883,7 +883,7 @@ impl super::Chamber {
                                             })),
                                     )
                                     .child(
-                                        text_button("btn-save-theme", "Save to ~/.hadron/themes")
+                                        text_button("btn-save-theme", "保存到 ~/.hadron/themes")
                                             .bg(theme::bg_surface_raised())
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, _window, cx| {
@@ -922,7 +922,7 @@ impl super::Chamber {
                                                         custom.clone(),
                                                     ));
                                                     let toast_msg = format!(
-                                                        "Saved theme '{}' to ~/.hadron/themes/{}.json",
+                                                        "已把主题 '{}' 保存到 ~/.hadron/themes/{}.json",
                                                         custom.name, custom.id
                                                     );
                                                     this.show_toast(
@@ -936,7 +936,7 @@ impl super::Chamber {
                                             })),
                                     )
                                     .child(
-                                        text_button("btn-reset-theme", "Reset to Built-in Preset")
+                                        text_button("btn-reset-theme", "恢复内置预设")
                                             .bg(theme::bg_surface_raised())
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, _window, cx| {
@@ -949,7 +949,7 @@ impl super::Chamber {
                                                 Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                                                 this.show_toast(
                                                     toasts::ToastKind::Success,
-                                                    "Reset to Obsidian Neutral preset",
+                                                    "已恢复 Obsidian Neutral 预设",
                                                     Some(3),
                                                     cx,
                                                 );
@@ -975,7 +975,7 @@ impl super::Chamber {
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme::text_muted())
-                                        .child("PALETTE TOKENS & LIVE VALUES"),
+                                        .child("色板令牌与当前值"),
                                 )
                                 .child(category_filter_bar),
                         )
@@ -989,7 +989,7 @@ impl super::Chamber {
             .clone()
             .unwrap_or_else(|| "Cascadia Code".into());
         let live_preview_card = settings_card_section(
-            "Live UI & Syntax Preview",
+            "界面与语法预览",
             Some(IconName::Eye),
             v_flex()
                 .w_full()
@@ -1089,7 +1089,7 @@ impl super::Chamber {
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme::field_base())
-                                        .child("Active Accent Button"),
+                                        .child("强调色按钮"),
                                 )
                                 .child(
                                     div()
@@ -1101,7 +1101,7 @@ impl super::Chamber {
                                         .border_color(theme::border())
                                         .text_xs()
                                         .text_color(theme::text())
-                                        .child("Secondary Control"),
+                                        .child("次要控件"),
                                 ),
                         )
                         .child(
@@ -1112,7 +1112,7 @@ impl super::Chamber {
                                     div()
                                         .text_xs()
                                         .text_color(theme::text_muted())
-                                        .child("Status Indicators:"),
+                                        .child("状态指示："),
                                 )
                                 .child(
                                     div()
@@ -1143,23 +1143,23 @@ impl super::Chamber {
         );
 
         let chat_display_card = settings_card_section(
-            "Chat Display & Density",
+            "聊天显示",
             Some(IconName::Bot),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Chat row density",
-                    Some("Control vertical padding and row spacing between chat messages."),
+                    "聊天行密度",
+                    Some("控制聊天消息之间的上下间距。"),
                     self.chat_density_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Timestamp format",
-                    Some("Display timestamps as 24-hour clock, 12-hour clock (AM/PM), or relative time."),
+                    "时间戳格式",
+                    Some("按 24 小时、12 小时或相对时间显示时间戳。"),
                     self.timestamp_format_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Code block word-wrapping",
-                    Some("Wrap code block lines at the edge of the chat container instead of horizontal scrolling."),
+                    "代码块自动换行",
+                    Some("代码块在聊天容器边缘换行，而不是横向滚动。"),
                     Switch::new("code-block-word-wrap")
                         .checked(self.prefs.code_block_word_wrap)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1170,8 +1170,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Auto-fold reasoning blocks",
-                    Some("Automatically collapse reasoning, thinking, and thought chains into compact summary chips."),
+                    "自动折叠推理块",
+                    Some("把推理、思考和思维链自动收成紧凑摘要。"),
                     Switch::new("auto-fold-reasoning")
                         .checked(self.prefs.auto_fold_reasoning)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1199,62 +1199,66 @@ impl super::Chamber {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let execution_card = settings_card_section(
-            "Execution & Swarm Limits",
+            "执行与上限",
             Some(IconName::Cpu),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Max exchanges",
+                    "最大交换次数",
                     Some(
-                        "Caps quark↔quark exchanges before the swarm stops. \
-                         Blank or 0 = daemon default (12).",
+                        "蜂群停止前允许的座位互发次数。\
+                         留空或 0 表示守护进程默认值（12）。",
                     ),
-                    Input::new(&self.settings_max_exchanges).w_full().into_any_element(),
+                    Input::new(&self.settings_max_exchanges)
+                        .w_full()
+                        .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Nucleus index budget",
+                    "Nucleus 索引预算",
                     Some(
-                        "How big .hadron/nucleus/index.md may grow before a quark is shown \
-                         counts instead of the index.",
+                        ".hadron/nucleus/index.md 长到多大之后，\
+                         座位只看到计数而不再看到完整索引。",
                     ),
                     self.nucleus_budget_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Merge strategy",
-                    Some(
-                        "Strategy for landing merged quark branches onto main: Fast-forward (default), Squash commit, or GitHub PR mirror.",
-                    ),
+                    "合并策略",
+                    Some("把座位分支合入 main 的方式：快进（默认）、压缩提交，或 GitHub PR 镜像。"),
                     self.merge_strategy_select(window, cx),
                 )),
         );
 
         let watchdog_card = settings_card_section(
-            "Swarm Watchdog & Thresholds",
+            "看门狗与阈值",
             Some(IconName::Cpu),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Liveness silence limit (stall timeout)",
-                    Some("Maximum silence allowed from a quark (CLI stdout or ACP stream inactivity) before the watchdog reaps the turn."),
+                    "存活静默上限（卡住超时）",
+                    Some("座位（CLI 标准输出或 ACP 流）最长可静默多久，超时后看门狗回收这一轮。"),
                     self.turn_deadline_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Max turn wall-clock ceiling",
-                    Some("Maximum total elapsed wall-clock duration permitted for a single turn before automatic reaping."),
+                    "单轮墙钟上限",
+                    Some("单轮允许的最长墙钟时间，超时后自动回收。"),
                     self.max_turn_wall_clock_select(window, cx),
                 )),
         );
 
         let git_card = settings_card_section(
-            "Git & Worktree Automation",
+            "Git 与工作树",
             Some(IconName::Folder),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Auto-prune worktrees",
-                    Some("Automatically clean up and delete worktrees upon branch merge, completion, or abandonment."),
+                    "自动清理工作树",
+                    Some("分支合并、完成或放弃后自动清理并删除工作树。"),
                     Switch::new("git-auto-prune-worktrees")
-                        .checked(self.team.git_auto_prune_worktrees.unwrap_or(self.prefs.git_auto_prune_worktrees))
+                        .checked(
+                            self.team
+                                .git_auto_prune_worktrees
+                                .unwrap_or(self.prefs.git_auto_prune_worktrees),
+                        )
                         .on_click(cx.listener(|this, checked, _window, cx| {
                             this.team.git_auto_prune_worktrees = Some(*checked);
                             this.prefs.git_auto_prune_worktrees = *checked;
@@ -1265,25 +1269,29 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Git author name override",
-                    Some("Override author name for quark git commits in this workspace (blank = inherit git config)."),
-                    Input::new(&self.settings_git_author_name).w_full().into_any_element(),
+                    "Git 作者名覆盖",
+                    Some("覆盖本工作区座位提交的作者名（留空则沿用 git 配置）。"),
+                    Input::new(&self.settings_git_author_name)
+                        .w_full()
+                        .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Git author email override",
-                    Some("Override author email for quark git commits in this workspace (blank = inherit git config)."),
-                    Input::new(&self.settings_git_author_email).w_full().into_any_element(),
+                    "Git 作者邮箱覆盖",
+                    Some("覆盖本工作区座位提交的作者邮箱（留空则沿用 git 配置）。"),
+                    Input::new(&self.settings_git_author_email)
+                        .w_full()
+                        .into_any_element(),
                 )),
         );
 
         let repo_monitor_card = settings_card_section(
-            "Repository Health Diagnostics",
+            "仓库健康",
             Some(IconName::Info),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Periodic repo monitor",
-                    Some("Regularly checks repository for uncommitted Cargo.lock drift, stale worktrees, and nucleus health issues."),
+                    "定期仓库巡检",
+                    Some("定期检查未提交的 Cargo.lock 漂移、过期工作树和 nucleus 健康问题。"),
                     Switch::new("repo-monitor-toggle")
                         .checked(self.prefs.repo_monitor)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1294,8 +1302,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Monitor check interval",
-                    Some("Frequency of periodic background health diagnostics and repository integrity checks."),
+                    "巡检间隔",
+                    Some("后台健康诊断和仓库完整性检查的频率。"),
                     self.repo_monitor_interval_select(window, cx),
                 )),
         );
@@ -1315,7 +1323,7 @@ impl super::Chamber {
         for preset in [None, Some(1usize), Some(2), Some(4), Some(8), Some(16)] {
             let is_active = active_test_threads == preset;
             let (id_suffix, label) = match preset {
-                None => ("auto".to_string(), "Auto".to_string()),
+                None => ("auto".to_string(), "自动".to_string()),
                 Some(n) => (n.to_string(), n.to_string()),
             };
             test_threads_pills = test_threads_pills.child(
@@ -1398,13 +1406,13 @@ impl super::Chamber {
         }
 
         let cpu_control_card = settings_card_section(
-            "Test & Build CPU Control",
+            "测试与构建 CPU",
             Some(IconName::Cpu),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Lower test & build process priority",
-                    Some("Run cargo test/build and Merge Gate subprocesses at lowered OS scheduling priority (nice +10 on Unix/WSL, BELOW_NORMAL_PRIORITY_CLASS on Windows) so your desktop stays responsive."),
+                    "降低测试与构建进程优先级",
+                    Some("以更低的系统调度优先级运行 cargo test/build 和合并门禁子进程（Unix/WSL 为 nice +10，Windows 为 BELOW_NORMAL_PRIORITY_CLASS），让桌面保持流畅。"),
                     Switch::new("test-low-priority-toggle")
                         .checked(test_low_priority)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1415,13 +1423,13 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Max test & build threads",
-                    Some("Cap CARGO_BUILD_JOBS, RUST_TEST_THREADS, and RAYON_NUM_THREADS per test/build invocation (Auto = uncapped default)."),
+                    "测试与构建最大线程数",
+                    Some("限制每次测试/构建的 CARGO_BUILD_JOBS、RUST_TEST_THREADS 和 RAYON_NUM_THREADS（自动 = 不设上限）。"),
                     test_threads_pills.into_any_element(),
                 ))
                 .child(settings_field(
-                    "Max concurrent merge gates",
-                    Some("Maximum number of Merge Gate test runs allowed in parallel (set to 1 to serialize gate verification and prevent multi-gate CPU spikes)."),
+                    "最大并行合并门禁",
+                    Some("允许同时跑的合并门禁测试数量（设为 1 可串行校验，避免多门禁把 CPU 打满）。"),
                     cpu_gates_pills.into_any_element(),
                 )),
         );
@@ -1550,13 +1558,13 @@ impl super::Chamber {
         }
 
         let hadron_lab_card = settings_card_section(
-            "Hadron Lab (High-Scale Swarm)",
+            "Hadron 实验室",
             Some(IconName::Cpu),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Hadron Lab high-scale mode (50–1000+ Quarks)",
-                    Some("Enable bounded turn/gate concurrency, disjoint-file speculative batch merging, and incremental field I/O for massive swarms."),
+                    "Hadron 实验室大规模模式（50–1000+ 座位）",
+                    Some("为大规模蜂群启用有界的轮次/门禁并发、不相交文件的推测批量合并，以及增量 field 读写。"),
                     Switch::new("hadron-lab-enabled")
                         .checked(lab_enabled)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1567,23 +1575,23 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Max concurrent turns",
-                    Some("Maximum number of Quark subprocesses/HTTP turns executing simultaneously before queuing."),
+                    "最大并行轮次",
+                    Some("同时执行的座位子进程/HTTP 轮次上限，超出后排队。"),
                     turns_pills.into_any_element(),
                 ))
                 .child(settings_field(
-                    "Max concurrent shadow gates",
-                    Some("Maximum number of parallel ShadowGate verification worktrees running cargo check/test."),
+                    "最大并行影子门禁",
+                    Some("同时运行 cargo check/test 的影子门禁校验工作树上限。"),
                     gates_pills.into_any_element(),
                 ))
                 .child(settings_field(
-                    "Speculative gate batch size",
-                    Some("Number of disjoint-file candidate commits combined and verified in a single shadow gate pass."),
+                    "推测门禁批量大小",
+                    Some("一次影子门禁里合并并校验的不相交文件候选提交数量。"),
                     batch_pills.into_any_element(),
                 ))
                 .child(settings_field(
-                    "Docs & assets fast-path merge",
-                    Some("Bypass full cargo compile/test gates when a candidate branch touches only documentation (.md, .txt) or static assets."),
+                    "文档与资源快速合并",
+                    Some("候选分支只改文档（.md、.txt）或静态资源时，跳过完整的 cargo 编译/测试门禁。"),
                     Switch::new("hadron-lab-fast-path-docs")
                         .checked(fast_path_docs)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1621,7 +1629,7 @@ impl super::Chamber {
                 };
                 (
                     format!(
-                        "Connected ({} · {} · pid {}{})",
+                        "已连接（{} · {} · pid {}{}）",
                         rpc.addr, rpc.platform, rpc.pid, mode_suffix
                     ),
                     theme::success(),
@@ -1629,24 +1637,24 @@ impl super::Chamber {
             }
             None if self.last_gluon_running => (
                 if is_wsl_workspace {
-                    "File Watcher Fallback (WSL2 Workspace)".to_string()
+                    "文件监视回退（WSL2 工作区）".to_string()
                 } else {
-                    "File Watcher Fallback".to_string()
+                    "文件监视回退".to_string()
                 },
                 theme::text_secondary(),
             ),
-            None => ("Daemon Stopped".to_string(), theme::warning()),
+            None => ("守护进程已停止".to_string(), theme::warning()),
         };
 
         let environment_card = settings_card_section(
-            "Environment & Defaults",
+            "环境与默认",
             Some(IconName::Settings),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Daemon IPC & WSL Bridge",
+                    "守护进程 IPC 与 WSL 桥",
                     Some(
-                        "Live JSON-RPC 2.0 loopback channel (.hadron/gluon.rpc) for <1ms daemon wakeups and WSL2 native daemon bridge status.",
+                        "实时 JSON-RPC 2.0 回环通道（.hadron/gluon.rpc），用于亚毫秒唤醒守护进程，并显示 WSL2 本机守护进程桥状态。",
                     ),
                     div()
                         .text_xs()
@@ -1655,23 +1663,23 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Code editor",
+                    "代码编辑器",
                     Some(
-                        "Which program opens a file you click (file:// link or file tree). \
-                         System default uses desktop default (xdg-open).",
+                        "点击文件（file:// 链接或文件树）时打开的程序。\
+                         系统默认使用桌面默认程序（xdg-open）。",
                     ),
                     self.editor_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Default permission mode",
+                    "默认权限模式",
                     Some(
-                        "The mode a new session starts on. /clear wipes the field and seeds this default.",
+                        "新会话启动时使用的模式。/clear 清空会话后也会回到这个默认值。",
                     ),
                     self.default_mode_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Close Gluon on Exit",
-                    Some("Terminate the wb-gluon daemon when the Chamber window closes."),
+                    "退出时关闭 Gluon",
+                    Some("关闭 Chamber 窗口时结束 wb-gluon 守护进程。"),
                     Switch::new("close-gluon-on-exit")
                         .checked(self.prefs.close_gluon_on_exit)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1682,8 +1690,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Show console window (Windows)",
-                    Some("Show the companion command-line console window (cmd / conhost) with live daemon and chamber logs."),
+                    "显示控制台窗口（Windows）",
+                    Some("显示附带的命令行控制台窗口（cmd / conhost），实时输出守护进程和 Chamber 日志。"),
                     Switch::new("show-console-window")
                         .checked(self.prefs.show_console_window)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1697,13 +1705,13 @@ impl super::Chamber {
         );
 
         let audio_card = settings_card_section(
-            "Audio & Haptics",
+            "声音与触感",
             Some(IconName::Info),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Audio telemetry cues",
-                    Some("Play synthesized audio chimes for swarm events, gate requests, and collision alerts."),
+                    "声音提示",
+                    Some("为蜂群事件、门禁请求和冲突告警播放合成提示音。"),
                     Switch::new("audio-cues-enabled")
                         .checked(self.prefs.audio.enabled)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1715,18 +1723,18 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Master audio volume",
-                    Some("Volume level for all synthesized telemetry audio chimes."),
+                    "主音量",
+                    Some("所有合成提示音的音量。"),
                     self.volume_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Sound theme & acoustic profile",
-                    Some("Choose acoustic timbre: Classic harmonic chimes, Modern synth FM blips, Minimal soft clicks, or Retro 8-bit arcade."),
+                    "声音主题",
+                    Some("选择音色：经典和声、现代合成、极简轻点，或复古 8 位。"),
                     self.sound_theme_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Haptic feedback pulse",
-                    Some("Emit subtle terminal / device haptic vibrations on critical swarm alerts."),
+                    "触感反馈",
+                    Some("关键蜂群告警时发出轻微的终端/设备震动。"),
                     Switch::new("haptic-feedback-enabled")
                         .checked(self.prefs.audio.haptic_enabled)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1738,8 +1746,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Message received cue",
-                    Some("Play chime and subtle haptic pulse when an incoming message is received from a quark."),
+                    "收到消息提示",
+                    Some("收到座位消息时播放提示音并轻微震动。"),
                     Switch::new("cue-message-received")
                         .checked(self.prefs.audio.cue_message_received)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1751,8 +1759,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Message sent cue",
-                    Some("Play subtle swoosh chime and tap when submitting a chat message."),
+                    "发出消息提示",
+                    Some("提交聊天消息时播放轻快提示音。"),
                     Switch::new("cue-message-sent")
                         .checked(self.prefs.audio.cue_message_sent)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1764,8 +1772,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Gate approval cue",
-                    Some("Play chime when a gate requires human decision or verification."),
+                    "门禁审批提示",
+                    Some("门禁需要人工决定或校验时播放提示音。"),
                     Switch::new("cue-gate-approval")
                         .checked(self.prefs.audio.cue_gate_approval)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1777,8 +1785,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Merge collision cue",
-                    Some("Play alert chime when a merge conflict or collision is detected across worktrees."),
+                    "合并冲突提示",
+                    Some("跨工作树检测到合并冲突时播放告警音。"),
                     Switch::new("cue-merge-collision")
                         .checked(self.prefs.audio.cue_merge_collision)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1790,8 +1798,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Turn completion cue",
-                    Some("Play gentle ping when an autonomous quark finishes its execution turn."),
+                    "轮次完成提示",
+                    Some("自主座位完成一轮执行时播放轻提示音。"),
                     Switch::new("cue-turn-finish")
                         .checked(self.prefs.audio.cue_turn_finish)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1803,8 +1811,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Human blocked cue",
-                    Some("Play attention chime when a quark halts and requires user input in Mode::Ask."),
+                    "等待用户提示",
+                    Some("座位在 Mode::Ask 下停住并等待用户输入时播放提示音。"),
                     Switch::new("cue-blocked-human")
                         .checked(self.prefs.audio.cue_blocked_on_human)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1816,12 +1824,13 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Test sound & haptic preview",
-                    Some("Preview the active sound theme, volume level, and haptic feedback."),
+                    "试听声音与触感",
+                    Some("试听当前声音主题、音量和触感反馈。"),
                     Button::new("btn-preview-audio")
-                        .label("Play Test Chime")
+                        .label("播放试听")
                         .on_click(cx.listener(|this, _, _window, cx| {
-                            this.audio_manager.trigger_cue(crate::app::audio::AudioCue::GateApproval);
+                            this.audio_manager
+                                .trigger_cue(crate::app::audio::AudioCue::GateApproval);
                             cx.notify();
                         }))
                         .into_any_element(),
@@ -1829,35 +1838,37 @@ impl super::Chamber {
         );
 
         let terminal_card = settings_card_section(
-            "Terminal / PTY",
+            "终端",
             Some(IconName::SquareTerminal),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Shell executable path",
-                    Some("Path or name of the shell executable to spawn (blank = system $SHELL)."),
-                    Input::new(&self.settings_terminal_shell).w_full().into_any_element(),
+                    "Shell 可执行路径",
+                    Some("要启动的 shell 路径或名称（留空 = 系统 $SHELL）。"),
+                    Input::new(&self.settings_terminal_shell)
+                        .w_full()
+                        .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Cursor rendering style",
-                    Some("Visual cursor indicator in the embedded PTY terminal emulator."),
+                    "光标样式",
+                    Some("嵌入式 PTY 终端里的光标外观。"),
                     self.cursor_style_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Scrollback buffer depth",
-                    Some("Maximum lines preserved in the scrollback history buffer per terminal tab."),
+                    "回滚缓冲行数",
+                    Some("每个终端标签保留的回滚历史最大行数。"),
                     self.scrollback_select(window, cx),
                 )),
         );
 
         let notifications_card = settings_card_section(
-            "OS Desktop Notifications",
+            "系统通知",
             Some(IconName::Inbox),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Native desktop notifications",
-                    Some("Deliver native OS desktop banners and dock alerts when the Chamber window is in background."),
+                    "系统桌面通知",
+                    Some("Chamber 窗口在后台时发送系统桌面横幅和程序坞提醒。"),
                     Switch::new("desktop-notifications-master")
                         .checked(self.prefs.desktop_notifications)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1868,8 +1879,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Notify when blocked on Human (Mode::Ask)",
-                    Some("Trigger desktop alert immediately when a quark is blocked waiting for your input."),
+                    "等待用户时通知（Mode::Ask）",
+                    Some("座位停住等待你输入时立刻发出桌面提醒。"),
                     Switch::new("notify-on-blocked")
                         .checked(self.prefs.notify_on_blocked)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1880,8 +1891,8 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Notify when quark finishes turn",
-                    Some("Trigger desktop alert when a background quark finishes running its turn."),
+                    "座位完成一轮时通知",
+                    Some("后台座位跑完一轮时发出桌面提醒。"),
                     Switch::new("notify-on-turn-finish")
                         .checked(self.prefs.notify_on_turn_finish)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1895,28 +1906,28 @@ impl super::Chamber {
 
         let disp_env = crate::sys::detect_display_environment();
         let display_card = settings_card_section(
-            "Display & Desktop Environment",
+            "显示与桌面环境",
             Some(IconName::Settings),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Display server",
-                    Some("Active desktop windowing protocol (X11 or Wayland compositor)."),
+                    "显示服务器",
+                    Some("当前桌面窗口协议（X11 或 Wayland 合成器）。"),
                     div().text_sm().text_color(theme::text()).child(disp_env.server).into_any_element(),
                 ))
                 .child(settings_field(
-                    "Layer Shell protocol",
-                    Some("Wayland zwlr_layer_shell_v1 protocol support for desktop overlays."),
+                    "Layer Shell 协议",
+                    Some("桌面叠加层使用的 Wayland zwlr_layer_shell_v1 协议支持。"),
                     div().text_sm().text_color(theme::text()).child(disp_env.layer_shell_status).into_any_element(),
                 ))
                 .child(settings_field(
-                    "Notification backend",
-                    Some("Platform notification delivery mechanism (PowerShell host toast on WSL, notify-send on Linux)."),
+                    "通知后端",
+                    Some("平台通知投递方式（WSL 上是 PowerShell 宿主 Toast，Linux 上是 notify-send）。"),
                     div().text_sm().text_color(theme::text()).child(disp_env.notification_backend).into_any_element(),
                 ))
                 .child(settings_field(
-                    "Graphics pipeline",
-                    Some("Vulkan / GPU hardware driver or LAVAPIPE software CPU fallback."),
+                    "图形管线",
+                    Some("Vulkan / GPU 硬件驱动，或 LAVAPIPE 软件 CPU 回退。"),
                     div().text_sm().text_color(theme::text()).child(disp_env.graphics_pipeline).into_any_element(),
                 )),
         );
@@ -1924,13 +1935,13 @@ impl super::Chamber {
         let sandbox_platform = hadron_gatekeeper::detect_sandbox_platform_for_path(&self.path);
         let is_sandbox_on = self.prefs.sandbox_mode != hadron_lattice::SandboxMode::Off;
         let sandbox_card = settings_card_section(
-            "Native Process Sandbox Engine",
+            "进程沙箱",
             Some(IconName::Settings),
             v_flex()
                 .gap_3()
                 .child(settings_field(
-                    "Enable process sandbox",
-                    Some("Enforce filesystem and environment containment on command and tool executions across all platforms."),
+                    "启用进程沙箱",
+                    Some("在所有平台上对命令和工具执行施加文件系统与环境隔离。"),
                     Switch::new("enable-sandbox-switch")
                         .checked(is_sandbox_on)
                         .on_click(cx.listener(|this, checked, _window, cx| {
@@ -1944,18 +1955,18 @@ impl super::Chamber {
                         .into_any_element(),
                 ))
                 .child(settings_field(
-                    "Confinement mode",
-                    Some("Isolation level: Worktree Only (jailed to repo), Strict (jailed + network denied), or Off (host direct)."),
+                    "隔离模式",
+                    Some("隔离级别：仅工作树（关在仓库内）、严格（关在仓库内且禁止网络），或关闭（直接跑在宿主上）。"),
                     self.sandbox_mode_select(window, cx),
                 ))
                 .child(settings_field(
-                    "Active sandbox driver",
-                    Some("Platform kernel containment mechanism jailing tool and command execution."),
+                    "当前沙箱驱动",
+                    Some("隔离工具和命令执行的平台内核机制。"),
                     div().text_sm().text_color(theme::text()).child(sandbox_platform.name()).into_any_element(),
                 ))
                 .child(settings_field(
-                    "Containment status",
-                    Some("Whether process, filesystem, and network isolation are enforced by the platform driver."),
+                    "隔离状态",
+                    Some("平台驱动是否正在执行进程、文件系统和网络隔离。"),
                     div().text_sm().text_color(if !is_sandbox_on {
                         theme::warning()
                     } else if sandbox_platform.is_isolated() {
@@ -1964,11 +1975,11 @@ impl super::Chamber {
                         theme::warning()
                     })
                         .child(if !is_sandbox_on {
-                            "Disabled (Host Execution)"
+                            "已关闭（宿主直接执行）"
                         } else if sandbox_platform.is_isolated() {
-                            "Active (Native Isolation)"
+                            "已启用（本机隔离）"
                         } else {
-                            "Host Fallback"
+                            "宿主回退"
                         })
                         .into_any_element(),
                 )),
@@ -2037,7 +2048,7 @@ impl super::Chamber {
                         div().flex_1().min_w(px(140.0)).child(
                             Select::new(&self.default_mode_select_state)
                                 .w_full()
-                                .placeholder("Select default mode..."),
+                                .placeholder("选择默认模式…"),
                         ),
                     )
                     .child(widgets::mode_tag(current, false)),
@@ -2061,14 +2072,14 @@ impl super::Chamber {
         if self.sandbox_mode_select_key != Some(current) {
             self.sandbox_mode_select_key = Some(current);
             let choices = vec![
-                "Worktree Only".to_string(),
-                "Strict (Offline)".to_string(),
-                "Off (Host Direct)".to_string(),
+                "仅工作树".to_string(),
+                "严格（离线）".to_string(),
+                "关闭（主机直连）".to_string(),
             ];
             let current_label = match current {
-                hadron_lattice::SandboxMode::WorktreeOnly => "Worktree Only",
-                hadron_lattice::SandboxMode::Strict => "Strict (Offline)",
-                hadron_lattice::SandboxMode::Off => "Off (Host Direct)",
+                hadron_lattice::SandboxMode::WorktreeOnly => "仅工作树",
+                hadron_lattice::SandboxMode::Strict => "严格（离线）",
+                hadron_lattice::SandboxMode::Off => "关闭（主机直连）",
             };
             let delegate = create_model_delegate(current_label, &choices, Some(current_label));
             self.sandbox_mode_select_state.update(cx, |s, cx| {
@@ -2088,7 +2099,7 @@ impl super::Chamber {
                         div().flex_1().min_w(px(140.0)).child(
                             Select::new(&self.sandbox_mode_select_state)
                                 .w_full()
-                                .placeholder("Select sandbox mode..."),
+                                .placeholder("选择沙箱模式…"),
                         ),
                     )
                     .child(widgets::sandbox_tag(current)),
@@ -2125,7 +2136,7 @@ impl super::Chamber {
         Select::new(&self.editor_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select code editor...")
+            .placeholder("选择代码编辑器…")
             .into_any_element()
     }
 
@@ -2152,7 +2163,7 @@ impl super::Chamber {
         Select::new(&self.nucleus_budget_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select budget...")
+            .placeholder("选择预算…")
             .into_any_element()
     }
 
@@ -2166,14 +2177,14 @@ impl super::Chamber {
         if self.merge_strategy_select_key != Some(current_strategy) {
             self.merge_strategy_select_key = Some(current_strategy);
             let choices: Vec<String> = vec![
-                "Fast-forward".to_string(),
-                "Squash commit".to_string(),
-                "GitHub PR mirror".to_string(),
+                "快进".to_string(),
+                "压缩提交".to_string(),
+                "GitHub PR 镜像".to_string(),
             ];
             let current_label = match current_strategy {
-                hadron_lattice::MergeStrategy::FastForward => "Fast-forward",
-                hadron_lattice::MergeStrategy::Squash => "Squash commit",
-                hadron_lattice::MergeStrategy::GitHubPr => "GitHub PR mirror",
+                hadron_lattice::MergeStrategy::FastForward => "快进",
+                hadron_lattice::MergeStrategy::Squash => "压缩提交",
+                hadron_lattice::MergeStrategy::GitHubPr => "GitHub PR 镜像",
             }
             .to_string();
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
@@ -2185,7 +2196,7 @@ impl super::Chamber {
         Select::new(&self.merge_strategy_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select strategy...")
+            .placeholder("选择策略…")
             .into_any_element()
     }
 
@@ -2199,12 +2210,12 @@ impl super::Chamber {
         if self.chat_density_select_key != Some(current) {
             self.chat_density_select_key = Some(current);
             let choices: Vec<String> = vec![
-                "Comfortable (Standard Spacing)".to_string(),
-                "Compact (Dense View)".to_string(),
+                "舒适（标准间距）".to_string(),
+                "紧凑（密集视图）".to_string(),
             ];
             let current_label = match current {
-                config::ChatDensity::Comfortable => "Comfortable (Standard Spacing)",
-                config::ChatDensity::Compact => "Compact (Dense View)",
+                config::ChatDensity::Comfortable => "舒适（标准间距）",
+                config::ChatDensity::Compact => "紧凑（密集视图）",
             }
             .to_string();
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
@@ -2216,7 +2227,7 @@ impl super::Chamber {
         Select::new(&self.chat_density_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select density...")
+            .placeholder("选择密度…")
             .into_any_element()
     }
 
@@ -2230,14 +2241,14 @@ impl super::Chamber {
         if self.timestamp_format_select_key != Some(current) {
             self.timestamp_format_select_key = Some(current);
             let choices: Vec<String> = vec![
-                "24-Hour (15:04:05)".to_string(),
-                "12-Hour (3:04:05 PM)".to_string(),
-                "Relative (2m ago)".to_string(),
+                "24 小时制（15:04:05）".to_string(),
+                "12 小时制（3:04:05 PM）".to_string(),
+                "相对（2 分钟前）".to_string(),
             ];
             let current_label = match current {
-                config::TimestampFormat::Clock24h => "24-Hour (15:04:05)",
-                config::TimestampFormat::Clock12h => "12-Hour (3:04:05 PM)",
-                config::TimestampFormat::Relative => "Relative (2m ago)",
+                config::TimestampFormat::Clock24h => "24 小时制（15:04:05）",
+                config::TimestampFormat::Clock12h => "12 小时制（3:04:05 PM）",
+                config::TimestampFormat::Relative => "相对（2 分钟前）",
             }
             .to_string();
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
@@ -2249,7 +2260,7 @@ impl super::Chamber {
         Select::new(&self.timestamp_format_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select format...")
+            .placeholder("选择格式…")
             .into_any_element()
     }
 
@@ -2263,14 +2274,14 @@ impl super::Chamber {
         if self.cursor_style_select_key != Some(current) {
             self.cursor_style_select_key = Some(current);
             let choices: Vec<String> = vec![
-                "Beam (Vertical Line)".to_string(),
-                "Block (Full Rectangle)".to_string(),
-                "Underline (Bottom Bar)".to_string(),
+                "竖线（I 形）".to_string(),
+                "方块（整格）".to_string(),
+                "下划线（底栏）".to_string(),
             ];
             let current_label = match current {
-                config::TerminalCursorStyle::Beam => "Beam (Vertical Line)",
-                config::TerminalCursorStyle::Block => "Block (Full Rectangle)",
-                config::TerminalCursorStyle::Underline => "Underline (Bottom Bar)",
+                config::TerminalCursorStyle::Beam => "竖线（I 形）",
+                config::TerminalCursorStyle::Block => "方块（整格）",
+                config::TerminalCursorStyle::Underline => "下划线（底栏）",
             }
             .to_string();
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
@@ -2282,7 +2293,7 @@ impl super::Chamber {
         Select::new(&self.cursor_style_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select cursor style...")
+            .placeholder("选择光标样式…")
             .into_any_element()
     }
 
@@ -2296,16 +2307,16 @@ impl super::Chamber {
         if self.scrollback_select_key != Some(current) {
             self.scrollback_select_key = Some(current);
             let choices: Vec<String> = vec![
-                "1,000 lines".to_string(),
-                "2,500 lines".to_string(),
-                "5,000 lines (Default)".to_string(),
-                "10,000 lines".to_string(),
-                "50,000 lines".to_string(),
+                "1,000 行".to_string(),
+                "2,500 行".to_string(),
+                "5,000 行（默认）".to_string(),
+                "10,000 行".to_string(),
+                "50,000 行".to_string(),
             ];
             let current_label = if current == 5000 {
-                "5,000 lines (Default)".to_string()
+                "5,000 行（默认）".to_string()
             } else {
-                format!("{current} lines")
+                format!("{current} 行")
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.scrollback_select_state.update(cx, |s, cx| {
@@ -2316,7 +2327,7 @@ impl super::Chamber {
         Select::new(&self.scrollback_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select scrollback...")
+            .placeholder("选择回滚行数…")
             .into_any_element()
     }
 
@@ -2332,12 +2343,12 @@ impl super::Chamber {
             let choices: Vec<String> = vec![
                 "10%".to_string(),
                 "25%".to_string(),
-                "50% (Default)".to_string(),
+                "50%（默认）".to_string(),
                 "75%".to_string(),
                 "100%".to_string(),
             ];
             let current_label = if current_vol == 50 {
-                "50% (Default)".to_string()
+                "50%（默认）".to_string()
             } else {
                 format!("{current_vol}%")
             };
@@ -2350,7 +2361,7 @@ impl super::Chamber {
         Select::new(&self.volume_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select volume...")
+            .placeholder("选择音量…")
             .into_any_element()
     }
 
@@ -2377,7 +2388,7 @@ impl super::Chamber {
         Select::new(&self.sound_theme_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select sound theme...")
+            .placeholder("选择声音主题…")
             .into_any_element()
     }
 
@@ -2391,17 +2402,17 @@ impl super::Chamber {
         if self.turn_deadline_select_key != Some(current_secs) {
             self.turn_deadline_select_key = Some(current_secs);
             let choices: Vec<String> = vec![
-                "5 minutes".to_string(),
-                "15 minutes (Default)".to_string(),
-                "30 minutes".to_string(),
-                "45 minutes".to_string(),
-                "60 minutes".to_string(),
+                "5 分钟".to_string(),
+                "15 分钟（默认）".to_string(),
+                "30 分钟".to_string(),
+                "45 分钟".to_string(),
+                "60 分钟".to_string(),
             ];
             let mins = current_secs / 60;
             let current_label = if mins == 15 {
-                "15 minutes (Default)".to_string()
+                "15 分钟（默认）".to_string()
             } else {
-                format!("{mins} minutes")
+                format!("{mins} 分钟")
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.turn_deadline_select_state.update(cx, |s, cx| {
@@ -2412,7 +2423,7 @@ impl super::Chamber {
         Select::new(&self.turn_deadline_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select liveness silence limit...")
+            .placeholder("选择静默上限…")
             .into_any_element()
     }
 
@@ -2426,18 +2437,18 @@ impl super::Chamber {
         if self.max_turn_wall_clock_select_key != Some(current_secs) {
             self.max_turn_wall_clock_select_key = Some(current_secs);
             let choices: Vec<String> = vec![
-                "1 hour".to_string(),
-                "2 hours".to_string(),
-                "4 hours (Default)".to_string(),
-                "8 hours".to_string(),
+                "1 小时".to_string(),
+                "2 小时".to_string(),
+                "4 小时（默认）".to_string(),
+                "8 小时".to_string(),
             ];
             let hours = current_secs / 3600;
             let current_label = if hours == 4 {
-                "4 hours (Default)".to_string()
+                "4 小时（默认）".to_string()
             } else if hours == 1 {
-                "1 hour".to_string()
+                "1 小时".to_string()
             } else {
-                format!("{hours} hours")
+                format!("{hours} 小时")
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.max_turn_wall_clock_select_state.update(cx, |s, cx| {
@@ -2448,7 +2459,7 @@ impl super::Chamber {
         Select::new(&self.max_turn_wall_clock_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select wall-clock ceiling...")
+            .placeholder("选择墙钟上限…")
             .into_any_element()
     }
 
@@ -2462,18 +2473,18 @@ impl super::Chamber {
         if self.repo_monitor_interval_select_key != Some(current_secs) {
             self.repo_monitor_interval_select_key = Some(current_secs);
             let choices: Vec<String> = vec![
-                "1 minute".to_string(),
-                "5 minutes (Default)".to_string(),
-                "15 minutes".to_string(),
-                "30 minutes".to_string(),
+                "1 分钟".to_string(),
+                "5 分钟（默认）".to_string(),
+                "15 分钟".to_string(),
+                "30 分钟".to_string(),
             ];
             let mins = current_secs / 60;
             let current_label = if mins == 5 {
-                "5 minutes (Default)".to_string()
+                "5 分钟（默认）".to_string()
             } else if mins == 1 {
-                "1 minute".to_string()
+                "1 分钟".to_string()
             } else {
-                format!("{mins} minutes")
+                format!("{mins} 分钟")
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.repo_monitor_interval_select_state.update(cx, |s, cx| {
@@ -2484,7 +2495,7 @@ impl super::Chamber {
         Select::new(&self.repo_monitor_interval_select_state)
             .w_full()
             .min_w(px(220.0))
-            .placeholder("Select check interval...")
+            .placeholder("选择巡检间隔…")
             .into_any_element()
     }
 
@@ -2500,13 +2511,13 @@ impl super::Chamber {
             .map(|p| p.label().to_string())
             .collect();
         for custom in theme::load_custom_themes() {
-            let label = format!("Custom: {}", custom.name);
+            let label = format!("自定义：{}", custom.name);
             if !choices.contains(&label) {
                 choices.push(label);
             }
         }
         let current_label = if let Some(custom) = &self.prefs.custom_theme {
-            format!("Custom: {}", custom.name)
+            format!("自定义：{}", custom.name)
         } else {
             current_pref.unwrap_or_default().label().to_string()
         };
@@ -2522,7 +2533,7 @@ impl super::Chamber {
         Select::new(&self.theme_preset_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select theme preset...")
+            .placeholder("选择主题预设…")
             .into_any_element()
     }
 
@@ -2550,7 +2561,7 @@ impl super::Chamber {
         Select::new(&self.accent_choice_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select accent color...")
+            .placeholder("选择强调色…")
             .into_any_element()
     }
 
@@ -2564,7 +2575,7 @@ impl super::Chamber {
         if self.ui_font_select_key != Some(current_pref.clone()) {
             self.ui_font_select_key = Some(current_pref.clone());
             let mut choices = vec![
-                "Noto Sans (Default)".to_string(),
+                "Noto Sans（默认）".to_string(),
                 "Inter".to_string(),
                 "Geist".to_string(),
             ];
@@ -2589,12 +2600,12 @@ impl super::Chamber {
             let current_label = match &current_pref {
                 Some(name) => {
                     if name == "Noto Sans" {
-                        "Noto Sans (Default)".to_string()
+                        "Noto Sans（默认）".to_string()
                     } else {
                         name.clone()
                     }
                 }
-                None => "Noto Sans (Default)".to_string(),
+                None => "Noto Sans（默认）".to_string(),
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.ui_font_select_state.update(cx, |s, cx| {
@@ -2605,7 +2616,7 @@ impl super::Chamber {
         Select::new(&self.ui_font_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select UI font...")
+            .placeholder("选择界面字体…")
             .into_any_element()
     }
 
@@ -2621,7 +2632,7 @@ impl super::Chamber {
             let choices = vec![
                 "12px".to_string(),
                 "13px".to_string(),
-                "14px (Default)".to_string(),
+                "14px（默认）".to_string(),
                 "15px".to_string(),
                 "16px".to_string(),
                 "18px".to_string(),
@@ -2630,12 +2641,12 @@ impl super::Chamber {
             let current_label = match current_pref {
                 Some(sz) => {
                     if (sz - 14.0).abs() < 0.01 {
-                        "14px (Default)".to_string()
+                        "14px（默认）".to_string()
                     } else {
                         format!("{sz}px")
                     }
                 }
-                None => "14px (Default)".to_string(),
+                None => "14px（默认）".to_string(),
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.ui_font_size_select_state.update(cx, |s, cx| {
@@ -2646,7 +2657,7 @@ impl super::Chamber {
         Select::new(&self.ui_font_size_select_state)
             .w_full()
             .min_w(px(140.0))
-            .placeholder("Select UI font size...")
+            .placeholder("选择界面字号…")
             .into_any_element()
     }
 
@@ -2660,7 +2671,7 @@ impl super::Chamber {
         if self.mono_font_select_key != Some(current_pref.clone()) {
             self.mono_font_select_key = Some(current_pref.clone());
             let mut choices = vec![
-                "Cascadia Code (Default)".to_string(),
+                "Cascadia Code（默认）".to_string(),
                 "JetBrains Mono".to_string(),
                 "Fira Code".to_string(),
             ];
@@ -2685,12 +2696,12 @@ impl super::Chamber {
             let current_label = match &current_pref {
                 Some(name) => {
                     if name == "Cascadia Code" {
-                        "Cascadia Code (Default)".to_string()
+                        "Cascadia Code（默认）".to_string()
                     } else {
                         name.clone()
                     }
                 }
-                None => "Cascadia Code (Default)".to_string(),
+                None => "Cascadia Code（默认）".to_string(),
             };
 
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
@@ -2702,7 +2713,7 @@ impl super::Chamber {
         Select::new(&self.mono_font_select_state)
             .w_full()
             .min_w(px(180.0))
-            .placeholder("Select code font...")
+            .placeholder("选择代码字体…")
             .into_any_element()
     }
 
@@ -2719,7 +2730,7 @@ impl super::Chamber {
                 "10px".to_string(),
                 "11px".to_string(),
                 "12px".to_string(),
-                "13px (Default)".to_string(),
+                "13px（默认）".to_string(),
                 "14px".to_string(),
                 "15px".to_string(),
                 "16px".to_string(),
@@ -2728,12 +2739,12 @@ impl super::Chamber {
             let current_label = match current_pref {
                 Some(sz) => {
                     if (sz - 13.0).abs() < 0.01 {
-                        "13px (Default)".to_string()
+                        "13px（默认）".to_string()
                     } else {
                         format!("{sz}px")
                     }
                 }
-                None => "13px (Default)".to_string(),
+                None => "13px（默认）".to_string(),
             };
             let delegate = create_model_delegate(&current_label, &choices, Some(&current_label));
             self.mono_font_size_select_state.update(cx, |s, cx| {
@@ -2744,7 +2755,7 @@ impl super::Chamber {
         Select::new(&self.mono_font_size_select_state)
             .w_full()
             .min_w(px(140.0))
-            .placeholder("Select code font size...")
+            .placeholder("选择代码字号…")
             .into_any_element()
     }
 
@@ -2769,7 +2780,7 @@ impl super::Chamber {
                                 .text_xs()
                                 .text_color(theme::text_secondary())
                                 .child(format!(
-                                    "Detected {} via ${}. Click 'Add Quark' to configure.",
+                                    "检测到 {}（${}）。点「添加座位」进行配置。",
                                     candidate.display_name(),
                                     candidate.env_var()
                                 )),
@@ -2804,7 +2815,7 @@ impl super::Chamber {
                                         div()
                                             .text_xs()
                                             .text_color(theme::text_muted())
-                                            .child(format!("Transport: {}", provider.transport)),
+                                            .child(format!("传输：{}", provider.transport)),
                                     ),
                             )
                             .child(
@@ -2815,23 +2826,18 @@ impl super::Chamber {
                                         div()
                                             .text_sm()
                                             .text_color(theme::text_secondary())
-                                            .child(format!("Model: {}", model_text)),
+                                            .child(format!("模型：{}", model_text)),
                                     )
                                     .child({
                                         let pid = provider.id.clone();
-                                        text_button(
-                                            format!("duplicate-{}", provider.id),
-                                            "Duplicate",
-                                        )
-                                        .on_click(
-                                            cx.listener(move |this, _, _window, cx| {
+                                        text_button(format!("duplicate-{}", provider.id), "复制")
+                                            .on_click(cx.listener(move |this, _, _window, cx| {
                                                 this.duplicate_quark(&pid, cx);
-                                            }),
-                                        )
+                                            }))
                                     })
                                     .child({
                                         let pid = provider.id.clone();
-                                        text_button(format!("remove-{}", provider.id), "Remove")
+                                        text_button(format!("remove-{}", provider.id), "移除")
                                             .on_click(cx.listener(move |this, _, _window, cx| {
                                                 this.remove_quark(&pid, cx);
                                             }))
@@ -2851,9 +2857,9 @@ impl super::Chamber {
                                 div()
                                     .text_lg()
                                     .text_color(theme::text())
-                                    .child("Configured Providers"),
+                                    .child("已配置的座位"),
                             )
-                            .child(text_button("add-quark", "Add Quark").on_click(cx.listener(
+                            .child(text_button("add-quark", "添加座位").on_click(cx.listener(
                                 |this, _, _window, cx| {
                                     this.wizard_state = WizardState::PickPreset;
                                     cx.notify();
@@ -2954,21 +2960,18 @@ impl super::Chamber {
                                                     .border_color(theme::glass_highlight())
                                                     .text_xs()
                                                     .text_color(theme::accent())
-                                                    .child("Local HTTP"),
+                                                    .child("本机 HTTP"),
                                             ),
                                     )
                                     .child(div().text_xs().text_color(theme::text_muted()).child(
-                                        format!(
-                                            "Connect over HTTP \u{2014} {}",
-                                            vendor.default_base_url()
-                                        ),
+                                        format!("通过 HTTP 连接 — {}", vendor.default_base_url()),
                                     )),
                             )
                             .child(
                                 div()
                                     .text_sm()
                                     .text_color(theme::accent())
-                                    .child("1-Click Add \u{2192}"),
+                                    .child("一键添加 →"),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.local_base_url.update(cx, |s, cx| {
@@ -3047,7 +3050,7 @@ impl super::Chamber {
                                                 .border_color(theme::glass_highlight())
                                                 .text_xs()
                                                 .text_color(theme::accent_secondary())
-                                                .child("Resident ACP"),
+                                                .child("常驻 ACP"),
                                         ),
                                 )
                                 .child(
@@ -3077,7 +3080,7 @@ impl super::Chamber {
                                     div()
                                         .text_sm()
                                         .text_color(theme::text_muted())
-                                        .child("Connect →"),
+                                        .child("连接 →"),
                                 )
                                 .on_click(cx.listener(move |this, _, _window, cx| {
                                     this.start_acp_preset_probe(preset.clone(), cx);
@@ -3104,7 +3107,7 @@ impl super::Chamber {
                                     div()
                                         .text_sm()
                                         .text_color(theme::text_muted())
-                                        .child("Set command \u{2192}"),
+                                        .child("填写命令 →"),
                                 )
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.acp_program
@@ -3146,20 +3149,20 @@ impl super::Chamber {
                                     div()
                                         .text_base()
                                         .text_color(theme::text())
-                                        .child("Custom CLI…"),
+                                        .child("自定义 CLI…"),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(theme::text_muted())
-                                        .child("A one-shot CLI Hadron has no built-in preset for"),
+                                        .child("Hadron 没有内置预设的一次性 CLI"),
                                 ),
                         )
                         .child(
                             div()
                                 .text_sm()
                                 .text_color(theme::text_muted())
-                                .child("Configure →"),
+                                .child("配置 →"),
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             // Fresh form every time the wizard is (re-)entered — a stale
@@ -3184,18 +3187,13 @@ impl super::Chamber {
                 v_flex()
                     .size_full()
                     .gap_4()
-                    .child(text_button("back-wizard", "← Back").on_click(cx.listener(
+                    .child(text_button("back-wizard", "← 返回").on_click(cx.listener(
                         |this, _, _window, cx| {
                             this.wizard_state = WizardState::None;
                             cx.notify();
                         },
                     )))
-                    .child(
-                        div()
-                            .text_lg()
-                            .text_color(theme::text())
-                            .child("Select a Preset"),
-                    )
+                    .child(div().text_lg().text_color(theme::text()).child("选择预设"))
                     // Search box: filters the catalogue as you type (name + command), so
                     // the right provider is one query away instead of a scroll through ~37.
                     .child(Input::new(&self.preset_filter))
@@ -3245,11 +3243,11 @@ impl super::Chamber {
                     v_flex()
                         .gap_4()
                         .child(settings_field_stacked(
-                            "Program (the binary to spawn)",
+                            "程序（要启动的可执行文件）",
                             Input::new(&self.acp_program).into_any_element(),
                         ))
                         .child(settings_field_stacked(
-                            "Args (space-separated)",
+                            "参数（空格分隔）",
                             Input::new(&self.acp_args).into_any_element(),
                         ))
                         .child(
@@ -3257,63 +3255,59 @@ impl super::Chamber {
                                 .text_sm()
                                 .text_color(theme::text_muted())
                                 .child(
-                                    "Hadron has no built-in command for this agent. Give it the \
-                                     one its own docs use to speak ACP over stdio \u{2014} that is \
-                                     also how you seat a local model: point an ACP agent \
-                                     (opencode, goose, qwen-code\u{2026}) at Ollama or LM Studio in \
-                                     its own config, then name it here.",
+                                    "Hadron 没有这个座位的内置命令。请填写它自己文档里用来通过 stdio 说 ACP 的命令。\
+                                     接本机模型也是这样：先在 ACP 座位（opencode、goose、qwen-code…）自己的配置里指向 Ollama 或 LM Studio，再在这里填写命令。",
                                 ),
                         )
                 });
                 let desc_clone = desc.clone();
-                let state_ui = match state {
-                    ProviderState::Connecting => v_flex()
-                        .gap_4()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme::text_muted())
-                                .child("Connecting..."),
-                        )
-                        .into_any_element(),
-                    ProviderState::NotConnected => v_flex()
-                        .gap_4()
-                        .children(command_form)
-                        .child(
-                            text_button("connect-btn", "Connect").when(command_ready, |b| {
-                                b.on_click(cx.listener(move |this, _, _window, cx| {
-                                    this.start_acp_preset_probe(desc_clone.clone(), cx);
-                                }))
-                            }),
-                        )
-                        .into_any_element(),
-                    ProviderState::Ready { model } => {
-                        let desc_inner = desc.clone();
-                        let model_inner = model.clone();
-                        v_flex()
+                let state_ui =
+                    match state {
+                        ProviderState::Connecting => v_flex()
                             .gap_4()
                             .child(
                                 div()
-                                    .text_color(theme::accent())
-                                    .child(format!("Ready! Model available: {}", model)),
+                                    .text_sm()
+                                    .text_color(theme::text_muted())
+                                    .child("正在连接…"),
                             )
-                            .child(text_button("save-provider", "Save Provider").on_click(
-                                cx.listener(move |this, _, _window, cx| {
-                                    this.save_and_add_acp_quark(&desc_inner, &model_inner, cx);
-                                }),
-                            ))
-                            .into_any_element()
-                    }
-                    ProviderState::Failed(err) => div()
-                        .text_color(theme::text_secondary())
-                        .child(err.clone())
-                        .into_any_element(),
-                };
+                            .into_any_element(),
+                        ProviderState::NotConnected => v_flex()
+                            .gap_4()
+                            .children(command_form)
+                            .child(text_button("connect-btn", "连接").when(command_ready, |b| {
+                                b.on_click(cx.listener(move |this, _, _window, cx| {
+                                    this.start_acp_preset_probe(desc_clone.clone(), cx);
+                                }))
+                            }))
+                            .into_any_element(),
+                        ProviderState::Ready { model } => {
+                            let desc_inner = desc.clone();
+                            let model_inner = model.clone();
+                            v_flex()
+                                .gap_4()
+                                .child(
+                                    div()
+                                        .text_color(theme::accent())
+                                        .child(format!("已就绪，可用模型：{}", model)),
+                                )
+                                .child(text_button("save-provider", "保存座位").on_click(
+                                    cx.listener(move |this, _, _window, cx| {
+                                        this.save_and_add_acp_quark(&desc_inner, &model_inner, cx);
+                                    }),
+                                ))
+                                .into_any_element()
+                        }
+                        ProviderState::Failed(err) => div()
+                            .text_color(theme::text_secondary())
+                            .child(err.clone())
+                            .into_any_element(),
+                    };
 
                 v_flex()
                     .size_full()
                     .gap_4()
-                    .child(text_button("back-presets", "← Back").on_click(cx.listener(
+                    .child(text_button("back-presets", "← 返回").on_click(cx.listener(
                         |this, _, _window, cx| {
                             this.wizard_state = WizardState::PickPreset;
                             cx.notify();
@@ -3323,7 +3317,7 @@ impl super::Chamber {
                         div()
                             .text_lg()
                             .text_color(theme::text())
-                            .child(format!("Connecting to {}", desc.name)),
+                            .child(format!("正在连接 {}", desc.name)),
                     )
                     // Scroll the connection form (config fields / auth / errors can run tall)
                     // while Back + title stay pinned — the ancestor can't scroll a `size_full`
@@ -3365,7 +3359,7 @@ impl super::Chamber {
                                     .text_color(theme::text_secondary())
                                     .hover(|s| s.bg(theme::bg_surface_raised()))
                             })
-                            .child("Stdin")
+                            .child("标准输入")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.custom_cli_channel = CliChannelChoice::Stdin;
                                 cx.notify();
@@ -3391,7 +3385,7 @@ impl super::Chamber {
                                     .text_color(theme::text_secondary())
                                     .hover(|s| s.bg(theme::bg_surface_raised()))
                             })
-                            .child("Argv flag")
+                            .child("命令行参数")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.custom_cli_channel = CliChannelChoice::Arg;
                                 cx.notify();
@@ -3416,7 +3410,7 @@ impl super::Chamber {
                     .size_full()
                     .gap_4()
                     .child(
-                        text_button("back-custom-cli", "← Back").on_click(cx.listener(
+                        text_button("back-custom-cli", "← 返回").on_click(cx.listener(
                             |this, _, _window, cx| {
                                 this.wizard_state = WizardState::PickPreset;
                                 cx.notify();
@@ -3427,48 +3421,47 @@ impl super::Chamber {
                         div()
                             .text_lg()
                             .text_color(theme::text())
-                            .child("Custom CLI"),
+                            .child("自定义 CLI"),
                     )
                     .child(settings_field_stacked(
-                        "Vendor (short label, e.g. \"ollama\")",
+                        "厂商（短标签，例如 \"ollama\"）",
                         Input::new(&self.custom_cli_vendor).into_any_element(),
                     ))
                     .child(settings_field_stacked(
-                        "Program (the binary to spawn)",
+                        "程序（要启动的可执行文件）",
                         Input::new(&self.custom_cli_program).into_any_element(),
                     ))
                     .child(settings_field_stacked(
-                        "Args (space-separated, optional)",
+                        "参数（空格分隔，可选）",
                         Input::new(&self.custom_cli_args).into_any_element(),
                     ))
                     .child(settings_field_stacked(
-                        "Model (optional)",
+                        "模型（可选）",
                         Input::new(&self.custom_cli_model).into_any_element(),
                     ))
                     .child(settings_field_stacked(
-                        "Prompt channel",
+                        "提示通道",
                         channel_toggle.into_any_element(),
                     ));
 
                 if !stdin_selected {
                     form = form.child(settings_field_stacked(
-                        "Flag (blank = positional argument, e.g. \"--prompt\")",
+                        "参数名（留空 = 位置参数，例如 \"--prompt\"）",
                         Input::new(&self.custom_cli_flag).into_any_element(),
                     ));
                 }
 
                 if !can_save {
                     let msg = if vendor_present && !vendor_id_valid {
-                        "Vendor may only use letters, digits, '.', '_', and '-' — it becomes \
-                         part of a worktree path and a git branch name."
+                        "厂商只能用字母、数字、'.'、'_' 和 '-'，因为它会成为工作树路径和 git 分支名的一部分。"
                     } else {
-                        "Vendor and program are required."
+                        "厂商和程序都要填写。"
                     };
                     form = form.child(div().text_sm().text_color(theme::text_muted()).child(msg));
                 }
 
                 form.child(
-                    text_button("save-custom-cli", "Save Custom CLI").when(can_save, |b| {
+                    text_button("save-custom-cli", "保存自定义 CLI").when(can_save, |b| {
                         b.on_click(cx.listener(|this, _, _window, cx| {
                             let vendor = this.custom_cli_vendor.read(cx).value().trim().to_string();
                             let program =
@@ -3534,34 +3527,37 @@ impl super::Chamber {
                             div()
                                 .text_sm()
                                 .text_color(theme::text_muted())
-                                .child("Connecting..."),
+                                .child("正在连接…"),
                         )
                         .into_any_element(),
                     ProviderState::NotConnected => {
                         let mut form = v_flex().gap_4().child(settings_field_stacked(
-                            "Base URL",
+                            "接口地址",
                             Input::new(&self.local_base_url).into_any_element(),
                         ));
                         if vendor.requires_api_key() {
                             form = form.child(settings_field_stacked(
-                                "API Key",
+                                "API 密钥",
                                 Input::new(&self.local_api_key).into_any_element(),
                             ));
                         }
-                        form.child(text_button("local-connect-btn", "Connect").on_click(
-                            cx.listener(move |this, _, _window, cx| {
-                                let typed = this.local_base_url.read(cx).value().trim().to_string();
-                                let base_url = if typed.is_empty() {
-                                    vendor.default_base_url().to_string()
-                                } else {
-                                    typed
-                                };
-                                let api_key =
-                                    this.local_api_key.read(cx).value().trim().to_string();
-                                let api_key = (!api_key.is_empty()).then_some(api_key);
-                                this.start_local_provider_probe(vendor, base_url, api_key, cx);
-                            }),
-                        ))
+                        form.child(
+                            text_button("local-connect-btn", "连接").on_click(cx.listener(
+                                move |this, _, _window, cx| {
+                                    let typed =
+                                        this.local_base_url.read(cx).value().trim().to_string();
+                                    let base_url = if typed.is_empty() {
+                                        vendor.default_base_url().to_string()
+                                    } else {
+                                        typed
+                                    };
+                                    let api_key =
+                                        this.local_api_key.read(cx).value().trim().to_string();
+                                    let api_key = (!api_key.is_empty()).then_some(api_key);
+                                    this.start_local_provider_probe(vendor, base_url, api_key, cx);
+                                },
+                            )),
+                        )
                         .into_any_element()
                     }
                     ProviderState::Ready { model: _ } => {
@@ -3574,44 +3570,37 @@ impl super::Chamber {
                         };
                         v_flex()
                             .gap_4()
-                            .child(div().text_color(theme::accent()).child("Connected"))
-                            .child(settings_field_stacked("Model", picker))
-                            .child(
-                                text_button("save-local-provider", "Save Provider").on_click(
-                                    cx.listener(move |this, _, window, cx| {
-                                        let model =
-                                            this.local_selected_model.clone().unwrap_or_default();
-                                        if model.is_empty() {
-                                            return;
-                                        }
-                                        let api_key =
-                                            this.local_api_key.read(cx).value().trim().to_string();
-                                        let api_key = (!api_key.is_empty()).then_some(api_key);
-                                        this.local_api_key.update(cx, |s, cx| {
-                                            s.set_value(String::new(), window, cx)
-                                        });
-                                        this.save_and_add_http_quark(
-                                            vendor, &base_url, &model, api_key, cx,
-                                        );
-                                    }),
-                                ),
-                            )
+                            .child(div().text_color(theme::accent()).child("已连接"))
+                            .child(settings_field_stacked("模型", picker))
+                            .child(text_button("save-local-provider", "保存座位").on_click(
+                                cx.listener(move |this, _, window, cx| {
+                                    let model =
+                                        this.local_selected_model.clone().unwrap_or_default();
+                                    if model.is_empty() {
+                                        return;
+                                    }
+                                    let api_key =
+                                        this.local_api_key.read(cx).value().trim().to_string();
+                                    let api_key = (!api_key.is_empty()).then_some(api_key);
+                                    this.local_api_key
+                                        .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                                    this.save_and_add_http_quark(
+                                        vendor, &base_url, &model, api_key, cx,
+                                    );
+                                }),
+                            ))
                             .into_any_element()
                     }
                     ProviderState::Failed(err) => v_flex()
                         .gap_4()
                         .child(div().text_color(theme::text_secondary()).child(err.clone()))
-                        .child(
-                            text_button("local-retry", "Try Again").on_click(cx.listener(
-                                move |this, _, _window, cx| {
-                                    this.wizard_state = WizardState::LocalProvider(
-                                        vendor,
-                                        ProviderState::NotConnected,
-                                    );
-                                    cx.notify();
-                                },
-                            )),
-                        )
+                        .child(text_button("local-retry", "重试").on_click(cx.listener(
+                            move |this, _, _window, cx| {
+                                this.wizard_state =
+                                    WizardState::LocalProvider(vendor, ProviderState::NotConnected);
+                                cx.notify();
+                            },
+                        )))
                         .into_any_element(),
                 };
 
@@ -3619,7 +3608,7 @@ impl super::Chamber {
                     .size_full()
                     .gap_4()
                     .child(
-                        text_button("back-local-provider", "← Back").on_click(cx.listener(
+                        text_button("back-local-provider", "← 返回").on_click(cx.listener(
                             |this, _, _window, cx| {
                                 this.wizard_state = WizardState::PickPreset;
                                 cx.notify();
@@ -3653,8 +3642,7 @@ impl super::Chamber {
         let key = (selected.clone(), self.local_models.clone());
         if self.wizard_model_select_key.as_ref() != Some(&key) {
             self.wizard_model_select_key = Some(key);
-            let delegate =
-                create_model_delegate("Default", &self.local_models, selected.as_deref());
+            let delegate = create_model_delegate("默认", &self.local_models, selected.as_deref());
             self.wizard_model_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if let Some(ref sel) = selected {
@@ -3671,8 +3659,8 @@ impl super::Chamber {
         Select::new(&self.wizard_model_select_state)
             .w_full()
             .min_w(px(280.0))
-            .placeholder("Select model...")
-            .search_placeholder("Search models...")
+            .placeholder("选择模型…")
+            .search_placeholder("搜索模型…")
             .into_any_element()
     }
     pub(crate) fn select_theme_token(
@@ -3761,11 +3749,11 @@ impl ThemeCategoryTab {
 
     pub fn label(self) -> &'static str {
         match self {
-            ThemeCategoryTab::All => "All Tokens (33)",
-            ThemeCategoryTab::Surfaces => "Surfaces (8)",
-            ThemeCategoryTab::TextAccents => "Text & Accents (8)",
-            ThemeCategoryTab::Terminal => "Terminal (3)",
-            ThemeCategoryTab::Syntax => "Syntax Highlighting (14)",
+            ThemeCategoryTab::All => "全部令牌（33）",
+            ThemeCategoryTab::Surfaces => "表面（8）",
+            ThemeCategoryTab::TextAccents => "文字与强调（8）",
+            ThemeCategoryTab::Terminal => "终端（3）",
+            ThemeCategoryTab::Syntax => "语法高亮（14）",
         }
     }
 }
@@ -3860,41 +3848,41 @@ impl ThemeTokenKey {
 
     pub fn label(self) -> &'static str {
         match self {
-            ThemeTokenKey::CanvasBase => "Canvas Base",
-            ThemeTokenKey::BgBase => "Base Well / Panels",
-            ThemeTokenKey::BgSurface => "Surface",
-            ThemeTokenKey::BgSurfaceRaised => "Surface Raised",
-            ThemeTokenKey::BgElevated => "Elevated Surface",
-            ThemeTokenKey::InputBg => "Input Background",
-            ThemeTokenKey::Border => "Borders & Dividers",
-            ThemeTokenKey::Popover => "Popover & Menus",
-            ThemeTokenKey::TextPrimary => "Text Primary",
-            ThemeTokenKey::TextSecondary => "Text Secondary",
-            ThemeTokenKey::TextMuted => "Text Muted",
-            ThemeTokenKey::AccentPrimary => "Primary Accent",
-            ThemeTokenKey::GlowBlue => "Working Glow (Active)",
-            ThemeTokenKey::GlowPink => "Thinking Glow (Reasoning)",
-            ThemeTokenKey::GlowGreen => "Available Glow (Idle)",
-            ThemeTokenKey::GlowAmber => "Waiting Glow (Blocked)",
-            ThemeTokenKey::Link => "Web Link",
-            ThemeTokenKey::FileLink => "File Link",
-            ThemeTokenKey::TermBg => "Terminal Background",
-            ThemeTokenKey::TermFg => "Terminal Text",
-            ThemeTokenKey::TermPrompt => "Terminal Prompt",
-            ThemeTokenKey::SyntaxKeyword => "Keyword",
-            ThemeTokenKey::SyntaxFunction => "Function",
-            ThemeTokenKey::SyntaxType => "Type",
-            ThemeTokenKey::SyntaxString => "String",
-            ThemeTokenKey::SyntaxNumber => "Number",
-            ThemeTokenKey::SyntaxComment => "Comment",
-            ThemeTokenKey::SyntaxOperator => "Operator",
-            ThemeTokenKey::SyntaxVariable => "Variable",
-            ThemeTokenKey::SyntaxConstant => "Constant",
-            ThemeTokenKey::SyntaxAttribute => "Attribute",
-            ThemeTokenKey::SyntaxTag => "Tag / HTML",
-            ThemeTokenKey::SyntaxBoolean => "Boolean",
-            ThemeTokenKey::SyntaxDelimiter => "Delimiter",
-            ThemeTokenKey::SyntaxPunctuation => "Punctuation",
+            ThemeTokenKey::CanvasBase => "画布底色",
+            ThemeTokenKey::BgBase => "底板 / 面板",
+            ThemeTokenKey::BgSurface => "表面",
+            ThemeTokenKey::BgSurfaceRaised => "抬升表面",
+            ThemeTokenKey::BgElevated => "浮起表面",
+            ThemeTokenKey::InputBg => "输入框背景",
+            ThemeTokenKey::Border => "边框与分隔",
+            ThemeTokenKey::Popover => "弹出层与菜单",
+            ThemeTokenKey::TextPrimary => "主文字",
+            ThemeTokenKey::TextSecondary => "次要文字",
+            ThemeTokenKey::TextMuted => "弱化文字",
+            ThemeTokenKey::AccentPrimary => "主强调色",
+            ThemeTokenKey::GlowBlue => "工作光晕（活跃）",
+            ThemeTokenKey::GlowPink => "思考光晕（推理）",
+            ThemeTokenKey::GlowGreen => "可用光晕（空闲）",
+            ThemeTokenKey::GlowAmber => "等待光晕（阻塞）",
+            ThemeTokenKey::Link => "网页链接",
+            ThemeTokenKey::FileLink => "文件链接",
+            ThemeTokenKey::TermBg => "终端背景",
+            ThemeTokenKey::TermFg => "终端文字",
+            ThemeTokenKey::TermPrompt => "终端提示符",
+            ThemeTokenKey::SyntaxKeyword => "关键字",
+            ThemeTokenKey::SyntaxFunction => "函数",
+            ThemeTokenKey::SyntaxType => "类型",
+            ThemeTokenKey::SyntaxString => "字符串",
+            ThemeTokenKey::SyntaxNumber => "数字",
+            ThemeTokenKey::SyntaxComment => "注释",
+            ThemeTokenKey::SyntaxOperator => "运算符",
+            ThemeTokenKey::SyntaxVariable => "变量",
+            ThemeTokenKey::SyntaxConstant => "常量",
+            ThemeTokenKey::SyntaxAttribute => "属性",
+            ThemeTokenKey::SyntaxTag => "标签 / HTML",
+            ThemeTokenKey::SyntaxBoolean => "布尔值",
+            ThemeTokenKey::SyntaxDelimiter => "分隔符",
+            ThemeTokenKey::SyntaxPunctuation => "标点",
         }
     }
 
@@ -3907,18 +3895,18 @@ impl ThemeTokenKey {
             | ThemeTokenKey::BgElevated
             | ThemeTokenKey::InputBg
             | ThemeTokenKey::Border
-            | ThemeTokenKey::Popover => "Surfaces",
+            | ThemeTokenKey::Popover => "表面",
             ThemeTokenKey::TextPrimary
             | ThemeTokenKey::TextSecondary
-            | ThemeTokenKey::TextMuted => "Text",
+            | ThemeTokenKey::TextMuted => "文字",
             ThemeTokenKey::AccentPrimary
             | ThemeTokenKey::GlowBlue
             | ThemeTokenKey::GlowPink
             | ThemeTokenKey::GlowGreen
             | ThemeTokenKey::GlowAmber
             | ThemeTokenKey::Link
-            | ThemeTokenKey::FileLink => "Accents",
-            ThemeTokenKey::TermBg | ThemeTokenKey::TermFg | ThemeTokenKey::TermPrompt => "Terminal",
+            | ThemeTokenKey::FileLink => "强调",
+            ThemeTokenKey::TermBg | ThemeTokenKey::TermFg | ThemeTokenKey::TermPrompt => "终端",
             ThemeTokenKey::SyntaxKeyword
             | ThemeTokenKey::SyntaxFunction
             | ThemeTokenKey::SyntaxType
@@ -3932,51 +3920,47 @@ impl ThemeTokenKey {
             | ThemeTokenKey::SyntaxTag
             | ThemeTokenKey::SyntaxBoolean
             | ThemeTokenKey::SyntaxDelimiter
-            | ThemeTokenKey::SyntaxPunctuation => "Syntax",
+            | ThemeTokenKey::SyntaxPunctuation => "语法",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            ThemeTokenKey::CanvasBase => "Deepest background layer behind window housing",
-            ThemeTokenKey::BgBase => "Recessed surface for main panels, rails, and chat backdrop",
-            ThemeTokenKey::BgSurface => "Standard card, container, and section background",
-            ThemeTokenKey::BgSurfaceRaised => {
-                "Elevated cards, headers, capsule tabs, and pill buttons"
-            }
-            ThemeTokenKey::BgElevated => "Lifted dropdowns, tooltips, and active selected items",
-            ThemeTokenKey::InputBg => "Text field, search bar, and edit box background",
-            ThemeTokenKey::Border => "Structural borders, hairline strokes, and dividers",
-            ThemeTokenKey::Popover => "Floating context menus and autocomplete dropdown overlays",
-            ThemeTokenKey::TextPrimary => "Main body text, headings, and prominent labels",
-            ThemeTokenKey::TextSecondary => "Subtitles, secondary labels, and metadata",
-            ThemeTokenKey::TextMuted => "Muted hints, timestamps, icons, and placeholder text",
-            ThemeTokenKey::AccentPrimary => "Focus rings, active tabs, buttons, and badges",
-            ThemeTokenKey::GlowBlue => "Working/excited state halo and corner whisper",
-            ThemeTokenKey::GlowPink => "Thinking/reasoning state halo and corner whisper",
-            ThemeTokenKey::GlowGreen => "Available/idle ground state halo and corner whisper",
-            ThemeTokenKey::GlowAmber => "Waiting/blocked state halo and corner whisper",
-            ThemeTokenKey::Link => "Hyperlink text color in chat and markdown",
-            ThemeTokenKey::FileLink => "Local file path link color in chat and markdown",
-            ThemeTokenKey::TermBg => "PTY terminal screen background surface",
-            ThemeTokenKey::TermFg => "Default terminal output foreground text",
-            ThemeTokenKey::TermPrompt => "Shell prompt indicator ($, >, user@host)",
-            ThemeTokenKey::SyntaxKeyword => "Keywords (fn, pub, struct, let, match, async, return)",
-            ThemeTokenKey::SyntaxFunction => "Function names, methods, and closures",
-            ThemeTokenKey::SyntaxType => "Structs, enums, traits, primitives (String, i32, Option)",
-            ThemeTokenKey::SyntaxString => "Quoted string literals and markdown links",
-            ThemeTokenKey::SyntaxNumber => "Integer, float, hex, and numeric literals",
-            ThemeTokenKey::SyntaxComment => "Line and block code comments, docstrings",
-            ThemeTokenKey::SyntaxOperator => "Operators (=, +, -, *, /, ->, =>)",
-            ThemeTokenKey::SyntaxVariable => "Variable names, identifiers, and parameters",
-            ThemeTokenKey::SyntaxConstant => {
-                "CONSTANTS, static variables, and uppercase identifiers"
-            }
-            ThemeTokenKey::SyntaxAttribute => "Attributes (#[derive(...)], annotations)",
-            ThemeTokenKey::SyntaxTag => "HTML/XML tags, JSX elements, list markers",
-            ThemeTokenKey::SyntaxBoolean => "Boolean literals (true, false)",
-            ThemeTokenKey::SyntaxDelimiter => "Delimiters and brackets ({}, [], ())",
-            ThemeTokenKey::SyntaxPunctuation => "Punctuation marks (comma, colon, semicolon, dot)",
+            ThemeTokenKey::CanvasBase => "窗口外壳之后最深的背景层",
+            ThemeTokenKey::BgBase => "主面板、侧栏和聊天底板的凹陷表面",
+            ThemeTokenKey::BgSurface => "标准卡片、容器和分区背景",
+            ThemeTokenKey::BgSurfaceRaised => "抬升卡片、标题栏、胶囊标签和胶囊按钮",
+            ThemeTokenKey::BgElevated => "浮起的下拉、提示和当前选中项",
+            ThemeTokenKey::InputBg => "文本框、搜索栏和编辑框背景",
+            ThemeTokenKey::Border => "结构边框、细线和分隔线",
+            ThemeTokenKey::Popover => "浮动右键菜单和自动完成下拉层",
+            ThemeTokenKey::TextPrimary => "正文、标题和醒目标签",
+            ThemeTokenKey::TextSecondary => "副标题、次要标签和元数据",
+            ThemeTokenKey::TextMuted => "弱化提示、时间戳、图标和占位文字",
+            ThemeTokenKey::AccentPrimary => "焦点环、活动标签、按钮和徽标",
+            ThemeTokenKey::GlowBlue => "工作/兴奋状态的光晕和角落提示",
+            ThemeTokenKey::GlowPink => "思考/推理状态的光晕和角落提示",
+            ThemeTokenKey::GlowGreen => "可用/空闲状态的光晕和角落提示",
+            ThemeTokenKey::GlowAmber => "等待/阻塞状态的光晕和角落提示",
+            ThemeTokenKey::Link => "聊天和 Markdown 中的超链接颜色",
+            ThemeTokenKey::FileLink => "聊天和 Markdown 中的本地文件路径颜色",
+            ThemeTokenKey::TermBg => "PTY 终端屏幕背景",
+            ThemeTokenKey::TermFg => "终端默认输出文字",
+            ThemeTokenKey::TermPrompt => "Shell 提示符（$, >, user@host）",
+            ThemeTokenKey::SyntaxKeyword => "关键字（fn、pub、struct、let、match、async、return）",
+            ThemeTokenKey::SyntaxFunction => "函数名、方法和闭包",
+            ThemeTokenKey::SyntaxType => "结构体、枚举、trait 和基本类型（String、i32、Option）",
+            ThemeTokenKey::SyntaxString => "带引号的字符串和 Markdown 链接",
+            ThemeTokenKey::SyntaxNumber => "整数、浮点、十六进制和数字字面量",
+            ThemeTokenKey::SyntaxComment => "行注释、块注释和文档注释",
+            ThemeTokenKey::SyntaxOperator => "运算符（=、+、-、*、/、->、=>）",
+            ThemeTokenKey::SyntaxVariable => "变量名、标识符和参数",
+            ThemeTokenKey::SyntaxConstant => "常量、静态变量和大写标识符",
+            ThemeTokenKey::SyntaxAttribute => "属性（#[derive(...)]、注解）",
+            ThemeTokenKey::SyntaxTag => "HTML/XML 标签、JSX 元素和列表标记",
+            ThemeTokenKey::SyntaxBoolean => "布尔字面量（true、false）",
+            ThemeTokenKey::SyntaxDelimiter => "分隔符和括号（{}、[]、()）",
+            ThemeTokenKey::SyntaxPunctuation => "标点（逗号、冒号、分号、点）",
         }
     }
 

@@ -192,43 +192,41 @@ impl super::Chamber {
             .hover(|s| s.bg(theme::bg_surface()))
             .active(|s| s.opacity(0.7))
             .child(Icon::new(IconName::Settings).small())
-            .when(!icon_only, |this| this.child("Settings"))
+            .when(!icon_only, |this| this.child("设置"))
             .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
     }
 
     pub(super) fn update_pill(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (label, tip, bg_color, text_color, icon) = match &self.update_state {
             UpdateState::Available { version, .. } => (
-                format!("v{} Available", version),
-                format!("Hadron v{} is available. Click to install update.", version),
+                format!("v{} 可更新", version),
+                format!("Hadron v{} 已可用。点击安装更新。", version),
                 theme::bg_surface_raised(),
                 theme::accent(),
                 IconName::ArrowUp,
             ),
             UpdateState::Installing { version } => (
-                format!("Installing v{}...", version),
+                format!("正在安装 v{}…", version),
                 // A cold build of the workspace is minutes long, and a pill that says
                 // only "in background" for that long reads as hung — it was killed and
                 // retried four times on 2026-07-30. Naming the log gives it somewhere
                 // to be watched from.
                 match crate::app::update::update_log_path() {
                     Some(p) => format!(
-                        "Installing Hadron v{} in background (a few minutes). Log: {}",
+                        "正在后台安装 Hadron v{}（需要几分钟）。日志：{}",
                         version,
                         p.display()
                     ),
-                    None => format!("Installing Hadron v{} in background...", version),
+                    None => format!("正在后台安装 Hadron v{}…", version),
                 },
                 theme::accent_soft(),
                 theme::text(),
                 IconName::ArrowUp,
             ),
             UpdateState::Installed { version } => (
-                format!("v{} installed — restarting…", version),
+                format!("v{} 已安装 — 正在重启…", version),
                 format!(
-                    "Hadron v{} is installed. The chamber is stopping the daemon and \
-                     relaunching itself on the new build — this window will reappear in \
-                     a moment.",
+                    "Hadron v{} 已安装。Chamber 正在停止守护进程并在新版本上重新启动 — 这个窗口马上会再出现。",
                     version
                 ),
                 theme::accent_soft(),
@@ -236,22 +234,22 @@ impl super::Chamber {
                 IconName::CircleCheck,
             ),
             UpdateState::Checking => (
-                "Checking...".to_string(),
-                "Checking for updates...".to_string(),
+                "正在检查…".to_string(),
+                "正在检查更新…".to_string(),
                 theme::bg_surface_raised(),
                 theme::text_muted(),
                 IconName::ArrowUp,
             ),
             UpdateState::UpToDate => (
-                format!("v{} (Up to date)", env!("CARGO_PKG_VERSION")),
-                format!("Hadron v{} is up to date.", env!("CARGO_PKG_VERSION")),
+                format!("v{}（已是最新）", env!("CARGO_PKG_VERSION")),
+                format!("Hadron v{} 已是最新。", env!("CARGO_PKG_VERSION")),
                 theme::bg_surface_raised(),
                 theme::text_muted(),
                 IconName::CircleCheck,
             ),
             UpdateState::Failed(msg) => (
-                "Update Failed".to_string(),
-                format!("Could not update: {}", msg),
+                "更新失败".to_string(),
+                format!("无法更新：{}", msg),
                 theme::bg_surface_raised(),
                 theme::error(),
                 IconName::Info,
@@ -295,8 +293,9 @@ impl super::Chamber {
         let report = self.repo_health_report.as_ref()?;
         let (label, tip, bg_color, text_color, icon) = if report.is_healthy() {
             (
-                "Repo: Clean".to_string(),
-                "Repository is healthy: no Cargo.lock drift, no stale worktrees, nucleus intact. Click to inspect.".to_string(),
+                "仓库：正常".to_string(),
+                "仓库健康：没有 Cargo.lock 漂移，没有过期工作树，nucleus 完好。点击查看。"
+                    .to_string(),
                 theme::bg_surface_raised(),
                 theme::text_muted(),
                 IconName::CircleCheck,
@@ -304,20 +303,17 @@ impl super::Chamber {
         } else {
             let mut alerts = Vec::new();
             if report.has_cargo_lock_drift {
-                alerts.push("drift");
+                alerts.push("漂移");
             }
             if !report.stale_worktrees.is_empty() {
-                alerts.push("stale trees");
+                alerts.push("过期工作树");
             }
             if report.nucleus_issues > 0 {
-                alerts.push("nucleus issues");
+                alerts.push("nucleus 问题");
             }
             (
-                format!("Repo: {}", alerts.join(", ")),
-                format!(
-                    "Repository health alerts: {}. Click to view details and repair.",
-                    alerts.join(", ")
-                ),
+                format!("仓库：{}", alerts.join("，")),
+                format!("仓库健康告警：{}。点击查看详情并修复。", alerts.join("，")),
                 theme::accent_soft(),
                 theme::accent(),
                 IconName::Info,
@@ -378,21 +374,16 @@ impl super::Chamber {
                 .unwrap_or(0);
             if sec_alerts > 0 {
                 (
-                    format!(
-                        "GH: {sec_alerts} alert{}",
-                        if sec_alerts == 1 { "" } else { "s" }
-                    ),
-                    format!("{slug} has {sec_alerts} open security warning(s). Click to inspect."),
+                    format!("GH：{sec_alerts} 条告警"),
+                    format!("{slug} 有 {sec_alerts} 条未处理的安全警告。点击查看。"),
                     theme::accent_soft(),
                     theme::error(),
                     IconName::TriangleAlert,
                 )
             } else if failed_runs > 0 {
                 (
-                    format!("GH: {failed_runs} failed"),
-                    format!(
-                        "{slug} has {failed_runs} failed GitHub Actions run(s). Click to inspect."
-                    ),
+                    format!("GH：{failed_runs} 次失败"),
+                    format!("{slug} 有 {failed_runs} 次失败的 GitHub Actions。点击查看。"),
                     theme::accent_soft(),
                     theme::error(),
                     IconName::TriangleAlert,
@@ -400,20 +391,17 @@ impl super::Chamber {
             } else if let Some(issues) = &self.github_issues {
                 if !issues.is_empty() {
                     (
-                        format!("GH: {} issues", issues.len()),
-                        format!(
-                            "{slug} has {} open issue(s). Click to inspect.",
-                            issues.len()
-                        ),
+                        format!("GH：{} 个议题", issues.len()),
+                        format!("{slug} 有 {} 个未关闭议题。点击查看。", issues.len()),
                         theme::accent_soft(),
                         theme::accent(),
                         IconName::Inbox,
                     )
                 } else if info.ahead > 0 || info.behind > 0 {
                     (
-                        format!("GH: {}↑ {}↓", info.ahead, info.behind),
+                        format!("GH：{}↑ {}↓", info.ahead, info.behind),
                         format!(
-                            "{slug} is {} commits ahead, {} behind origin. Click to inspect.",
+                            "{slug} 领先 {} 个提交，落后 origin {} 个。点击查看。",
                             info.ahead, info.behind
                         ),
                         theme::bg_surface_raised(),
@@ -422,8 +410,8 @@ impl super::Chamber {
                     )
                 } else {
                     (
-                        "GH: Synced".to_string(),
-                        format!("{slug} is up to date. Click to view GitHub activity."),
+                        "GH：已同步".to_string(),
+                        format!("{slug} 已是最新。点击查看 GitHub 动态。"),
                         theme::bg_surface_raised(),
                         theme::text_muted(),
                         IconName::CircleCheck,
@@ -431,9 +419,9 @@ impl super::Chamber {
                 }
             } else if info.ahead > 0 || info.behind > 0 {
                 (
-                    format!("GH: {}↑ {}↓", info.ahead, info.behind),
+                    format!("GH：{}↑ {}↓", info.ahead, info.behind),
                     format!(
-                        "{slug} is {} commits ahead, {} behind origin. Click to inspect.",
+                        "{slug} 领先 {} 个提交，落后 origin {} 个。点击查看。",
                         info.ahead, info.behind
                     ),
                     theme::bg_surface_raised(),
@@ -442,8 +430,8 @@ impl super::Chamber {
                 )
             } else {
                 (
-                    "GitHub: Connected".to_string(),
-                    format!("{slug} connected. Click to view GitHub activity."),
+                    "GitHub：已连接".to_string(),
+                    format!("{slug} 已连接。点击查看 GitHub 动态。"),
                     theme::bg_surface_raised(),
                     theme::text_muted(),
                     IconName::Globe,
@@ -451,7 +439,7 @@ impl super::Chamber {
             }
         } else {
             let name = if info.remote_name.is_empty() {
-                "Remote"
+                "远程"
             } else {
                 &info.remote_name
             };
@@ -459,7 +447,7 @@ impl super::Chamber {
                 (
                     format!("{name}: {}↑ {}↓", info.ahead, info.behind),
                     format!(
-                        "{name} is {} commits ahead, {} behind origin. Click to inspect.",
+                        "{name} 领先 {} 个提交，落后 origin {} 个。点击查看。",
                         info.ahead, info.behind
                     ),
                     theme::bg_surface_raised(),
@@ -468,8 +456,8 @@ impl super::Chamber {
                 )
             } else {
                 (
-                    format!("{name}: Synced"),
-                    format!("{name} is up to date. Click to inspect."),
+                    format!("{name}：已同步"),
+                    format!("{name} 已是最新。点击查看。"),
                     theme::bg_surface_raised(),
                     theme::text_muted(),
                     IconName::CircleCheck,

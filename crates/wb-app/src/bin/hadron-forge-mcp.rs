@@ -4,13 +4,17 @@
 //! 宿主工具。ACP 座位直接拉起本进程；Claude / Copilot / Codex / OpenCode / Pi
 //! 的 CLI 座位经 PATH shim 读到同一份配置。
 //! 工作台工具经 `update_store` 改磁盘快照，界面在保存或 tick 时合并回来。
+//!
+//! ACP 只把名字以 `hadron_forge_` 开头的 MCP 工具当成 forge 调用。`Write` 档会
+//! 放行 forge、拒绝其它命令，所以这里列出的宿主工具带 `hadron_forge_wb_` 前缀；
+//! 调用时仍接受原来的 `task_create` 这类名字。
 
 #[path = "../host_bridge.rs"]
 mod host_bridge;
 
 use hadron_forge::file::{ExternalAccess, ExternalRoot};
 use hadron_forge_mcp::tools::ForgeMcpServer;
-use host_bridge::dispatch_host_tool;
+use host_bridge::dispatch_host_tool_enforcing_mode;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ContentBlock, ListToolsResult, PaginatedRequestParams,
     ServerInfo, Tool,
@@ -23,6 +27,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use wb_domain::{ToolSpec, builtin_host_tools};
 
+/// ACP `Write` 只放行 `hadron_forge_*`。工作台工具加上这段前缀，避免被当成普通命令拒绝。
+const HOST_TOOL_MCP_PREFIX: &str = "hadron_forge_wb_";
+
+fn canonical_host_tool_name(name: &str) -> &str {
+    name.strip_prefix(HOST_TOOL_MCP_PREFIX).unwrap_or(name)
+}
+
+fn mcp_host_tool_name(name: &str) -> String {
+    format!("{HOST_TOOL_MCP_PREFIX}{name}")
+}
+
 struct WorkbenchForge {
     forge: ForgeMcpServer,
     root: String,
@@ -31,7 +46,8 @@ struct WorkbenchForge {
 
 impl WorkbenchForge {
     fn host_tool(&self, name: &str) -> Option<&ToolSpec> {
-        self.host_tools.iter().find(|tool| tool.name == name)
+        let canonical = canonical_host_tool_name(name);
+        self.host_tools.iter().find(|tool| tool.name == canonical)
     }
 }
 
@@ -64,18 +80,19 @@ impl ServerHandler for WorkbenchForge {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
-        if self.host_tool(request.name.as_ref()).is_some() {
+        if let Some(spec) = self.host_tool(request.name.as_ref()) {
             let root = self.root.clone();
-            let name = request.name.to_string();
+            let name = spec.name.clone();
             let args = request
                 .arguments
                 .clone()
                 .map(Value::Object)
                 .unwrap_or_else(|| json!({}));
-            let outcome =
-                tokio::task::spawn_blocking(move || dispatch_host_tool(&root, &name, &args))
-                    .await
-                    .unwrap_or_else(|err| Err(format!("工作台工具中断：{err}")));
+            let outcome = tokio::task::spawn_blocking(move || {
+                dispatch_host_tool_enforcing_mode(&root, &name, &args)
+            })
+            .await
+            .unwrap_or_else(|err| Err(format!("工作台工具中断：{err}")));
             return Ok(tool_text(outcome));
         }
         self.forge.call_tool(request, context).await
@@ -85,7 +102,7 @@ impl ServerHandler for WorkbenchForge {
 fn tool_from_spec(spec: &ToolSpec) -> Tool {
     let schema = spec.parameters.as_object().cloned().unwrap_or_default();
     Tool::new(
-        spec.name.clone(),
+        mcp_host_tool_name(&spec.name),
         spec.description.clone(),
         Arc::new(schema),
     )
@@ -192,7 +209,21 @@ mod tests {
     }
 
     #[test]
-    fn ask_mode_blocks_local_quark_host_writes() {
+    fn mcp_lists_host_tools_with_forge_prefix() {
+        assert_eq!(
+            mcp_host_tool_name("task_create"),
+            "hadron_forge_wb_task_create"
+        );
+        assert_eq!(
+            canonical_host_tool_name("hadron_forge_wb_task_create"),
+            "task_create"
+        );
+        assert_eq!(canonical_host_tool_name("task_create"), "task_create");
+        assert!(mcp_host_tool_name("task_create").starts_with("hadron_forge_"));
+    }
+
+    #[test]
+    fn ask_mode_blocks_host_writes() {
         let repo = temp_repo("gate");
         let err = dispatch_host_tool_enforcing_mode(
             repo.to_str().unwrap(),

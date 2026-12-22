@@ -61,7 +61,7 @@ impl Chamber {
                                             .text_sm()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::accent())
-                                            .child("Quick REPL & Tool Scratchpad"),
+                                            .child("快速命令与工具草稿"),
                                     )
                                     .child(
                                         div()
@@ -76,7 +76,7 @@ impl Chamber {
                                     .text_xs()
                                     .text_color(theme::text_muted())
                                     .hover(|s| s.text_color(theme::text()))
-                                    .child("Esc to close")
+                                    .child("Esc 关闭")
                                     .on_mouse_down(
                                         gpui_kit::MouseButton::Left,
                                         cx.listener(|this, _, _, cx| {
@@ -91,7 +91,7 @@ impl Chamber {
                     .child(
                         h_flex().justify_end().gap_2().child(
                             Button::new("repl-eval")
-                                .label("Evaluate")
+                                .label("执行")
                                 .primary()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.execute_repl_query(window, cx);

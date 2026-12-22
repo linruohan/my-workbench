@@ -26,14 +26,14 @@ impl Chamber {
                                     .font_semibold()
                                     .text_sm()
                                     .text_color(cx.theme().foreground)
-                                    .child("Shared Artifact Bus"),
+                                    .child("共享产物总线"),
                             ),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("{} artifacts", artifacts.len())),
+                            .child(format!("{} 个产物", artifacts.len())),
                     ),
             )
             .child(
@@ -44,7 +44,7 @@ impl Chamber {
                         .items_center()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child("No typed artifacts published yet. Quarks can publish diagrams, plans, OpenAPI contracts, and diffs via Lattice Artifact Bus.")
+                        .child("还没有发布带类型的产物。座位可以通过 Lattice 产物总线发布图表、计划、OpenAPI 契约和差异。")
                 } else {
                     v_flex()
                         .gap_2()
@@ -85,7 +85,7 @@ impl Chamber {
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(format!("by {} · {}", artifact.author, artifact.kind)),
+                                .child(format!("作者 {} · {}", artifact.author, artifact.kind)),
                         ),
                 ),
             )

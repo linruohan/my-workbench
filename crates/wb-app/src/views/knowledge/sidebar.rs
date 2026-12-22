@@ -26,7 +26,7 @@ impl KnowledgePane {
                     .h_full()
                     .border_r_1()
                     .border_color(border)
-                    .bg(cx.theme().sidebar)
+                    .bg(style::panel(cx))
                     .p_3()
                     .gap_2()
                     .child(

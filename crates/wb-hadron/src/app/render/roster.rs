@@ -48,8 +48,8 @@ impl super::Chamber {
 
         if sorted_quarks.is_empty() {
             let empty_msg = match selected_tab {
-                RosterTab::Active => "no active quarks",
-                RosterTab::All => "no quarks yet",
+                RosterTab::Active => "没有活动中的座位",
+                RosterTab::All => "还没有座位",
             };
             rows = rows.child(
                 div()
@@ -119,12 +119,10 @@ impl super::Chamber {
                     .id("nucleus-over-budget-warning")
                     .text_xs()
                     .text_color(theme::quark_state(QuarkState::Waiting))
-                    .child("⚠ over budget")
+                    .child("⚠ 超出预算")
                     .tooltip(|window, cx| {
-                        Tooltip::new(
-                            ".hadron/nucleus/index.md exceeds 32 KiB and is truncated in prompts",
-                        )
-                        .build(window, cx)
+                        Tooltip::new(".hadron/nucleus/index.md 超过 32 KiB，写入提示时会被截断")
+                            .build(window, cx)
                     }),
             );
         }
@@ -302,7 +300,7 @@ impl super::Chamber {
                             .border_color(theme::halo_active().opacity(0.4))
                             .text_color(theme::halo_active())
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child("gating"),
+                            .child("门禁中"),
                     )
                 })
                 .when(!is_gating && has_unmerged_branch, |this| {
@@ -327,16 +325,16 @@ impl super::Chamber {
             let detail_str = if raw.is_empty() || raw == "thinking" {
                 active_task
                     .map(|t| widgets::humanize_activity_detail(&t.title))
-                    .unwrap_or_else(|| act.doing.label().to_string())
+                    .unwrap_or_else(|| widgets::doing_label_zh(act.doing).to_string())
             } else {
                 widgets::humanize_activity_detail(raw)
             };
             let (badge_color, badge_lbl) = match act.doing {
-                hadron_lattice::live::Doing::Thinking => (theme::halo_reasoning(), "thinking"),
-                hadron_lattice::live::Doing::Working => (theme::halo_active(), "exec"),
-                hadron_lattice::live::Doing::Planning => (theme::halo_active(), "plan"),
-                hadron_lattice::live::Doing::Speaking => (theme::halo_reasoning(), "speaking"),
-                hadron_lattice::live::Doing::Gating => (theme::halo_active(), "gating"),
+                hadron_lattice::live::Doing::Thinking => (theme::halo_reasoning(), "思考"),
+                hadron_lattice::live::Doing::Working => (theme::halo_active(), "执行"),
+                hadron_lattice::live::Doing::Planning => (theme::halo_active(), "规划"),
+                hadron_lattice::live::Doing::Speaking => (theme::halo_reasoning(), "回复"),
+                hadron_lattice::live::Doing::Gating => (theme::halo_active(), "门禁"),
             };
             Some(
                 h_flex()
@@ -391,7 +389,7 @@ impl super::Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(badge_color)
-                            .child("active"),
+                            .child("活动"),
                     )
                     .child(
                         div()
@@ -482,7 +480,7 @@ impl super::Chamber {
                 move |mut menu, _, _| {
                     let qid1 = qid_str.clone();
                     let view1 = view.clone();
-                    menu = menu.item(PopupMenuItem::new("Info").on_click(move |_, window, cx| {
+                    menu = menu.item(PopupMenuItem::new("详情").on_click(move |_, window, cx| {
                         view1.update(cx, |this, cx| {
                             this.handle_context_menu_action(
                                 ContextMenuAction::QuarkInfo(qid1.clone()),
@@ -494,8 +492,8 @@ impl super::Chamber {
                     if is_acp {
                         let qid_r = qid_str.clone();
                         let view_r = view.clone();
-                        menu = menu.item(PopupMenuItem::new("Restart").on_click(
-                            move |_, window, cx| {
+                        menu =
+                            menu.item(PopupMenuItem::new("重启").on_click(move |_, window, cx| {
                                 view_r.update(cx, |this, cx| {
                                     this.handle_context_menu_action(
                                         ContextMenuAction::RestartQuark(qid_r.clone()),
@@ -503,12 +501,11 @@ impl super::Chamber {
                                     );
                                 });
                                 window.refresh();
-                            },
-                        ));
+                            }));
                     }
                     let qid2 = qid_str.clone();
                     let view2 = view.clone();
-                    let toggle_lbl = if is_enabled { "Disable" } else { "Enable" };
+                    let toggle_lbl = if is_enabled { "停用" } else { "启用" };
                     menu = menu.item(PopupMenuItem::new(toggle_lbl).on_click(
                         move |_, window, cx| {
                             view2.update(cx, |this, cx| {
@@ -523,7 +520,7 @@ impl super::Chamber {
                     if !is_adopted {
                         let qid3 = qid_str.clone();
                         let view3 = view.clone();
-                        menu = menu.item(PopupMenuItem::new("Adopt").on_click(
+                        menu = menu.item(PopupMenuItem::new("纳入仓库").on_click(
                             move |_, window, cx| {
                                 view3.update(cx, |this, cx| {
                                     this.handle_context_menu_action(
@@ -538,7 +535,7 @@ impl super::Chamber {
                     if !is_adopted || r_flavor == Some(hadron_lattice::Flavor::Worker) {
                         let qid4 = qid_str.clone();
                         let view4 = view.clone();
-                        menu = menu.item(PopupMenuItem::new("Make Orchestrator").on_click(
+                        menu = menu.item(PopupMenuItem::new("设为编排者").on_click(
                             move |_, window, cx| {
                                 view4.update(cx, |this, cx| {
                                     this.handle_context_menu_action(
@@ -555,16 +552,15 @@ impl super::Chamber {
                     }
                     let qid5 = qid_str.clone();
                     let view5 = view.clone();
-                    menu =
-                        menu.item(PopupMenuItem::new("Remove").on_click(move |_, window, cx| {
-                            view5.update(cx, |this, cx| {
-                                this.handle_context_menu_action(
-                                    ContextMenuAction::RemoveQuark(qid5.clone()),
-                                    cx,
-                                );
-                            });
-                            window.refresh();
-                        }));
+                    menu = menu.item(PopupMenuItem::new("移除").on_click(move |_, window, cx| {
+                        view5.update(cx, |this, cx| {
+                            this.handle_context_menu_action(
+                                ContextMenuAction::RemoveQuark(qid5.clone()),
+                                cx,
+                            );
+                        });
+                        window.refresh();
+                    }));
                     menu
                 }
             })
@@ -636,7 +632,7 @@ impl super::Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("F6 Posture"),
+                            .child("F6 权限"),
                     ),
             )
             .child(
@@ -672,7 +668,7 @@ impl super::Chamber {
             .hover(|s| s.bg(theme::bg_surface()))
             .active(|s| s.opacity(0.7))
             .child(Icon::new(IconName::Cpu).small())
-            .when(!icon_only, |this| this.child("Processes"))
+            .when(!icon_only, |this| this.child("进程"))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_process_manager(cx)))
     }
 }
@@ -739,18 +735,18 @@ mod tests {
                              flavor: Option<Flavor>|
          -> Vec<&'static str> {
             let is_acp = matches!(transport, Transport::Acp);
-            let enable_str = if enabled { "Disable" } else { "Enable" };
-            let mut items = vec!["Info"];
+            let enable_str = if enabled { "停用" } else { "启用" };
+            let mut items = vec!["详情"];
             if is_acp {
-                items.push("Restart");
+                items.push("重启");
             }
             if !adopted {
-                items.push("Adopt into repo");
+                items.push("纳入仓库");
                 return items;
             }
             items.push(enable_str);
             if let Some(Flavor::Worker) = flavor {
-                items.push("Make Orchestrator");
+                items.push("设为编排者");
             }
             items
         };
@@ -758,37 +754,37 @@ mod tests {
         // 1. Unadopted ACP Worker (Enabled) -> Info, Restart, Adopt into repo
         assert_eq!(
             resolve_items(Transport::Acp, false, true, Some(Flavor::Worker)),
-            vec!["Info", "Restart", "Adopt into repo"]
+            vec!["详情", "重启", "纳入仓库"]
         );
 
         // 2. Unadopted CLI Worker (Enabled) -> Info, Adopt into repo (No Restart for non-ACP)
         assert_eq!(
             resolve_items(Transport::Cli, false, true, Some(Flavor::Worker)),
-            vec!["Info", "Adopt into repo"]
+            vec!["详情", "纳入仓库"]
         );
 
         // 3. Adopted ACP Worker (Enabled) -> Info, Restart, Disable, Make Orchestrator
         assert_eq!(
             resolve_items(Transport::Acp, true, true, Some(Flavor::Worker)),
-            vec!["Info", "Restart", "Disable", "Make Orchestrator"]
+            vec!["详情", "重启", "停用", "设为编排者"]
         );
 
         // 4. Adopted ACP Worker (Disabled) -> Info, Restart, Enable, Make Orchestrator
         assert_eq!(
             resolve_items(Transport::Acp, true, false, Some(Flavor::Worker)),
-            vec!["Info", "Restart", "Enable", "Make Orchestrator"]
+            vec!["详情", "重启", "启用", "设为编排者"]
         );
 
         // 5. Adopted ACP Orchestrator (Enabled) -> Info, Restart, Disable (No Make Orchestrator)
         assert_eq!(
             resolve_items(Transport::Acp, true, true, Some(Flavor::Orchestrator)),
-            vec!["Info", "Restart", "Disable"]
+            vec!["详情", "重启", "停用"]
         );
 
         // 6. Adopted SDK Worker (Enabled) -> Info, Disable, Make Orchestrator (No Restart for SDK)
         assert_eq!(
             resolve_items(Transport::Sdk, true, true, Some(Flavor::Worker)),
-            vec!["Info", "Disable", "Make Orchestrator"]
+            vec!["详情", "停用", "设为编排者"]
         );
     }
 

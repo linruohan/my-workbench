@@ -76,7 +76,7 @@ fn session_tab(
         .id(SharedString::from(format!("session-tab-{index}")))
         .flex_none()
         .h(px(26.))
-        .max_w(px(200.))
+        .max_w(px(240.))
         .items_center()
         .gap_1()
         .pl_2()

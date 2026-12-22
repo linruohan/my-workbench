@@ -155,7 +155,7 @@ impl Chamber {
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text_secondary())
                             .child(format!(
-                                "Interactive Wireframe Elements ({}) · Center Hit: {center_hit}",
+                                "交互线框元素（{}）· 中心命中：{center_hit}",
                                 self.interactive_canvas.elements.len()
                             )),
                     )
@@ -169,7 +169,7 @@ impl Chamber {
                             .bg(theme::bg_surface())
                             .text_color(theme::text_muted())
                             .hover(|s| s.text_color(theme::text()))
-                            .child("Clear Canvas")
+                            .child("清空画布")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.interactive_canvas.clear();
                                 cx.notify();

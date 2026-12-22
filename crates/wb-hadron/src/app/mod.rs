@@ -1236,7 +1236,7 @@ impl Chamber {
         let selector_search = cx.new(|cx| {
             InputState::new(window, cx)
                 .submit_on_enter(true)
-                .placeholder("Search recent projects…")
+                .placeholder("搜索最近的项目…")
         });
 
         // No `completion_provider`: the fork's LSP menu is drawn with `deferred()`
@@ -1247,56 +1247,54 @@ impl Chamber {
             TextareaState::new(window, cx)
                 .auto_grow(1, 12)
                 .submit_on_enter(true)
-                .placeholder("Type @quark a message…  (Enter to send · Shift+Enter for newline)")
+                .placeholder("给座位发消息…（Enter 发送 · Shift+Enter 换行）")
         });
         let _input_sub = cx.subscribe_in(&input, window, Self::on_input_submit);
 
         let log_search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search events…  (@actor, to:@target, text)")
+            InputState::new(window, cx).placeholder("搜索事件…（@actor、to:@target、正文）")
         });
 
         let repl_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Type /command, ?note query, or tool:name (Enter to run)…")
+                .placeholder("输入 /命令、?笔记查询，或 tool:名称（Enter 执行）…")
         });
 
         let file_tree_op_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .submit_on_enter(true)
-                .placeholder("Enter file or folder name…")
+                .placeholder("输入文件或文件夹名…")
         });
         let file_tree_filter_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter files…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("过滤文件…"));
 
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
 
-        let settings_name = cx.new(|cx| InputState::new(window, cx).placeholder("Display name"));
+        let settings_name = cx.new(|cx| InputState::new(window, cx).placeholder("显示名称"));
         let settings_path =
             cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/image.png"));
-        let settings_model =
-            cx.new(|cx| InputState::new(window, cx).placeholder("inherit catalogue default"));
+        let settings_model = cx.new(|cx| InputState::new(window, cx).placeholder("沿用目录默认值"));
         let settings_effort =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. low, standard, high"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 low、standard、high"));
         let settings_mode_config =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. architect, code, ask"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 architect、code、ask"));
         let settings_new_role = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Enter skill name (e.g. security-auditor)...")
+            InputState::new(window, cx).placeholder("输入技能名（例如 security-auditor）…")
         });
         let settings_deny_skills = cx
-            .new(|cx| InputState::new(window, cx).placeholder("e.g. writing-plans, brainstorming"));
+            .new(|cx| InputState::new(window, cx).placeholder("例如 writing-plans、brainstorming"));
         let settings_energy_limit =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. 500000 (blank = default)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 500000（留空 = 默认）"));
         let settings_temperature = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("e.g. 0.1 for code, 0.8 for creative (blank = default)")
+            InputState::new(window, cx).placeholder("例如写代码 0.1、创意 0.8（留空 = 默认）")
         });
         let settings_top_p =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. 0.95 (blank = default)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 0.95（留空 = 默认）"));
         let settings_max_tokens =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. 4096 (blank = default)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 4096（留空 = 默认）"));
         let settings_max_exchanges =
-            cx.new(|cx| InputState::new(window, cx).placeholder("12 (default)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("12（默认）"));
         let settings_secret_var =
             cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_SECRET_VAR));
         // `.masked(true)`: a password field — the stored value is never rendered back
@@ -1304,100 +1302,58 @@ impl Chamber {
         let settings_secret_value = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("value (write-only)")
+                .placeholder("密钥值（只写）")
         });
-        let preset_filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search providers…"));
-        let custom_cli_vendor = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. ollama"));
+        let preset_filter = cx.new(|cx| InputState::new(window, cx).placeholder("搜索座位…"));
+        let custom_cli_vendor = cx.new(|cx| InputState::new(window, cx).placeholder("例如 ollama"));
         let custom_cli_program = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. ollama or /usr/local/bin/mytool")
+            InputState::new(window, cx).placeholder("例如 ollama 或 /usr/local/bin/mytool")
         });
-        let custom_cli_args = cx
-            .new(|cx| InputState::new(window, cx).placeholder("space-separated, e.g. run llama3"));
-        let acp_program = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. npx, opencode, or an absolute path")
-        });
+        let custom_cli_args =
+            cx.new(|cx| InputState::new(window, cx).placeholder("空格分隔，例如 run llama3"));
+        let acp_program =
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 npx、opencode，或绝对路径"));
         let acp_args = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("space-separated, e.g. -y @scope/agent@latest")
+            InputState::new(window, cx).placeholder("空格分隔，例如 -y @scope/agent@latest")
         });
         let local_base_url =
             cx.new(|cx| InputState::new(window, cx).placeholder("http://localhost:11434"));
         let local_api_key = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("sk-… (write-only)")
+                .placeholder("sk-…（只写）")
         });
         let acp_model_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Inherit", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(true)
+            SelectState::new(create_model_delegate("沿用", &[], None), None, window, cx)
+                .searchable(true)
         });
         let http_model_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Inherit", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(true)
+            SelectState::new(create_model_delegate("沿用", &[], None), None, window, cx)
+                .searchable(true)
         });
         let general_model_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Inherit", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(true)
+            SelectState::new(create_model_delegate("沿用", &[], None), None, window, cx)
+                .searchable(true)
         });
         let wizard_model_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Default", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(true)
+            SelectState::new(create_model_delegate("默认", &[], None), None, window, cx)
+                .searchable(true)
         });
         let mode_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Default", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(false)
+            SelectState::new(create_model_delegate("默认", &[], None), None, window, cx)
+                .searchable(false)
         });
         let effort_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Inherit", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(false)
+            SelectState::new(create_model_delegate("沿用", &[], None), None, window, cx)
+                .searchable(false)
         });
         let info_model_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Inherit", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(true)
+            SelectState::new(create_model_delegate("沿用", &[], None), None, window, cx)
+                .searchable(true)
         });
         let info_effort_select_state = cx.new(|cx| {
-            SelectState::new(
-                create_model_delegate("Inherit", &[], None),
-                None,
-                window,
-                cx,
-            )
-            .searchable(false)
+            SelectState::new(create_model_delegate("沿用", &[], None), None, window, cx)
+                .searchable(false)
         });
         let default_mode_select_state = cx.new(|cx| {
             SelectState::new(
@@ -1445,11 +1401,7 @@ impl Chamber {
         });
         let merge_strategy_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate(
-                    "Fast-forward",
-                    &["Squash commit".into(), "GitHub PR mirror".into()],
-                    None,
-                ),
+                create_model_delegate("快进", &["压缩提交".into(), "GitHub PR 镜像".into()], None),
                 None,
                 window,
                 cx,
@@ -1467,7 +1419,7 @@ impl Chamber {
         });
         let accent_choice_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate("Amethyst (Default)", &[], None),
+                create_model_delegate("紫晶（默认）", &[], None),
                 None,
                 window,
                 cx,
@@ -1476,7 +1428,7 @@ impl Chamber {
         });
         let ui_font_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate("Noto Sans (Default)", &[], None),
+                create_model_delegate("Noto Sans（默认）", &[], None),
                 None,
                 window,
                 cx,
@@ -1485,7 +1437,7 @@ impl Chamber {
         });
         let ui_font_size_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate("14px (Default)", &[], None),
+                create_model_delegate("14px（默认）", &[], None),
                 None,
                 window,
                 cx,
@@ -1494,7 +1446,7 @@ impl Chamber {
         });
         let mono_font_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate("Cascadia Code (Default)", &[], None),
+                create_model_delegate("Cascadia Code（默认）", &[], None),
                 None,
                 window,
                 cx,
@@ -1503,7 +1455,7 @@ impl Chamber {
         });
         let mono_font_size_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate("13px (Default)", &[], None),
+                create_model_delegate("13px（默认）", &[], None),
                 None,
                 window,
                 cx,
@@ -1512,11 +1464,7 @@ impl Chamber {
         });
         let chat_density_select_state = cx.new(|cx| {
             SelectState::new(
-                create_model_delegate(
-                    "Comfortable (Standard Spacing)",
-                    &["Compact (Dense View)".into()],
-                    None,
-                ),
+                create_model_delegate("舒适（标准间距）", &["紧凑（密集视图）".into()], None),
                 None,
                 window,
                 cx,
@@ -1526,8 +1474,8 @@ impl Chamber {
         let timestamp_format_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "24-Hour (15:04:05)",
-                    &["12-Hour (3:04:05 PM)".into(), "Relative (2m ago)".into()],
+                    "24 小时制（15:04:05）",
+                    &["12 小时制（3:04:05 PM）".into(), "相对（2 分钟前）".into()],
                     None,
                 ),
                 None,
@@ -1539,11 +1487,8 @@ impl Chamber {
         let cursor_style_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "Beam (Vertical Line)",
-                    &[
-                        "Block (Full Rectangle)".into(),
-                        "Underline (Bottom Bar)".into(),
-                    ],
+                    "竖线（I 形）",
+                    &["方块（整格）".into(), "下划线（底栏）".into()],
                     None,
                 ),
                 None,
@@ -1555,12 +1500,12 @@ impl Chamber {
         let scrollback_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "5,000 lines (Default)",
+                    "5,000 行（默认）",
                     &[
-                        "1,000 lines".into(),
-                        "2,500 lines".into(),
-                        "10,000 lines".into(),
-                        "50,000 lines".into(),
+                        "1,000 行".into(),
+                        "2,500 行".into(),
+                        "10,000 行".into(),
+                        "50,000 行".into(),
                     ],
                     None,
                 ),
@@ -1573,7 +1518,7 @@ impl Chamber {
         let volume_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "50% (Default)",
+                    "50%（默认）",
                     &["10%".into(), "25%".into(), "75%".into(), "100%".into()],
                     None,
                 ),
@@ -1586,11 +1531,11 @@ impl Chamber {
         let sound_theme_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "Classic (Harmonic Chimes)",
+                    "经典（谐波钟声）",
                     &[
-                        "Synth (Electronic FM Blips)".into(),
-                        "Minimal (Soft Clicks & Pops)".into(),
-                        "Retro 8-Bit (Arcade Bleeps)".into(),
+                        "合成（电子 FM 短音）".into(),
+                        "极简（轻点击与轻弹）".into(),
+                        "复古 8 位（街机哔声）".into(),
                     ],
                     None,
                 ),
@@ -1603,12 +1548,12 @@ impl Chamber {
         let turn_deadline_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "15 minutes (Default)",
+                    "15 分钟（默认）",
                     &[
-                        "5 minutes".into(),
-                        "30 minutes".into(),
-                        "45 minutes".into(),
-                        "60 minutes".into(),
+                        "5 分钟".into(),
+                        "30 分钟".into(),
+                        "45 分钟".into(),
+                        "60 分钟".into(),
                     ],
                     None,
                 ),
@@ -1621,8 +1566,8 @@ impl Chamber {
         let max_turn_wall_clock_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "4 hours (Default)",
-                    &["1 hour".into(), "2 hours".into(), "8 hours".into()],
+                    "4 小时（默认）",
+                    &["1 小时".into(), "2 小时".into(), "8 小时".into()],
                     None,
                 ),
                 None,
@@ -1634,8 +1579,8 @@ impl Chamber {
         let repo_monitor_interval_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "5 minutes (Default)",
-                    &["1 minute".into(), "15 minutes".into(), "30 minutes".into()],
+                    "5 分钟（默认）",
+                    &["1 分钟".into(), "15 分钟".into(), "30 分钟".into()],
                     None,
                 ),
                 None,
@@ -1647,8 +1592,8 @@ impl Chamber {
         let sandbox_mode_select_state = cx.new(|cx| {
             SelectState::new(
                 create_model_delegate(
-                    "Worktree Only",
-                    &["Strict (Offline)".into(), "Off (Host Direct)".into()],
+                    "仅工作树",
+                    &["严格（离线）".into(), "关闭（主机直连）".into()],
                     None,
                 ),
                 None,
@@ -1658,18 +1603,17 @@ impl Chamber {
             .searchable(false)
         });
         let settings_terminal_shell = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. /bin/zsh, pwsh (blank = default)")
+            InputState::new(window, cx).placeholder("例如 /bin/zsh、pwsh（留空 = 默认）")
         });
-        let settings_git_author_name = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. Jane Doe (blank = git config)")
-        });
+        let settings_git_author_name = cx
+            .new(|cx| InputState::new(window, cx).placeholder("例如 Jane Doe（留空 = git 配置）"));
         let settings_git_author_email = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. jane@example.com (blank = git config)")
+            InputState::new(window, cx).placeholder("例如 jane@example.com（留空 = git 配置）")
         });
         let settings_schedule_id =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. weekly-security-audit"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("例如 weekly-security-audit"));
         let settings_schedule_cron = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("e.g. @daily or 0 9 * * 1-5");
+            let mut s = InputState::new(window, cx).placeholder("例如 @daily 或 0 9 * * 1-5");
             s.set_value("@daily", window, cx);
             s
         });
@@ -1680,15 +1624,14 @@ impl Chamber {
         });
         let settings_schedule_prompt = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Task instructions saved to .hadron/schedules/tasks/<id>/TASK.md...")
+                .placeholder("任务说明会保存到 .hadron/schedules/tasks/<id>/TASK.md…")
         });
         let custom_cli_model =
-            cx.new(|cx| InputState::new(window, cx).placeholder("model name (optional)"));
-        let custom_cli_flag = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. --prompt (blank = positional)")
-        });
+            cx.new(|cx| InputState::new(window, cx).placeholder("模型名（可选）"));
+        let custom_cli_flag = cx
+            .new(|cx| InputState::new(window, cx).placeholder("例如 --prompt（留空 = 位置参数）"));
         let color_picker = cx.new(|cx| ColorPickerState::new(window, cx));
-        let theme_name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Theme Name"));
+        let theme_name_input = cx.new(|cx| InputState::new(window, cx).placeholder("主题名称"));
         let theme_color_hex_input = cx.new(|cx| InputState::new(window, cx).placeholder("#rrggbb"));
         let theme_color_picker = cx.new(|cx| ColorPickerState::new(window, cx));
         // Repaint the Settings overlay on every edit so its preview is live.
@@ -1909,8 +1852,8 @@ impl Chamber {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
                     let strategy = match val {
-                        "Squash commit" => hadron_lattice::MergeStrategy::Squash,
-                        "GitHub PR mirror" => hadron_lattice::MergeStrategy::GitHubPr,
+                        "压缩提交" => hadron_lattice::MergeStrategy::Squash,
+                        "GitHub PR 镜像" => hadron_lattice::MergeStrategy::GitHubPr,
                         _ => hadron_lattice::MergeStrategy::FastForward,
                     };
                     this.team.merge_strategy = Some(strategy);
@@ -1924,7 +1867,10 @@ impl Chamber {
                 |this, _, event: &SelectEvent<ModelSelectDelegate>, _window, cx| {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
-                    if let Some(custom_name) = val.strip_prefix("Custom: ") {
+                    if let Some(custom_name) = val
+                        .strip_prefix("自定义：")
+                        .or_else(|| val.strip_prefix("Custom: "))
+                    {
                         let custom_themes = theme::load_custom_themes();
                         if let Some(found) =
                             custom_themes.into_iter().find(|t| t.name == custom_name)
@@ -1939,7 +1885,7 @@ impl Chamber {
                     let _ = config::save(&this.prefs);
                     Self::apply_theme_and_typography_for(cx, &this.prefs, !this.embedded);
                     let label = if let Some(c) = &this.prefs.custom_theme {
-                        format!("Custom Theme ({})", c.name)
+                        format!("自定义主题（{}）", c.name)
                     } else {
                         this.prefs
                             .theme_preset
@@ -1949,7 +1895,7 @@ impl Chamber {
                     };
                     this.show_toast(
                         toasts::ToastKind::Success,
-                        format!("Theme set to {label}"),
+                        format!("主题已设为 {label}"),
                         Some(3),
                         cx,
                     );
@@ -1970,7 +1916,7 @@ impl Chamber {
                     let label = accent.unwrap_or_default().label();
                     this.show_toast(
                         toasts::ToastKind::Success,
-                        format!("Accent set to {label}"),
+                        format!("强调色已设为 {label}"),
                         Some(3),
                         cx,
                     );
@@ -1984,7 +1930,11 @@ impl Chamber {
                 |this, _, event: &SelectEvent<ModelSelectDelegate>, _window, cx| {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
-                    if val.is_empty() || val == "Noto Sans (Default)" || val == "Noto Sans" {
+                    if val.is_empty()
+                        || val == "Noto Sans（默认）"
+                        || val == "Noto Sans (Default)"
+                        || val == "Noto Sans"
+                    {
                         this.prefs.ui_font_family = None;
                     } else {
                         this.prefs.ui_font_family = Some(val.to_string());
@@ -2002,7 +1952,8 @@ impl Chamber {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
                     let stripped = val
-                        .strip_suffix("px (Default)")
+                        .strip_suffix("px（默认）")
+                        .or_else(|| val.strip_suffix("px (Default)"))
                         .or_else(|| val.strip_suffix("px"))
                         .unwrap_or(val);
                     if let Ok(sz) = stripped.trim().parse::<f32>() {
@@ -2024,7 +1975,10 @@ impl Chamber {
                 |this, _, event: &SelectEvent<ModelSelectDelegate>, _window, cx| {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
-                    if val.is_empty() || val == "Cascadia Code (Default)" || val == "Cascadia Code"
+                    if val.is_empty()
+                        || val == "Cascadia Code（默认）"
+                        || val == "Cascadia Code (Default)"
+                        || val == "Cascadia Code"
                     {
                         this.prefs.mono_font_family = None;
                     } else {
@@ -2043,7 +1997,8 @@ impl Chamber {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
                     let stripped = val
-                        .strip_suffix("px (Default)")
+                        .strip_suffix("px（默认）")
+                        .or_else(|| val.strip_suffix("px (Default)"))
                         .or_else(|| val.strip_suffix("px"))
                         .unwrap_or(val);
                     if let Ok(sz) = stripped.trim().parse::<f32>() {
@@ -2118,7 +2073,7 @@ impl Chamber {
                     let name = this.theme_name_input.read(cx).value().trim().to_string();
                     if let Some(custom) = &mut this.prefs.custom_theme {
                         custom.name = if name.is_empty() {
-                            "Custom Theme".into()
+                            "自定义主题".into()
                         } else {
                             name
                         };
@@ -2319,9 +2274,9 @@ impl Chamber {
                     let SelectEvent::Confirm(selected) = event;
                     let val = selected.as_ref().map(|v| v.as_ref()).unwrap_or("");
                     if let Some(m) = match val {
-                        "Worktree Only" => Some(hadron_lattice::SandboxMode::WorktreeOnly),
-                        "Strict (Offline)" => Some(hadron_lattice::SandboxMode::Strict),
-                        "Off (Host Direct)" => Some(hadron_lattice::SandboxMode::Off),
+                        "仅工作树" => Some(hadron_lattice::SandboxMode::WorktreeOnly),
+                        "严格（离线）" => Some(hadron_lattice::SandboxMode::Strict),
+                        "关闭（主机直连）" => Some(hadron_lattice::SandboxMode::Off),
                         _ => None,
                     } {
                         this.set_sandbox_mode(m, cx);

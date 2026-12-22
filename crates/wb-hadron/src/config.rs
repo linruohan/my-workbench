@@ -229,9 +229,9 @@ impl StartupBehavior {
 
     pub fn label(&self) -> &'static str {
         match self {
-            StartupBehavior::ProjectSelector => "Project Selector (Welcome screen)",
-            StartupBehavior::ReopenLast => "Reopen Last Project",
-            StartupBehavior::CurrentDir => "Current Working Directory",
+            StartupBehavior::ProjectSelector => "项目选择器（欢迎页）",
+            StartupBehavior::ReopenLast => "重新打开上次项目",
+            StartupBehavior::CurrentDir => "当前工作目录",
         }
     }
 
@@ -309,10 +309,10 @@ impl SoundTheme {
 
     pub fn label(self) -> &'static str {
         match self {
-            SoundTheme::Classic => "Classic (Harmonic Chimes)",
-            SoundTheme::Synth => "Synth (Electronic FM Blips)",
-            SoundTheme::Minimal => "Minimal (Soft Clicks & Pops)",
-            SoundTheme::Retro8Bit => "Retro 8-Bit (Arcade Bleeps)",
+            SoundTheme::Classic => "经典（谐波钟声）",
+            SoundTheme::Synth => "合成（电子 FM 短音）",
+            SoundTheme::Minimal => "极简（轻点击与轻弹）",
+            SoundTheme::Retro8Bit => "复古 8 位（街机哔声）",
         }
     }
 
@@ -327,7 +327,20 @@ impl SoundTheme {
     }
 
     pub fn from_str(s: &str) -> Option<Self> {
-        let clean = s.trim().to_ascii_lowercase();
+        let trimmed = s.trim();
+        if trimmed.contains("经典") || trimmed.contains("谐波") {
+            return Some(SoundTheme::Classic);
+        }
+        if trimmed.contains("合成") || trimmed.contains("电子") {
+            return Some(SoundTheme::Synth);
+        }
+        if trimmed.contains("极简") || trimmed.contains("轻点击") {
+            return Some(SoundTheme::Minimal);
+        }
+        if trimmed.contains("复古") || trimmed.contains("街机") {
+            return Some(SoundTheme::Retro8Bit);
+        }
+        let clean = trimmed.to_ascii_lowercase();
         if clean.starts_with("classic") || clean.contains("harmonic") || clean == "default" {
             Some(SoundTheme::Classic)
         } else if clean.starts_with("synth") || clean.contains("electronic") || clean.contains("fm")
@@ -371,14 +384,24 @@ impl TerminalCursorStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            TerminalCursorStyle::Beam => "Beam (Vertical Line)",
-            TerminalCursorStyle::Block => "Block (Full Rectangle)",
-            TerminalCursorStyle::Underline => "Underline (Bottom Bar)",
+            TerminalCursorStyle::Beam => "竖线（I 形）",
+            TerminalCursorStyle::Block => "方块（整格）",
+            TerminalCursorStyle::Underline => "下划线（底栏）",
         }
     }
 
     pub fn from_str(s: &str) -> Option<Self> {
-        let clean = s.trim().to_ascii_lowercase();
+        let trimmed = s.trim();
+        if trimmed.contains("竖线") {
+            return Some(TerminalCursorStyle::Beam);
+        }
+        if trimmed.contains("方块") {
+            return Some(TerminalCursorStyle::Block);
+        }
+        if trimmed.contains("下划线") {
+            return Some(TerminalCursorStyle::Underline);
+        }
+        let clean = trimmed.to_ascii_lowercase();
         if clean.starts_with("beam") || clean.starts_with("line") || clean.starts_with("vertical") {
             Some(TerminalCursorStyle::Beam)
         } else if clean.starts_with("block")
@@ -412,13 +435,20 @@ impl ChatDensity {
 
     pub fn label(self) -> &'static str {
         match self {
-            ChatDensity::Comfortable => "Comfortable (Standard Spacing)",
-            ChatDensity::Compact => "Compact (Dense View)",
+            ChatDensity::Comfortable => "舒适（标准间距）",
+            ChatDensity::Compact => "紧凑（密集视图）",
         }
     }
 
     pub fn from_str(s: &str) -> Option<Self> {
-        let clean = s.trim().to_ascii_lowercase();
+        let trimmed = s.trim();
+        if trimmed.contains("紧凑") {
+            return Some(ChatDensity::Compact);
+        }
+        if trimmed.contains("舒适") {
+            return Some(ChatDensity::Comfortable);
+        }
+        let clean = trimmed.to_ascii_lowercase();
         if clean.starts_with("compact") || clean == "dense" || clean == "tight" {
             Some(ChatDensity::Compact)
         } else if clean.starts_with("comfortable") || clean == "standard" || clean == "default" {
@@ -449,14 +479,24 @@ impl TimestampFormat {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Clock24h => "24-Hour (15:04:05)",
-            Self::Clock12h => "12-Hour (3:04:05 PM)",
-            Self::Relative => "Relative (2m ago)",
+            Self::Clock24h => "24 小时制（15:04:05）",
+            Self::Clock12h => "12 小时制（3:04:05 PM）",
+            Self::Relative => "相对（2 分钟前）",
         }
     }
 
     pub fn from_str(s: &str) -> Option<Self> {
-        let clean = s.trim().to_ascii_lowercase();
+        let trimmed = s.trim();
+        if trimmed.contains("24 小时") {
+            return Some(TimestampFormat::Clock24h);
+        }
+        if trimmed.contains("12 小时") {
+            return Some(TimestampFormat::Clock12h);
+        }
+        if trimmed.contains("相对") {
+            return Some(TimestampFormat::Relative);
+        }
+        let clean = trimmed.to_ascii_lowercase();
         if clean.starts_with("24")
             || clean.starts_with("clock24")
             || clean.contains("24-hour")
@@ -577,12 +617,12 @@ impl AccentChoice {
 
     pub fn label(self) -> &'static str {
         match self {
-            AccentChoice::Amethyst => "Amethyst",
-            AccentChoice::Sapphire => "Sapphire",
-            AccentChoice::Emerald => "Emerald",
-            AccentChoice::Amber => "Amber",
-            AccentChoice::Rose => "Rose",
-            AccentChoice::Coral => "Coral",
+            AccentChoice::Amethyst => "紫晶",
+            AccentChoice::Sapphire => "蓝宝石",
+            AccentChoice::Emerald => "祖母绿",
+            AccentChoice::Amber => "琥珀",
+            AccentChoice::Rose => "玫瑰",
+            AccentChoice::Coral => "珊瑚",
         }
     }
 
@@ -610,6 +650,15 @@ impl AccentChoice {
     }
 
     pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim() {
+            "紫晶" => return Some(AccentChoice::Amethyst),
+            "蓝宝石" => return Some(AccentChoice::Sapphire),
+            "祖母绿" => return Some(AccentChoice::Emerald),
+            "琥珀" => return Some(AccentChoice::Amber),
+            "玫瑰" => return Some(AccentChoice::Rose),
+            "珊瑚" => return Some(AccentChoice::Coral),
+            _ => {}
+        }
         match s.trim().to_ascii_lowercase().as_str() {
             "amethyst" | "purple" | "veloceon" | "default" => Some(AccentChoice::Amethyst),
             "sapphire" | "blue" | "orchid" => Some(AccentChoice::Sapphire),
@@ -764,7 +813,7 @@ pub struct TextPalette {
     pub primary: String,
     #[serde(default = "default_text_secondary_hex")]
     pub secondary: String,
-    #[serde(default = "default_text_secondary_hex")]
+    #[serde(default = "default_text_muted_hex")]
     pub muted: String,
 }
 
@@ -774,13 +823,16 @@ fn default_text_primary_hex() -> String {
 fn default_text_secondary_hex() -> String {
     "#8e8e8e".to_string()
 }
+fn default_text_muted_hex() -> String {
+    "#6e6e6e".to_string()
+}
 
 impl Default for TextPalette {
     fn default() -> Self {
         Self {
             primary: default_text_primary_hex(),
             secondary: default_text_secondary_hex(),
-            muted: default_text_secondary_hex(),
+            muted: default_text_muted_hex(),
         }
     }
 }
@@ -979,7 +1031,7 @@ impl ThemeDefinition {
             text: TextPalette {
                 primary: "#ededed".into(),
                 secondary: "#8e8e8e".into(),
-                muted: "#8e8e8e".into(),
+                muted: "#6e6e6e".into(),
             },
             syntax: SyntaxPalette::default_dark(),
             terminal: TerminalPalette {
@@ -1019,7 +1071,7 @@ impl ThemeDefinition {
             text: TextPalette {
                 primary: "#ededed".into(),
                 secondary: "#8e8e8e".into(),
-                muted: "#8e8e8e".into(),
+                muted: "#6e6e6e".into(),
             },
             syntax: SyntaxPalette::default_dark(),
             terminal: TerminalPalette {
@@ -1552,7 +1604,7 @@ impl ChamberPrefs {
                     custom.text.secondary = "#8e8e8e".into();
                 }
                 if custom.text.muted.eq_ignore_ascii_case("#8a93a6") {
-                    custom.text.muted = "#8e8e8e".into();
+                    custom.text.muted = "#6e6e6e".into();
                 }
             }
         }
@@ -1593,7 +1645,21 @@ pub fn save_to(path: &Path, prefs: &ChamberPrefs) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(prefs).map_err(std::io::Error::other)?;
-    std::fs::write(path, json)
+    // 本地补丁：先写临时文件再替换，避免写到一半留下半份 chamber.json。
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, &json)?;
+    if std::fs::rename(&tmp, path).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(path);
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            std::fs::write(path, json)?;
+            let _ = std::fs::remove_file(&tmp);
+            Ok(())
+        }
+    }
 }
 
 /// Load from the resolved config path (defaults if unresolved/missing).
@@ -2196,7 +2262,7 @@ mod tests {
         assert_eq!(StartupBehavior::ALL.len(), 3);
         assert_eq!(
             StartupBehavior::ProjectSelector.label(),
-            "Project Selector (Welcome screen)"
+            "项目选择器（欢迎页）"
         );
         assert_eq!(
             StartupBehavior::from_str("project_selector"),

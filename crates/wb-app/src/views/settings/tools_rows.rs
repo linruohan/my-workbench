@@ -108,7 +108,7 @@ pub(super) fn tool_row(
         )
         .child(
             div()
-                .min_w(px(72.))
+                .min_w(px(88.))
                 .pt(px(2.))
                 .text_sm()
                 .text_right()

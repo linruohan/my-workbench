@@ -22,7 +22,7 @@ impl TimedPane {
                         .title(EmptyTitle::new().child("还没有定时任务"))
                         .description(
                             EmptyDescription::new().child(
-                                "点右上角「添加定时任务」。选好计划后点创建，到期会通知你，并在有指令时投递给当前会话。",
+                                "点右上角「添加定时任务」。选好计划后点创建，到期会通知你；有指令时写进当前工作区正在看的会话，并切到那条对话。",
                             ),
                         ),
                 )

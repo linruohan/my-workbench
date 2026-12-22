@@ -348,7 +348,7 @@ DSH：统一协作式取消 + 超时错误映射。
 - 笔记 / 搜索 / 通知 / UI：`note_*`、`search`、`notification_*`、`ui_open`
 - 设置 / 记忆 / MCP / 插件 / 本机工具：`settings_*`、`memory_*`、`mcp_list`、`plugin_list`、`host_tool_*`
 
-这些不属于 DSH `dsh-tool-*` 对照范围，但与 Agent 共用同一套权限与回合管线。主聊天经 `hadron-forge-mcp` 调用它们：ACP 座位直接拉起该进程；Claude / Copilot / Codex / OpenCode / Pi 的 CLI 座位经 PATH shim 注入，绝对路径和按 vendor 识别的改名程序会先收成裸名。HTTP 与 HTTPS LocalQuark 都经 `wb-gluon` 代理补上同一份工具。
+这些不属于 DSH `dsh-tool-*` 对照范围，但与 Agent 共用同一套权限与回合管线。主聊天经 `hadron-forge-mcp` 调用它们：ACP 座位直接拉起该进程；Claude / Copilot / Codex / OpenCode / Pi 的 CLI 座位经 PATH shim 注入，绝对路径和按 vendor 识别的改名程序会先收成裸名。HTTP 与 HTTPS LocalQuark 都经 `wb-gluon` 代理补上同一份工具。MCP 列出时给这些工具加上 `hadron_forge_wb_` 前缀，好让 ACP 的 `Write` 档把它们当成 forge 调用放行；调用时两种名字都认。
 
 ### Rust / GPUI 落地（`wb-agent`）
 

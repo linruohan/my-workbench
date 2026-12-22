@@ -67,6 +67,7 @@ impl TasksPane {
                 .min_w_0()
                 .items_center()
                 .gap_2()
+                .overflow_x_scrollbar()
                 .child(self.header_title(title, cx.theme().primary))
                 .child(div().flex_1())
                 .child(
@@ -78,17 +79,23 @@ impl TasksPane {
                             this.open_task_dialog(None, window, cx);
                         })),
                 )
-                .child(self.mode_button("mode-list", "列表", TasksMode::List, cx))
-                .child(self.mode_button("mode-board", "看板", TasksMode::Board, cx))
-                .child(self.mode_button("mode-calendar", "日历", TasksMode::Calendar, cx))
-                .child(self.mode_button("mode-schedule", "时间表", TasksMode::Schedule, cx))
-                .child(self.mode_button("mode-stats", "统计", TasksMode::Stats, cx))
+                .child(self.mode_switcher(cx))
                 .child(
                     Button::new("rename-project")
                         .small()
+                        .ghost()
                         .label("重命名")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_rename_dialog(window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("archive-project")
+                        .small()
+                        .ghost()
+                        .label("归档")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.archive_active_project(cx);
                         })),
                 )
                 .child(
@@ -98,14 +105,6 @@ impl TasksPane {
                         .label("删除")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.confirm_delete_project(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("archive-project")
-                        .small()
-                        .label("归档")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.archive_active_project(cx);
                         })),
                 )
                 .into_any_element();
@@ -129,11 +128,24 @@ impl TasksPane {
                 row.child(Tag::danger().small().child(format!("逾期 {overdue}")))
             })
             .child(div().flex_1())
+            .child(self.mode_switcher(cx))
+            .into_any_element()
+    }
+
+    fn mode_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .p_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(style::hairline(cx))
+            .bg(style::card(cx))
             .child(self.mode_button("mode-list", "列表", TasksMode::List, cx))
             .child(self.mode_button("mode-board", "看板", TasksMode::Board, cx))
             .child(self.mode_button("mode-calendar", "日历", TasksMode::Calendar, cx))
             .child(self.mode_button("mode-schedule", "时间表", TasksMode::Schedule, cx))
             .child(self.mode_button("mode-stats", "统计", TasksMode::Stats, cx))
-            .into_any_element()
     }
 }

@@ -12,11 +12,11 @@ pub enum BreadcrumbKind {
 impl BreadcrumbKind {
     pub fn label(self) -> &'static str {
         match self {
-            BreadcrumbKind::Plan => "Plan",
-            BreadcrumbKind::File => "File",
-            BreadcrumbKind::Feature => "Feature",
-            BreadcrumbKind::Invariant => "Invariant",
-            BreadcrumbKind::Lesson => "Lesson",
+            BreadcrumbKind::Plan => "计划",
+            BreadcrumbKind::File => "文件",
+            BreadcrumbKind::Feature => "功能",
+            BreadcrumbKind::Invariant => "不变量",
+            BreadcrumbKind::Lesson => "经验",
         }
     }
 
@@ -106,7 +106,7 @@ impl BreadcrumbSummary {
         summary.add_item(
             BreadcrumbKind::Plan,
             plan_name,
-            Some("Active Plan".to_string()),
+            Some("当前计划".to_string()),
             Some(plan_rel_path.to_string()),
         );
 
@@ -117,7 +117,7 @@ impl BreadcrumbSummary {
                 summary.add_item(
                     BreadcrumbKind::Plan,
                     "master.md",
-                    Some("Master Plan".to_string()),
+                    Some("主计划".to_string()),
                     Some(master_path),
                 );
             }
@@ -137,7 +137,7 @@ impl BreadcrumbSummary {
                         summary.add_item(
                             BreadcrumbKind::Plan,
                             sub_name,
-                            Some("Sub-Plan".to_string()),
+                            Some("子计划".to_string()),
                             Some(sub_path),
                         );
                         if summary
@@ -215,7 +215,7 @@ impl BreadcrumbSummary {
                     summary.add_item(
                         BreadcrumbKind::Invariant,
                         label,
-                        Some("Plan Invariant".to_string()),
+                        Some("计划不变量".to_string()),
                         Some(".hadron/nucleus/invariants/always.md".to_string()),
                     );
                     found_constraints += 1;
@@ -234,7 +234,7 @@ impl BreadcrumbSummary {
                         summary.add_item(
                             BreadcrumbKind::Invariant,
                             rest,
-                            Some("Nucleus Invariant".to_string()),
+                            Some("知识库不变量".to_string()),
                             Some(".hadron/nucleus/invariants/always.md".to_string()),
                         );
                         break;
@@ -301,7 +301,7 @@ impl BreadcrumbSummary {
                             summary.add_item(
                                 BreadcrumbKind::Lesson,
                                 slug,
-                                Some("Nucleus Lesson".to_string()),
+                                Some("知识库经验".to_string()),
                                 Some(format!(".hadron/nucleus/notes/{slug}.md")),
                             );
                             break;
@@ -328,7 +328,7 @@ impl BreadcrumbSummary {
             summary.add_item(
                 BreadcrumbKind::Plan,
                 name,
-                Some("Active Plan".to_string()),
+                Some("当前计划".to_string()),
                 Some(plan.to_string()),
             );
         }
@@ -383,7 +383,7 @@ impl BreadcrumbSummary {
                     summary.add_item(
                         BreadcrumbKind::Invariant,
                         rest,
-                        Some("Nucleus Invariant".to_string()),
+                        Some("知识库不变量".to_string()),
                         Some(".hadron/nucleus/invariants/always.md".to_string()),
                     );
                     if summary
@@ -411,7 +411,7 @@ impl BreadcrumbSummary {
                         summary.add_item(
                             BreadcrumbKind::Lesson,
                             slug,
-                            Some("Nucleus Lesson".to_string()),
+                            Some("知识库经验".to_string()),
                             Some(format!(".hadron/nucleus/notes/{slug}.md")),
                         );
                         if summary

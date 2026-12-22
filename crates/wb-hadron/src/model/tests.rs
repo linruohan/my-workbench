@@ -1407,7 +1407,7 @@ fn assign_becomes_a_row() {
     assert_eq!(view.messages.len(), 1);
     let row = &view.messages[0];
     assert_eq!(row.kind_label, "assign");
-    assert_eq!(row.body, "assigned: work (invariants: [\"no errors\"])");
+    assert_eq!(row.body, "已派发：work（不变量：[\"no errors\"]）");
 }
 
 #[test]
@@ -1523,7 +1523,7 @@ fn attention_required_renders_in_chat_with_error_severity() {
     assert_eq!(view.messages.len(), 1);
     let row = &view.messages[0];
     assert!(row.is_chat());
-    assert!(row.body.contains("🚨 [Attention Required - Critical]"));
+    assert!(row.body.contains("🚨 [需要关注 - Critical]"));
     assert!(row.body.contains("Database connection failed"));
     assert!(row.body.contains("Restart postgres"));
     assert_eq!(row.severity, Some(hadron_lattice::Severity::Error));
@@ -1587,13 +1587,13 @@ fn test_render_row_target_formatting_and_command_rendering() {
     // 1. Kind::Reboot with target
     let reboot_targeted = ev(Actor::Human, Some("acp-codex"), Kind::Reboot);
     let row = render_row(&reboot_targeted, &usages);
-    assert_eq!(row.body, "force-restart requested for @acp-codex");
+    assert_eq!(row.body, "请求强制重启 · @acp-codex");
     assert_eq!(row.kind_label, "reboot");
 
     // 2. Kind::Reboot without target
     let reboot_untargeted = ev(Actor::Human, None, Kind::Reboot);
     let row = render_row(&reboot_untargeted, &usages);
-    assert_eq!(row.body, "force-restart requested");
+    assert_eq!(row.body, "请求强制重启");
     assert_eq!(row.kind_label, "reboot");
 
     // 3. Kind::ModeSet with target
@@ -1603,13 +1603,13 @@ fn test_render_row_target_formatting_and_command_rendering() {
         Kind::ModeSet { mode: Mode::Bypass },
     );
     let row = render_row(&mode_targeted, &usages);
-    assert_eq!(row.body, "mode → bypass for @acp-claude");
+    assert_eq!(row.body, "模式 → bypass · @acp-claude");
     assert_eq!(row.kind_label, "mode_set");
 
     // 4. Kind::ModeSet without target
     let mode_global = ev(Actor::Human, None, Kind::ModeSet { mode: Mode::Bypass });
     let row = render_row(&mode_global, &usages);
-    assert_eq!(row.body, "mode → bypass (global)");
+    assert_eq!(row.body, "模式 → bypass（全局）");
     assert_eq!(row.kind_label, "mode_set");
 
     // 5. Kind::Command with slash command and out_summary
@@ -1666,7 +1666,7 @@ fn test_message_row_format_event_line_and_to_json() {
     let row = MessageRow {
         from: "human".to_string(),
         to: Some("acp-agy".to_string()),
-        body: "force-restart requested for @acp-agy".to_string(),
+        body: "请求强制重启 · @acp-agy".to_string(),
         kind_label: "reboot",
         usage: None,
         ts,
@@ -1678,7 +1678,7 @@ fn test_message_row_format_event_line_and_to_json() {
     let line = row.format_event_line(&chrono::Utc);
     assert_eq!(
         line,
-        "[12:34:56] @human ➜ @acp-agy [reboot] force-restart requested for @acp-agy"
+        "[12:34:56] @human ➜ @acp-agy [reboot] 请求强制重启 · @acp-agy"
     );
 
     let mut row_untargeted = row.clone();
@@ -1692,7 +1692,7 @@ fn test_message_row_format_event_line_and_to_json() {
     let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("must parse JSON");
     assert_eq!(parsed["from"], "human");
     assert_eq!(parsed["to"], "acp-agy");
-    assert_eq!(parsed["body"], "force-restart requested for @acp-agy");
+    assert_eq!(parsed["body"], "请求强制重启 · @acp-agy");
     assert_eq!(parsed["kind_label"], "reboot");
     assert_eq!(parsed["ts"], "2026-10-09T12:34:56Z");
 }

@@ -167,7 +167,7 @@ impl Chamber {
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
                             .truncate()
-                            .child("Execution Topology & Wave DAG"),
+                            .child("执行拓扑与波次"),
                     )
                     .when(show_stats, |this| {
                         this.child(
@@ -198,9 +198,9 @@ impl Chamber {
                     .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(theme::accent())
                     .child(if is_expanded {
-                        "Hide Wave Graph"
+                        "隐藏波次图"
                     } else {
-                        "Show Wave Graph"
+                        "显示波次图"
                     }),
             );
 
@@ -265,14 +265,14 @@ impl Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::accent())
-                            .child(format!("Wave {}", wave_idx + 1)),
+                            .child(format!("第 {} 波", wave_idx + 1)),
                     )
                     .child(
                         div()
                             .text_xs()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(theme::text_muted())
-                            .child(format!("{} tasks", wave.len())),
+                            .child(format!("{} 个任务", wave.len())),
                     ),
             );
 
@@ -289,7 +289,7 @@ impl Chamber {
                         theme::halo_idle().opacity(0.45),
                         theme::bg_elevated(),
                         "✓",
-                        task.commit_hash.as_deref().unwrap_or("landed"),
+                        task.commit_hash.as_deref().unwrap_or("已落地"),
                         theme::halo_idle(),
                     )
                 } else if task.completed {
@@ -297,7 +297,7 @@ impl Chamber {
                         theme::info().opacity(0.45).into(),
                         theme::bg_elevated(),
                         "✓",
-                        task.commit_hash.as_deref().unwrap_or("in-branch"),
+                        task.commit_hash.as_deref().unwrap_or("分支内"),
                         theme::info().into(),
                     )
                 } else if is_ready {
@@ -305,7 +305,7 @@ impl Chamber {
                         theme::halo_active().opacity(0.45),
                         theme::bg_elevated(),
                         "▶",
-                        "ready",
+                        "就绪",
                         theme::halo_active(),
                     )
                 } else {
@@ -313,7 +313,7 @@ impl Chamber {
                         theme::glass_highlight(),
                         theme::bg_surface(),
                         "⏸",
-                        "blocked",
+                        "阻塞",
                         theme::text_muted().into(),
                     )
                 };
@@ -365,7 +365,7 @@ impl Chamber {
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(theme::text_muted())
                             .truncate()
-                            .child(format!("after: {}", task.depends_on.join(", "))),
+                            .child(format!("依赖：{}", task.depends_on.join(", "))),
                     );
                 }
 

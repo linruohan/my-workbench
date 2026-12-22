@@ -102,8 +102,8 @@ impl super::Chamber {
         let effort = seat.as_ref().and_then(|s| s.effort.clone());
 
         let flavor_str = match &roster_row.flavor {
-            Some(hadron_lattice::Flavor::Orchestrator) => "Orchestrator",
-            Some(hadron_lattice::Flavor::Worker) => "Worker",
+            Some(hadron_lattice::Flavor::Orchestrator) => "编排者",
+            Some(hadron_lattice::Flavor::Worker) => "执行者",
             None => "—",
         };
         // For ACP the "Agent" is the boot command the daemon runs (genuinely more info
@@ -120,13 +120,13 @@ impl super::Chamber {
                         format!("{} {}", c.program, c.args.join(" "))
                     }
                 })
-                .unwrap_or_else(|| format!("default ({})", roster_row.vendor)),
+                .unwrap_or_else(|| format!("默认（{}）", roster_row.vendor)),
             hadron_lattice::Transport::Cli => "hadron-adapter".to_string(),
-            hadron_lattice::Transport::Sdk => "unsupported — use ACP or CLI".to_string(),
+            hadron_lattice::Transport::Sdk => "不支持 — 请改用 ACP 或 CLI".to_string(),
             hadron_lattice::Transport::Http => seat
                 .as_ref()
                 .and_then(|s| s.http_base_url.clone())
-                .unwrap_or_else(|| format!("default ({})", roster_row.vendor)),
+                .unwrap_or_else(|| format!("默认（{}）", roster_row.vendor)),
         };
         let model_str = match roster_row.model_label() {
             label if label.is_empty() => "—".to_string(),
@@ -158,10 +158,10 @@ impl super::Chamber {
         } else if !roster_row.adopted {
             (
                 theme::presence_disabled(),
-                "available — not adopted here".to_string(),
+                "可纳入 — 尚未纳入本仓库".to_string(),
             )
         } else {
-            (theme::presence_disabled(), "disabled".to_string())
+            (theme::presence_disabled(), "已停用".to_string())
         };
 
         // Header: avatar + display name + a live presence line.
@@ -243,7 +243,7 @@ impl super::Chamber {
                         div()
                             .flex_none()
                             .text_color(theme::text_muted())
-                            .child("Session"),
+                            .child("会话"),
                     )
                     .child(
                         h_flex()
@@ -260,7 +260,7 @@ impl super::Chamber {
                             .text_color(theme::text())
                             .hover(|s| s.bg(theme::bg_surface_raised()).text_color(theme::text()))
                             .child("⟳")
-                            .child("Restart agent")
+                            .child("重启座位")
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.reboot_quark(&rid, cx)),
                             ),
@@ -282,8 +282,7 @@ impl super::Chamber {
         let model_key = (qid.clone(), current_model.clone(), available_models.clone());
         if self.info_model_select_key.as_ref() != Some(&model_key) {
             self.info_model_select_key = Some(model_key);
-            let delegate =
-                create_model_delegate("Inherit", &available_models, Some(&current_model));
+            let delegate = create_model_delegate("沿用", &available_models, Some(&current_model));
             self.info_model_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !current_model.is_empty() {
@@ -303,8 +302,7 @@ impl super::Chamber {
         );
         if self.info_effort_select_key.as_ref() != Some(&effort_key) {
             self.info_effort_select_key = Some(effort_key);
-            let delegate =
-                create_model_delegate("Inherit", &available_efforts, Some(&current_effort));
+            let delegate = create_model_delegate("沿用", &available_efforts, Some(&current_effort));
             self.info_effort_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !current_effort.is_empty() {
@@ -326,14 +324,14 @@ impl super::Chamber {
                     div()
                         .flex_none()
                         .text_color(theme::text_muted())
-                        .child("Model"),
+                        .child("模型"),
                 )
                 .child(
                     div().w(px(260.0)).child(
                         Select::new(select_state)
                             .w_full()
-                            .placeholder("Select model...")
-                            .search_placeholder("Search models..."),
+                            .placeholder("选择模型…")
+                            .search_placeholder("搜索模型…"),
                     ),
                 )
         };
@@ -349,24 +347,24 @@ impl super::Chamber {
                     div()
                         .flex_none()
                         .text_color(theme::text_muted())
-                        .child("Effort"),
+                        .child("推理力度"),
                 )
                 .child(
                     div().w(px(260.0)).child(
                         Select::new(select_state)
                             .w_full()
-                            .placeholder("Select reasoning effort..."),
+                            .placeholder("选择推理力度…"),
                     ),
                 )
         };
 
         let mut config_section = v_flex()
             .gap_1p5()
-            .child(panel_eyebrow("CONFIGURATION"))
-            .child(kv_row("Vendor", roster_row.vendor.clone()))
-            .child(kv_row("Agent", agent_str))
+            .child(panel_eyebrow("配置"))
+            .child(kv_row("厂商", roster_row.vendor.clone()))
+            .child(kv_row("代理", agent_str))
             .child(make_model_row(&self.info_model_select_state))
-            .child(kv_row("Transport", transport_str))
+            .child(kv_row("传输", transport_str))
             .when(!available_efforts.is_empty(), |this| {
                 this.child(make_effort_row(&self.info_effort_select_state))
             });
@@ -384,7 +382,7 @@ impl super::Chamber {
                     div()
                         .flex_none()
                         .text_color(theme::text_muted())
-                        .child("Permission"),
+                        .child("权限"),
                 )
                 .child(perm_chip),
         );
@@ -398,40 +396,36 @@ impl super::Chamber {
             );
         let mut home_section = v_flex()
             .gap_1p5()
-            .child(panel_eyebrow("IDENTITY"))
-            .child(kv_row("Role", flavor_str))
+            .child(panel_eyebrow("身份"))
+            .child(kv_row("角色", flavor_str))
             .child(kv_row(
-                "State",
+                "状态",
                 if roster_row.enabled {
-                    "enabled"
+                    "已启用"
                 } else {
-                    "disabled"
+                    "已停用"
                 },
             ))
             .child(kv_row(
-                "Adoption",
+                "纳入",
                 if roster_row.adopted {
-                    "adopted in this repo"
+                    "已纳入本仓库"
                 } else {
-                    "available (catalogue)"
+                    "可纳入（目录）"
                 },
             ))
             // Restart lives here on Home alongside Identity status; ACP-only, else None.
             .children(restart_action)
-            .child(
-                div()
-                    .mt_2()
-                    .child(panel_eyebrow("PERSONAL TELEMETRY & PERFORMANCE")),
-            )
-            .child(kv_row("Total turns", home_snap.total_turns.to_string()))
+            .child(div().mt_2().child(panel_eyebrow("个人遥测与表现")))
+            .child(kv_row("总轮次", home_snap.total_turns.to_string()))
             .child(kv_row(
-                "Fresh spent",
+                "新消耗",
                 format!("{} tokens", format_num(q_stats.fresh)),
             ))
             .child(kv_row(
-                "Cache efficiency",
+                "缓存效率",
                 format!(
-                    "{:.1}% hit rate ({} tokens)",
+                    "{:.1}% 命中（{} tokens）",
                     home_snap.cache_hit_rate_pct,
                     format_num(q_stats.cached)
                 ),
@@ -444,12 +438,12 @@ impl super::Chamber {
                 .map(|(t, c)| format!("{t} ({c})"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            home_section = home_section.child(kv_row("Active tools", tools_str));
+            home_section = home_section.child(kv_row("常用工具", tools_str));
         }
 
         if !home_snap.completed_milestones.is_empty() {
             home_section = home_section
-                .child(div().mt_1().child(panel_eyebrow("RECENT MILESTONES")))
+                .child(div().mt_1().child(panel_eyebrow("近期里程碑")))
                 .children(home_snap.completed_milestones.iter().map(|m| {
                     h_flex()
                         .gap_2()
@@ -470,37 +464,37 @@ impl super::Chamber {
         let first_seen_str = q_stats
             .first_seen
             .map(|ts| ts.format("%Y-%m-%d %H:%M UTC").to_string())
-            .unwrap_or_else(|| "never".to_string());
+            .unwrap_or_else(|| "从未".to_string());
         let last_active_str = q_stats
             .last_active
             .map(|ts| ts.format("%Y-%m-%d %H:%M UTC").to_string())
-            .unwrap_or_else(|| "never".to_string());
+            .unwrap_or_else(|| "从未".to_string());
 
         let mut stats_block = v_flex()
             .gap_1p5()
-            .child(kv_row("Turns", q_stats.turns.to_string()))
+            .child(kv_row("轮次", q_stats.turns.to_string()))
             .child(kv_row(
-                "Fresh spent",
-                format!("{} ({}/turn)", format_num(q_stats.fresh), format_num(avg)),
+                "新消耗",
+                format!("{}（{}/轮）", format_num(q_stats.fresh), format_num(avg)),
             ))
-            .child(kv_row("Cached", format_num(q_stats.cached)));
+            .child(kv_row("缓存", format_num(q_stats.cached)));
         // `unknown_turns` is a live-field aggregate, not windowed — only honest to show
         // it alongside the live Session numbers, so it is hidden in the archived windows
         // rather than displayed as if it were a Week/Month/All-time count.
         if roster_row.unknown_turns > 0 && self.stats_window == StatsWindow::Session {
             stats_block = stats_block.child(kv_row(
-                "Unmeasured",
-                format!("+{} turns", roster_row.unknown_turns),
+                "未计量",
+                format!("+{} 轮", roster_row.unknown_turns),
             ));
         }
         stats_block = stats_block
-            .child(kv_row("First seen", first_seen_str))
-            .child(kv_row("Last active", last_active_str));
+            .child(kv_row("首次出现", first_seen_str))
+            .child(kv_row("最近活动", last_active_str));
 
         if self.stats_window == StatsWindow::Current {
             if let Some(ctx) = self.latest_context(&qid) {
                 stats_block = stats_block.child(kv_row(
-                    "Context",
+                    "上下文",
                     format!(
                         "{:.1}% ({} / {})",
                         ctx.used_percentage,
@@ -520,7 +514,7 @@ impl super::Chamber {
                         div().h(px(96.0)).w_full().mt_1().child(
                             AreaChart::new(points)
                                 .id(format!("info-context-chart-{qid}"))
-                                .name("Context %")
+                                .name("上下文 %")
                                 .x(|d| format!("{}", d.0))
                                 .y(|d| d.1)
                                 .stroke(q_color)
@@ -550,7 +544,7 @@ impl super::Chamber {
                 div().h(px(96.0)).w_full().mt_1().child(
                     AreaChart::new(display_spend)
                         .id(format!("info-spend-chart-{qid}"))
-                        .name("Fresh Spent")
+                        .name("新消耗")
                         .x(|d| format!("T{}", d.turn))
                         .y(|d| d.fresh as f64)
                         .stroke(q_color)
@@ -569,9 +563,9 @@ impl super::Chamber {
         let now = chrono::Utc::now();
         for bucket in quota {
             stats_block = stats_block.child(kv_row(
-                "Quota",
+                "配额",
                 format!(
-                    "{}: {:.0}% left{}",
+                    "{}：剩余 {:.0}%{}",
                     quota_tag(&bucket.key, quota_shared),
                     bucket.remaining_fraction * 100.0,
                     quota_countdown_suffix(&bucket, now),
@@ -831,10 +825,7 @@ impl super::Chamber {
                                 div()
                                     .text_sm()
                                     .text_color(theme::text_secondary())
-                                    .child(format!(
-                                        "Calculating telemetry for {}…",
-                                        window.label()
-                                    )),
+                                    .child(format!("正在计算 {} 的遥测…", window.label())),
                             ),
                     ),
             );
@@ -849,29 +840,29 @@ impl super::Chamber {
                 .w_full()
                 .gap_3()
                 .child(stat_tile(
-                    "Turns",
+                    "轮次",
                     stats.total_turns.to_string(),
                     theme::text(),
                 ))
                 .child(stat_tile(
-                    "Fresh",
+                    "新消耗",
                     format_num(stats.total_fresh),
                     theme::accent(),
                 ))
                 .child(stat_tile(
-                    "Cached",
+                    "缓存",
                     format_num(stats.total_cached),
                     theme::accent_secondary(),
                 ))
                 .child(stat_tile_with_note(
-                    "Cost",
+                    "费用",
                     stats
                         .total_cost_usd
                         .map(|c| format!("${:.2}", c))
                         .unwrap_or_else(|| "—".to_string()),
                     theme::success(),
                     Some("!"),
-                    Some("Partial provider reporting: Cost is only computed for providers with known token rates (e.g. Claude, Gemini Pro)."),
+                    Some("部分提供方才会上报费用：只有已知 token 单价的提供方（例如 Claude、Gemini Pro）才会计算费用。"),
                 )),
         );
 
@@ -882,10 +873,10 @@ impl super::Chamber {
         let mut proto_pills = h_flex().gap_2().items_center().flex_wrap();
         for (proto, turns) in &stats.protocol_turns {
             let label = match proto.as_str() {
-                "acp" => "ACP Resident",
-                "cli" => "CLI Subprocess",
-                "http" => "Local/Cloud HTTP",
-                "sdk" => "SDK Bridge",
+                "acp" => "ACP 常驻",
+                "cli" => "CLI 子进程",
+                "http" => "本地/云端 HTTP",
+                "sdk" => "SDK 桥接",
                 _ => proto.as_str(),
             };
             proto_pills = proto_pills.child(
@@ -932,13 +923,13 @@ impl super::Chamber {
                                 .text_sm()
                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                 .text_color(theme::text())
-                                .child("Telemetry & Protocol Distribution"),
+                                .child("遥测与协议分布"),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(theme::text_muted())
-                                .child(format!("Cache Hit: {:.1}%", cache_ratio_pct)),
+                                .child(format!("缓存命中：{:.1}%", cache_ratio_pct)),
                         ),
                 )
                 .child(proto_pills)
@@ -948,15 +939,12 @@ impl super::Chamber {
                         .gap_4()
                         .text_xs()
                         .text_color(theme::text_secondary())
-                        .child(format!("Input: {}", format_num(stats.total_input)))
-                        .child(format!("Output: {}", format_num(stats.total_output)))
-                        .child(format!(
-                            "Cache Read: {}",
-                            format_num(stats.total_cache_read)
-                        ))
-                        .child(format!("Edits: {}", stats.total_edits))
-                        .child(format!("Commands: {}", stats.total_commands))
-                        .child(format!("Snapshots: {}", stats.total_snapshots)),
+                        .child(format!("输入：{}", format_num(stats.total_input)))
+                        .child(format!("输出：{}", format_num(stats.total_output)))
+                        .child(format!("缓存读取：{}", format_num(stats.total_cache_read)))
+                        .child(format!("编辑：{}", stats.total_edits))
+                        .child(format!("命令：{}", stats.total_commands))
+                        .child(format!("快照：{}", stats.total_snapshots)),
                 ),
         );
 
@@ -986,7 +974,7 @@ impl super::Chamber {
                 .y(|d| d.team)
                 .stroke(theme::accent())
                 .fill(gpui_kit::rgba(0x00000000))
-                .name("Team")
+                .name("团队")
                 .natural();
             col = col.child(
                 session_card()
@@ -995,7 +983,7 @@ impl super::Chamber {
                             .text_sm()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("Cumulative spend over turns"),
+                            .child("各轮累计消耗"),
                     )
                     .child(div().h(px(180.0)).w_full().child(chart)),
             );
@@ -1031,12 +1019,12 @@ impl super::Chamber {
                         div()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child(format!("{} turns", s.turns)),
+                            .child(format!("{} 轮", s.turns)),
                     ),
             );
             block = block.child(div().text_xs().text_color(theme::text_secondary()).child(
                 format!(
-                        "{} fresh · {} cached{}",
+                        "{} 新消耗 · {} 缓存{}",
                         format_num(s.fresh),
                         format_num(s.cached),
                         s.cost_usd
@@ -1054,7 +1042,7 @@ impl super::Chamber {
                                 .text_xs()
                                 .text_color(theme::text_muted())
                                 .child(format!(
-                                    "Context {:.0}% · {} / {}",
+                                    "上下文 {:.0}% · {} / {}",
                                     ctx.used_percentage,
                                     format_num(ctx.used_tokens as u64),
                                     format_num(ctx.context_window_size as u64),
@@ -1097,7 +1085,7 @@ impl super::Chamber {
                                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                                             .text_color(theme::text())
                                             .child(format!(
-                                                "Quota [{}]",
+                                                "配额 [{}]",
                                                 quota_tag(&bucket.key, quota_shared)
                                             )),
                                     )
@@ -1107,7 +1095,7 @@ impl super::Chamber {
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(q_bar_color)
                                             .child(format!(
-                                                "{:.0}% left",
+                                                "剩余 {:.0}%",
                                                 bucket.remaining_fraction * 100.0
                                             )),
                                     ),
@@ -1229,7 +1217,7 @@ fn quota_countdown_suffix(
     now: chrono::DateTime<chrono::Utc>,
 ) -> String {
     match bucket.reset_time {
-        Some(reset) => format!(" (resets in {})", quota_countdown(reset, now)),
+        Some(reset) => format!("（{} 后重置）", quota_countdown(reset, now)),
         None => String::new(),
     }
 }

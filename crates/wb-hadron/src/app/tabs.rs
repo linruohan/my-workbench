@@ -39,9 +39,9 @@ impl ChatTab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            ChatTab::Chat => "Chat",
-            ChatTab::Log => "Event Log",
-            ChatTab::Stats => "Stats",
+            ChatTab::Chat => "聊天",
+            ChatTab::Log => "事件日志",
+            ChatTab::Stats => "统计",
         }
     }
 }
@@ -75,9 +75,9 @@ impl InfoTab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            InfoTab::Home => "Home",
-            InfoTab::Config => "Config",
-            InfoTab::Stats => "Stats",
+            InfoTab::Home => "主页",
+            InfoTab::Config => "配置",
+            InfoTab::Stats => "统计",
         }
     }
 }
@@ -121,12 +121,12 @@ impl GitSubtab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            GitSubtab::Branches => "Branches",
-            GitSubtab::Worktrees => "Worktrees",
-            GitSubtab::Changes => "Changes",
-            GitSubtab::Graph => "Graph",
-            GitSubtab::Diff3Way => "3-Way Diff",
-            GitSubtab::Remote => "Remote & Issues",
+            GitSubtab::Branches => "分支",
+            GitSubtab::Worktrees => "工作树",
+            GitSubtab::Changes => "改动",
+            GitSubtab::Graph => "提交图",
+            GitSubtab::Diff3Way => "三方差异",
+            GitSubtab::Remote => "远程与议题",
         }
     }
 }
@@ -169,11 +169,11 @@ impl MissionSubtab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            MissionSubtab::Plan => "Plan & Waves",
-            MissionSubtab::Tasks => "Swarm Tasks",
-            MissionSubtab::Gate => "Gate",
-            MissionSubtab::TimeTravel => "Time Travel",
-            MissionSubtab::Artifacts => "Artifacts",
+            MissionSubtab::Plan => "计划与波次",
+            MissionSubtab::Tasks => "蜂群任务",
+            MissionSubtab::Gate => "门禁",
+            MissionSubtab::TimeTravel => "时间回溯",
+            MissionSubtab::Artifacts => "产物",
         }
     }
 }
@@ -205,9 +205,9 @@ impl VisualizerMode {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            VisualizerMode::Swarm3D => "Swarm 3D",
-            VisualizerMode::CratesAndModules => "Dependencies",
-            VisualizerMode::NucleusGraph => "Nucleus Graph",
+            VisualizerMode::Swarm3D => "蜂群三维",
+            VisualizerMode::CratesAndModules => "依赖",
+            VisualizerMode::NucleusGraph => "知识图谱",
         }
     }
 }
@@ -249,11 +249,11 @@ impl RightRailTab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            RightRailTab::Terminal => "Terminal",
+            RightRailTab::Terminal => "终端",
             RightRailTab::FileTree => "仓库文件",
             RightRailTab::Git => "Git",
-            RightRailTab::Mission => "Mission",
-            RightRailTab::Visualizer => "Visualizer",
+            RightRailTab::Mission => "任务",
+            RightRailTab::Visualizer => "可视化",
         }
     }
 }
@@ -286,9 +286,9 @@ impl BranchScope {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            BranchScope::All => "All",
-            BranchScope::Local => "Local",
-            BranchScope::Remote => "Remote",
+            BranchScope::All => "全部",
+            BranchScope::Local => "本地",
+            BranchScope::Remote => "远程",
         }
     }
 }
@@ -317,8 +317,8 @@ impl RosterTab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            RosterTab::Active => "Active",
-            RosterTab::All => "All",
+            RosterTab::Active => "活动",
+            RosterTab::All => "全部",
         }
     }
 }
@@ -335,8 +335,8 @@ mod tests {
         assert_eq!(RosterTab::from_index(0), RosterTab::Active);
         assert_eq!(RosterTab::from_index(1), RosterTab::All);
         assert_eq!(RosterTab::from_index(99), RosterTab::Active);
-        assert_eq!(RosterTab::Active.label(), "Active");
-        assert_eq!(RosterTab::All.label(), "All");
+        assert_eq!(RosterTab::Active.label(), "活动");
+        assert_eq!(RosterTab::All.label(), "全部");
         assert_eq!(RosterTab::ALL.len(), 2);
     }
 
@@ -349,9 +349,9 @@ mod tests {
         assert_eq!(InfoTab::from_index(1), InfoTab::Config);
         assert_eq!(InfoTab::from_index(2), InfoTab::Stats);
         assert_eq!(InfoTab::from_index(99), InfoTab::Home);
-        assert_eq!(InfoTab::Home.label(), "Home");
-        assert_eq!(InfoTab::Config.label(), "Config");
-        assert_eq!(InfoTab::Stats.label(), "Stats");
+        assert_eq!(InfoTab::Home.label(), "主页");
+        assert_eq!(InfoTab::Config.label(), "配置");
+        assert_eq!(InfoTab::Stats.label(), "统计");
         assert_eq!(InfoTab::ALL.len(), 3);
     }
 
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(RightRailTab::ALL.len(), 5);
         assert_eq!(RightRailTab::from_index(3), RightRailTab::Mission);
         assert_eq!(RightRailTab::from_index(4), RightRailTab::Visualizer);
-        assert_eq!(RightRailTab::Mission.label(), "Mission");
+        assert_eq!(RightRailTab::Mission.label(), "任务");
         assert_eq!(MissionSubtab::ALL.len(), 5);
         assert_eq!(MissionSubtab::default(), MissionSubtab::Plan);
         assert_eq!(MissionSubtab::from_index(0), MissionSubtab::Plan);
@@ -368,9 +368,9 @@ mod tests {
         assert_eq!(MissionSubtab::from_index(2), MissionSubtab::Gate);
         assert_eq!(MissionSubtab::from_index(3), MissionSubtab::TimeTravel);
         assert_eq!(MissionSubtab::from_index(4), MissionSubtab::Artifacts);
-        assert_eq!(MissionSubtab::Gate.label(), "Gate");
-        assert_eq!(MissionSubtab::TimeTravel.label(), "Time Travel");
-        assert_eq!(MissionSubtab::Artifacts.label(), "Artifacts");
+        assert_eq!(MissionSubtab::Gate.label(), "门禁");
+        assert_eq!(MissionSubtab::TimeTravel.label(), "时间回溯");
+        assert_eq!(MissionSubtab::Artifacts.label(), "产物");
         assert_eq!(GitSubtab::from_index(2), GitSubtab::Changes);
     }
 
@@ -381,9 +381,9 @@ mod tests {
         assert_eq!(VisualizerMode::Swarm3D.index(), 0);
         assert_eq!(VisualizerMode::CratesAndModules.index(), 1);
         assert_eq!(VisualizerMode::NucleusGraph.index(), 2);
-        assert_eq!(VisualizerMode::Swarm3D.label(), "Swarm 3D");
-        assert_eq!(VisualizerMode::CratesAndModules.label(), "Dependencies");
-        assert_eq!(VisualizerMode::NucleusGraph.label(), "Nucleus Graph");
+        assert_eq!(VisualizerMode::Swarm3D.label(), "蜂群三维");
+        assert_eq!(VisualizerMode::CratesAndModules.label(), "依赖");
+        assert_eq!(VisualizerMode::NucleusGraph.label(), "知识图谱");
     }
 
     #[test]
@@ -397,8 +397,8 @@ mod tests {
         assert_eq!(BranchScope::from_index(1), BranchScope::Local);
         assert_eq!(BranchScope::from_index(2), BranchScope::Remote);
         assert_eq!(BranchScope::from_index(99), BranchScope::All);
-        assert_eq!(BranchScope::All.label(), "All");
-        assert_eq!(BranchScope::Local.label(), "Local");
-        assert_eq!(BranchScope::Remote.label(), "Remote");
+        assert_eq!(BranchScope::All.label(), "全部");
+        assert_eq!(BranchScope::Local.label(), "本地");
+        assert_eq!(BranchScope::Remote.label(), "远程");
     }
 }

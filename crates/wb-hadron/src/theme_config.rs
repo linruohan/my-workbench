@@ -112,7 +112,7 @@ pub fn theme_config(name: &str) -> Option<ThemeConfig> {
     c.accent = Some(hex(r.bg_surface_raised));
     c.accent_foreground = Some(hex(r.text_primary));
     c.muted = Some(hex(r.bg_surface));
-    c.muted_foreground = Some(hex(r.text_secondary));
+    c.muted_foreground = Some(hex(r.text_muted));
     c.primary = Some(hex(r.primary_accent));
     c.primary_hover = Some(hex(lighten(r.primary_accent, 0.12)));
     c.primary_active = Some(hex(darken(r.primary_accent, 0.12)));

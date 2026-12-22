@@ -102,7 +102,7 @@ impl super::Chamber {
                                     .child(
                                         Button::new("open-folder")
                                             .icon(IconName::Folder)
-                                            .label("Open Folder…")
+                                            .label("打开文件夹…")
                                             .on_click(cx.listener(|this, _, _window, cx| {
                                                 this.open_workspace(cx);
                                             })),
@@ -129,7 +129,7 @@ impl super::Chamber {
                                                 .py_8()
                                                 .text_center()
                                                 .text_color(theme::text_muted())
-                                                .child("No recent projects found. Click 'Open Folder…' to begin.")
+                                                .child("还没有最近的项目。点「打开文件夹…」开始。")
                                                 .into_any_element(),
                                         ]
                                     } else {
@@ -200,7 +200,7 @@ impl super::Chamber {
                                                             .p_1()
                                                             .rounded_sm()
                                                             .cursor_pointer()
-                                                            .hover(|s| s.bg(rgba(0xff000033)))
+                                                            .hover(|s| s.bg(theme::error().opacity(0.20)))
                                                             .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                                             .on_click(cx.listener({
                                                                 let path_to_del = path_for_delete.clone();
@@ -232,7 +232,7 @@ impl super::Chamber {
                                         div()
                                             .text_xs()
                                             .text_color(theme::text_muted())
-                                            .child("Detected WSL Distributions:"),
+                                            .child("检测到的 WSL 发行版："),
                                     )
                                     .child(
                                         h_flex()
@@ -302,7 +302,7 @@ impl super::Chamber {
                 ) {
                     self.toast_manager.push(
                         ToastKind::Error,
-                        format!("Failed to open {final_path}: {e}"),
+                        format!("无法打开 {final_path}：{e}"),
                         Some(3),
                     );
                 } else if self.workspace_mode == WorkspaceMode::Selector {
@@ -311,18 +311,15 @@ impl super::Chamber {
                     self.project_switcher_open = false;
                     self.toast_manager.push(
                         ToastKind::Success,
-                        format!("Opened {final_path} in new chamber window"),
+                        format!("已在新窗口打开 {final_path}"),
                         Some(3),
                     );
                     cx.notify();
                 }
             }
             Err(e) => {
-                self.toast_manager.push(
-                    ToastKind::Error,
-                    format!("Failed to locate binary: {e}"),
-                    Some(3),
-                );
+                self.toast_manager
+                    .push(ToastKind::Error, format!("找不到程序：{e}"), Some(3));
             }
         }
     }

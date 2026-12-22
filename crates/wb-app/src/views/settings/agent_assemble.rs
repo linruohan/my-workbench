@@ -72,7 +72,7 @@ pub(super) fn agent_pages(
                         .keywords(["人格", "system", "提示"]),
                     ),
                 ),
-            "Agent 扩展",
+            "会话扩展",
         ),
         in_section(
             SettingPage::new("记忆")
@@ -137,7 +137,7 @@ pub(super) fn agent_pages(
                         .keywords(["记忆", "memory"]),
                     ),
                 ),
-            "Agent 扩展",
+            "会话扩展",
         ),
         in_section(
             subagents_page(
@@ -145,7 +145,7 @@ pub(super) fn agent_pages(
                 json_entity.clone(),
                 agent_json_msg.clone(),
             ),
-            "Agent 扩展",
+            "会话扩展",
         ),
         in_section(
             mcp_page(
@@ -153,11 +153,11 @@ pub(super) fn agent_pages(
                 json_entity.clone(),
                 agent_json_msg.clone(),
             ),
-            "Agent 扩展",
+            "会话扩展",
         ),
         in_section(
             hooks_page(hooks_json.clone(), json_entity, agent_json_msg),
-            "Agent 扩展",
+            "会话扩展",
         ),
     ]
 }

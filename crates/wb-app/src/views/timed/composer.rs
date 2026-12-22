@@ -77,6 +77,11 @@ impl TimedPane {
                         .pb_2()
                         .child(Input::new(&title_input).cleanable(true))
                         .child(Input::new(&command_input).cleanable(true))
+                        .child(
+                            div()
+                                .text_xs()
+                                .child("有指令时会写进当前工作区正在看的会话，并切到那条对话。"),
+                        )
                         .child(div().text_xs().font_bold().child("计划"))
                         .child(
                             h_flex()

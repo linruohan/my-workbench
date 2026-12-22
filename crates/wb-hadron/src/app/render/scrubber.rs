@@ -48,7 +48,7 @@ impl Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::BOLD)
                         .text_color(theme::text())
-                        .child("LIVE STREAM"),
+                        .child("实时"),
                 )
         } else {
             h_flex()
@@ -71,7 +71,7 @@ impl Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::BOLD)
                         .text_color(theme::halo_reasoning())
-                        .child(format!("REWOUND ({cursor}/{total})")),
+                        .child(format!("回看（{cursor}/{total}）")),
                 )
         };
 
@@ -88,7 +88,7 @@ impl Chamber {
                     .text_color(theme::field_base())
                     .hover(|s| s.opacity(0.9))
                     .cursor_pointer()
-                    .child("Jump to Live ▶▶")
+                    .child("回到实时 ▶▶")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.task_scrub = None;
                         cx.notify();
@@ -115,7 +115,7 @@ impl Chamber {
                     .text_color(theme::text_muted())
                     .hover(|s| s.text_color(theme::text()))
                     .cursor_pointer()
-                    .child("⏮ First")
+                    .child("⏮ 开头")
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(first) = this.view.messages.first() {
                             this.task_scrub = Some(first.ts);
@@ -136,7 +136,7 @@ impl Chamber {
                     .text_color(theme::text_muted())
                     .hover(|s| s.text_color(theme::text()))
                     .cursor_pointer()
-                    .child("◀ Step")
+                    .child("◀ 上一步")
                     .on_click(cx.listener(|this, _, _, cx| {
                         let msgs = &this.view.messages;
                         if msgs.is_empty() {
@@ -169,7 +169,7 @@ impl Chamber {
                     .text_color(theme::text_muted())
                     .hover(|s| s.text_color(theme::text()))
                     .cursor_pointer()
-                    .child("Step ▶")
+                    .child("下一步 ▶")
                     .on_click(cx.listener(|this, _, _, cx| {
                         let msgs = &this.view.messages;
                         if msgs.is_empty() {
@@ -196,8 +196,8 @@ impl Chamber {
                     .justify_between()
                     .text_xs()
                     .text_color(theme::text_muted())
-                    .child(format!("Step {cursor} of {total}"))
-                    .child(format!("{:.0}% timeline depth", ratio)),
+                    .child(format!("第 {cursor} / {total} 步"))
+                    .child(format!("时间线进度 {:.0}%", ratio)),
             )
             .child(
                 div()
@@ -247,7 +247,7 @@ impl Chamber {
                             .text_color(theme::text_muted())
                             .child(match self.task_scrub {
                                 Some(ts) => ts.format("%H:%M:%S UTC").to_string(),
-                                None => "NOW (Live)".to_string(),
+                                None => "现在（实时）".to_string(),
                             }),
                     ),
             )
@@ -262,7 +262,7 @@ impl Chamber {
                         .p_4()
                         .text_xs()
                         .text_color(theme::text_muted())
-                        .child("No session events recorded yet."),
+                        .child("还没有会话事件。"),
                 )
                 .into_any_element();
         }
@@ -430,11 +430,11 @@ impl Chamber {
                 let in_tok = u.spend.input.unwrap_or(0);
                 let out_tok = u.spend.output.unwrap_or(0);
                 let cache_tok = u.spend.cache_read.unwrap_or(0);
-                format!("Usage: In: {in_tok} · Out: {out_tok} · Cache: {cache_tok}")
+                format!("用量：输入 {in_tok} · 输出 {out_tok} · 缓存 {cache_tok}")
             } else if let Some(tok) = m.legacy_used_tokens {
-                format!("Used: {tok} tokens")
+                format!("已用：{tok} tokens")
             } else {
-                "No token telemetry".to_string()
+                "没有 token 遥测".to_string()
             };
 
             v_flex()
@@ -457,7 +457,7 @@ impl Chamber {
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .text_xs()
                                         .text_color(theme::text())
-                                        .child(format!("Inspected Event #{:02}", active_ix + 1)),
+                                        .child(format!("正在查看事件 #{:02}", active_ix + 1)),
                                 )
                                 .child(
                                     div()

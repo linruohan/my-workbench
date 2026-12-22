@@ -163,7 +163,7 @@ impl Chamber {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(selected));
                             this.toast_manager.push(
                                 ToastKind::Success,
-                                "Copied to clipboard".to_string(),
+                                "已复制到剪贴板".to_string(),
                                 Some(2),
                             );
                             cx.notify();

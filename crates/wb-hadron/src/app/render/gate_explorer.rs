@@ -28,9 +28,9 @@ impl GateTestFilter {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            GateTestFilter::All => "All",
-            GateTestFilter::Failed => "Failed",
-            GateTestFilter::Passed => "Passed",
+            GateTestFilter::All => "全部",
+            GateTestFilter::Failed => "失败",
+            GateTestFilter::Passed => "通过",
         }
     }
 }
@@ -211,13 +211,13 @@ impl Chamber {
                             .text_sm()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("Merge Gate Test Explorer"),
+                            .child("合并门禁测试"),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child("No merge-gate runs streamed yet. Live cargo test progress, failing tests, and streaming build output appear here automatically when a quark enters the merge gate."),
+                            .child("还没有合并门禁运行记录。座位进入合并门禁后，这里会自动显示 cargo test 进度、失败用例和构建输出。"),
                     ),
             );
         }
@@ -234,11 +234,11 @@ impl Chamber {
         for (ix, (quark_id, stream)) in self.gate_streams.iter().enumerate() {
             let is_sel = active_key.as_deref() == Some(quark_id.as_str());
             let (status_label, status_color) = if stream.active {
-                ("Running", theme::info())
+                ("运行中", theme::info())
             } else if stream.last_verdict == Some(true) {
-                ("Passed", theme::success())
+                ("通过", theme::success())
             } else {
-                ("Failed", theme::error())
+                ("失败", theme::error())
             };
             let q_select = quark_id.clone();
             quark_pills = quark_pills.child(
@@ -298,11 +298,11 @@ impl Chamber {
         // Summary + Filter bar + [Retry Gate]
         let q_retry = stream.quark.clone();
         let (badge_text, badge_color) = if stream.active {
-            ("RUNNING", theme::info())
+            ("运行中", theme::info())
         } else if stream.last_verdict == Some(true) {
-            ("GREEN GATE", theme::success())
+            ("门禁通过", theme::success())
         } else {
-            ("RED GATE", theme::error())
+            ("门禁失败", theme::error())
         };
 
         let mut filter_pills = h_flex().gap_1().items_center();
@@ -370,7 +370,7 @@ impl Chamber {
                             )
                             .child(div().text_xs().text_color(theme::text_secondary()).child(
                                 format!(
-                                    "{} passed · {} failed · {} ignored",
+                                    "{} 通过 · {} 失败 · {} 忽略",
                                     stream.passed_count, stream.failed_count, stream.ignored_count
                                 ),
                             )),
@@ -388,7 +388,7 @@ impl Chamber {
                             .text_color(theme::accent())
                             .cursor_pointer()
                             .hover(|s| s.opacity(0.85))
-                            .child("Retry Gate")
+                            .child("重试门禁")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.chat_tab = ChatTab::Chat;
                                 this.post_chat_message(
@@ -420,14 +420,14 @@ impl Chamber {
                     .p_2()
                     .text_xs()
                     .text_color(theme::text_muted())
-                    .child("No matching test cases recorded yet."),
+                    .child("还没有匹配的测试用例。"),
             );
         } else {
             for (ix, row) in filtered_tests.iter().enumerate() {
                 let (tag, tag_color) = match row.status {
-                    GateTestStatus::Passed => ("PASS", theme::success()),
-                    GateTestStatus::Failed => ("FAIL", theme::error()),
-                    GateTestStatus::Ignored => ("SKIP", theme::warning()),
+                    GateTestStatus::Passed => ("通过", theme::success()),
+                    GateTestStatus::Failed => ("失败", theme::error()),
+                    GateTestStatus::Ignored => ("跳过", theme::warning()),
                 };
                 let q_fix = stream.quark.clone();
                 let test_name = row.name.clone();
@@ -477,7 +477,7 @@ impl Chamber {
                             .text_color(theme::error())
                             .cursor_pointer()
                             .hover(|s| s.opacity(0.85))
-                            .child("Dispatch Fix")
+                            .child("派发修复")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.chat_tab = ChatTab::Chat;
@@ -550,7 +550,7 @@ impl Chamber {
                 .text_xs()
                 .font_weight(gpui_kit::FontWeight::BOLD)
                 .text_color(theme::text_muted())
-                .child(format!("Live Output ({} lines)", stream.lines.len())),
+                .child(format!("实时输出（{} 行）", stream.lines.len())),
         )
         .child(tail_container)
     }

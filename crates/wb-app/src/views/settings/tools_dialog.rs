@@ -104,6 +104,6 @@ pub(super) fn detail_line(label: &'static str, value: impl Into<SharedString>) -
         .w_full()
         .gap_3()
         .items_start()
-        .child(div().w(px(48.)).text_sm().child(label))
+        .child(div().min_w(px(56.)).flex_none().text_sm().child(label))
         .child(div().flex_1().text_sm().child(value))
 }

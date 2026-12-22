@@ -515,7 +515,7 @@ impl super::Chamber {
                             div()
                                 .text_sm()
                                 .text_color(theme::text_muted())
-                                .child("Simulating Nucleus knowledge graph layout..."),
+                                .child("正在计算 Nucleus 知识图谱布局…"),
                         ),
                 )
                 .into_any_element();
@@ -617,7 +617,7 @@ impl super::Chamber {
                     .text_xs()
                     .text_color(theme::text_muted())
                     .hover(|s| s.text_color(theme::text()))
-                    .child("Reset")
+                    .child("重置")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.nucleus_graph_zoom = 1.0;
                         this.nucleus_graph_pan = (0.0, 0.0);
@@ -651,9 +651,9 @@ impl super::Chamber {
                     })
                     .hover(|s| s.text_color(theme::text()))
                     .child(if is_revalidating {
-                        "Refreshing…"
+                        "正在刷新…"
                     } else {
-                        "↻ Refresh"
+                        "↻ 刷新"
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.refresh_nucleus_graph(cx);
@@ -708,7 +708,7 @@ impl super::Chamber {
                         .border_color(theme::warning().opacity(0.4))
                         .text_xs()
                         .text_color(theme::warning())
-                        .child(format!("{orphans} Orphans"))
+                        .child(format!("{orphans} 个孤立笔记"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.visualizer_nucleus_filter = Some("orphans".to_string());
                             cx.notify();
@@ -726,7 +726,7 @@ impl super::Chamber {
                         .border_color(theme::error().opacity(0.4))
                         .text_xs()
                         .text_color(theme::error())
-                        .child(format!("{dead_links} Dead Links"))
+                        .child(format!("{dead_links} 条失效链接"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.visualizer_nucleus_filter = Some("dead_links".to_string());
                             cx.notify();
@@ -744,7 +744,7 @@ impl super::Chamber {
                     .border_color(theme::warning().opacity(0.4))
                     .text_xs()
                     .text_color(theme::warning())
-                    .child(format!("{orphans} Orphans"))
+                    .child(format!("{orphans} 个孤立笔记"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.visualizer_nucleus_filter = Some("orphans".to_string());
                         cx.notify();
@@ -762,7 +762,7 @@ impl super::Chamber {
                     .border_color(theme::error().opacity(0.4))
                     .text_xs()
                     .text_color(theme::error())
-                    .child(format!("{dead_links} Dead Links"))
+                    .child(format!("{dead_links} 条失效链接"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.visualizer_nucleus_filter = Some("dead_links".to_string());
                         cx.notify();
@@ -779,7 +779,7 @@ impl super::Chamber {
                     .border_color(theme::success().opacity(0.4))
                     .text_xs()
                     .text_color(theme::success())
-                    .child("Healthy"),
+                    .child("健康"),
             ),
         };
 
@@ -1354,7 +1354,7 @@ impl super::Chamber {
                             } else {
                                 theme::text_muted()
                             })
-                            .child("All Notes")
+                            .child("全部笔记")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.visualizer_nucleus_filter = None;
                                 cx.notify();
@@ -1383,7 +1383,7 @@ impl super::Chamber {
                             } else {
                                 theme::text_muted()
                             })
-                            .child(format!("Orphans ({})", cached.orphaned_notes.len()))
+                            .child(format!("孤立笔记（{}）", cached.orphaned_notes.len()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.visualizer_nucleus_filter = Some("orphans".to_string());
                                 cx.notify();
@@ -1412,7 +1412,7 @@ impl super::Chamber {
                             } else {
                                 theme::text_muted()
                             })
-                            .child(format!("Dead Links ({})", cached.dead_links.len()))
+                            .child(format!("失效链接（{}）", cached.dead_links.len()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.visualizer_nucleus_filter = Some("dead_links".to_string());
                                 cx.notify();
@@ -1438,7 +1438,7 @@ impl super::Chamber {
                                 .border_color(theme::accent().opacity(0.4))
                                 .text_xs()
                                 .text_color(theme::accent())
-                                .child("+ Index All Orphans")
+                                .child("全部加入索引")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let nucleus_dir = repo_root_for_orphans.join(".hadron/nucleus");
                                     for slug in &orphans_to_index {
@@ -1470,7 +1470,7 @@ impl super::Chamber {
                                 .border_color(theme::error().opacity(0.4))
                                 .text_xs()
                                 .text_color(theme::error())
-                                .child("Delete All Orphans")
+                                .child("删除全部孤立笔记")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let nucleus_dir =
                                         repo_root_for_delete_orphans.join(".hadron/nucleus");
@@ -1510,7 +1510,7 @@ impl super::Chamber {
                             .border_color(theme::error().opacity(0.4))
                             .text_xs()
                             .text_color(theme::error())
-                            .child("Unlink All Dead Links")
+                            .child("解除全部失效链接")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let nucleus_dir = repo_root_for_dead.join(".hadron/nucleus");
                                 for (src, tgt) in &dead_links_for_bulk {
@@ -1609,7 +1609,7 @@ impl super::Chamber {
                                         .bg(theme::warning().opacity(0.2))
                                         .text_xs()
                                         .text_color(theme::warning())
-                                        .child("orphan"),
+                                        .child("孤立"),
                                 )
                             })
                             .when(has_dead_link, |chip| {
@@ -1622,7 +1622,7 @@ impl super::Chamber {
                                         .bg(theme::error().opacity(0.2))
                                         .text_xs()
                                         .text_color(theme::error())
-                                        .child("dead link"),
+                                        .child("失效链接"),
                                 )
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1644,7 +1644,7 @@ impl super::Chamber {
                 .note_bodies
                 .get(&n_slug)
                 .cloned()
-                .unwrap_or_else(|| "Note file content unavailable".to_string());
+                .unwrap_or_else(|| "无法读取笔记内容".to_string());
             let is_orphan = cached.orphaned_notes.contains(&n_slug);
             let note_dead_targets: Vec<String> = cached
                 .dead_links
@@ -1716,8 +1716,8 @@ impl super::Chamber {
                         .items_center()
                         .text_xs()
                         .text_color(theme::text_muted())
-                        .child(format!("Incoming: {} link(s)", n.incoming_links.len()))
-                        .child(format!("Outgoing: {} link(s)", n.outgoing_links.len())),
+                        .child(format!("入链：{} 条", n.incoming_links.len()))
+                        .child(format!("出链：{} 条", n.outgoing_links.len())),
                 )
                 .when(is_orphan, |panel| {
                     panel.child(
@@ -1736,7 +1736,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                     .text_color(theme::warning())
-                                    .child("Orphan Note:"),
+                                    .child("孤立笔记："),
                             )
                             .child(
                                 h_flex()
@@ -1764,7 +1764,7 @@ impl super::Chamber {
                                             .bg(theme::accent().opacity(0.18))
                                             .text_xs()
                                             .text_color(theme::accent())
-                                            .child("+ Add to Index")
+                                            .child("加入索引")
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 let nucleus_dir = repo_for_index.join(".hadron/nucleus");
                                                 let _ = index_orphan_note(&nucleus_dir, &slug_for_index);
@@ -1784,7 +1784,7 @@ impl super::Chamber {
                                             .bg(theme::error().opacity(0.18))
                                             .text_xs()
                                             .text_color(theme::error())
-                                            .child("Delete Orphan")
+                                            .child("删除孤立笔记")
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 let nucleus_dir = repo_for_delete.join(".hadron/nucleus");
                                                 let _ = delete_orphan_note(&nucleus_dir, &slug_for_delete);
@@ -1817,7 +1817,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                     .text_color(theme::error())
-                                    .child("Dead Links:"),
+                                    .child("失效链接："),
                             )
                             .children(note_dead_targets.into_iter().map(move |target| {
                                 let src_for_unlink = src_slug.clone();
@@ -1851,7 +1851,7 @@ impl super::Chamber {
                                             .bg(theme::error().opacity(0.18))
                                             .text_xs()
                                             .text_color(theme::error())
-                                            .child("Unlink")
+                                            .child("解除链接")
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 let nucleus_dir = repo_unlink.join(".hadron/nucleus");
                                                 let _ = remove_dead_link_from_note(&nucleus_dir, &src_for_unlink, &tgt_for_unlink);
@@ -1871,7 +1871,7 @@ impl super::Chamber {
                                             .bg(theme::accent().opacity(0.18))
                                             .text_xs()
                                             .text_color(theme::accent())
-                                            .child("+ Create Stub")
+                                            .child("创建占位笔记")
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 let nucleus_dir = repo_stub.join(".hadron/nucleus");
                                                 let _ = create_stub_note(&nucleus_dir, &tgt_for_stub);

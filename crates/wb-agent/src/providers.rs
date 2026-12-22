@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use wb_domain::{BUILTIN_MODEL_REF, BUILTIN_PROVIDER_ID, ProviderConfig, ProviderKind};
-use wb_store::{CREDENTIALS_FILE, data_file_path};
+use wb_store::{CREDENTIALS_FILE, data_file_path, write_text_atomic};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,7 +98,7 @@ pub fn load_providers() -> ProviderStore {
 
 pub fn save_providers(store: &ProviderStore) -> anyhow::Result<()> {
     let path = data_file_path("providers.json")?;
-    fs::write(path, serde_json::to_string_pretty(store)?)?;
+    write_text_atomic(&path, &serde_json::to_string_pretty(store)?)?;
     Ok(())
 }
 
@@ -118,6 +118,6 @@ pub fn load_credentials() -> CredentialStore {
 
 pub fn save_credentials(store: &CredentialStore) -> anyhow::Result<()> {
     let path = data_file_path(CREDENTIALS_FILE)?;
-    fs::write(path, serde_json::to_string_pretty(store)?)?;
+    write_text_atomic(&path, &serde_json::to_string_pretty(store)?)?;
     Ok(())
 }

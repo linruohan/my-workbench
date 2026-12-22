@@ -136,20 +136,7 @@ impl Render for WorkbenchApp {
                         collapsed,
                         cx,
                     ))
-                    .child(
-                        div()
-                            .h(px(1.))
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .bg(style::hairline(cx))
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(px(220.))
-                                    .bg(cx.theme().primary.opacity(0.35)),
-                            ),
-                    )
+                    .child(div().h(px(1.)).w_full().bg(style::hairline(cx)))
                     .child(div().flex_1().min_h_0().p_1().child({
                         // 左栏由 hadron 渲染：同一套深色皮肤，内容由上面的 nav_groups 驱动。
                         let sidebar = self.chamber.update(cx, |chamber, cx| {
@@ -241,30 +228,22 @@ impl Render for WorkbenchApp {
                             let rail = rail_chamber.update(cx, |chamber, cx| {
                                 chamber.render_rail_surface(cx).into_any_element()
                             });
-                            v_flex()
+                            div()
+                                .relative()
                                 .size_full()
+                                .child(rail)
                                 .child(
-                                    h_flex()
-                                        .h(px(34.))
-                                        .px_2()
-                                        .items_center()
-                                        .gap_2()
-                                        .border_b_1()
-                                        .border_color(panel_border)
-                                        .child(div().text_xs().child("检查器"))
-                                        .child(div().flex_1())
-                                        .child(
-                                            Button::new("rail-collapse")
-                                                .ghost()
-                                                .xsmall()
-                                                .icon(IconName::PanelRightClose)
-                                                .tooltip("收起检查器")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.set_right_collapsed(true, window, cx)
-                                                })),
-                                        ),
+                                    div().absolute().top(px(10.)).right(px(10.)).child(
+                                        Button::new("rail-collapse")
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::PanelRightClose)
+                                            .tooltip("收起检查器")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.set_right_collapsed(true, window, cx)
+                                            })),
+                                    ),
                                 )
-                                .child(div().flex_1().min_h_0().child(rail))
                                 .into_any_element()
                         };
                         let left_width = if collapsed { 48.0 } else { width };

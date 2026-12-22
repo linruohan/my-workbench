@@ -109,7 +109,7 @@ pub(in crate::persist) use prefs::{
 pub(in crate::persist) use save::reconcile_snapshot_with_disk;
 pub(crate) use save::save_snapshot_into;
 
-pub(super) fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
+pub fn write_text_atomic(path: &Path, contents: &str) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, contents).with_context(|| format!("写入临时文件失败: {}", tmp.display()))?;
     // `rename` already replaces the destination on Windows, so the old

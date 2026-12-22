@@ -1329,7 +1329,7 @@ pub(crate) fn scan_newest_plan(repo: &Path) -> Option<String> {
 
 pub(crate) fn format_plan_step_label(file_name: &str) -> String {
     if file_name == "master.md" || file_name == "index.md" {
-        "Master Plan".to_string()
+        "主计划".to_string()
     } else if let Some(stripped) = file_name.strip_suffix(".md") {
         if let Some(pos) = stripped.find("-phase-") {
             let phase_part = &stripped[pos + 1..];
@@ -1338,9 +1338,9 @@ pub(crate) fn format_plan_step_label(file_name: &str) -> String {
                 if let Ok(n) = words[1].parse::<u32>() {
                     let rest = words[2..].join(" ");
                     if rest.is_empty() {
-                        format!("Phase {n}")
+                        format!("第 {n} 阶段")
                     } else {
-                        format!("Phase {n}: {rest}")
+                        format!("第 {n} 阶段：{rest}")
                     }
                 } else {
                     stripped.replace('-', " ")
@@ -1750,7 +1750,7 @@ mod tests {
         assert_eq!(
             plan_items[0],
             (
-                "Master Plan",
+                "主计划",
                 ".hadron/docs/plans/2026-08-19-test-plan/master.md",
                 true
             )
@@ -1758,7 +1758,7 @@ mod tests {
         assert_eq!(
             plan_items[1],
             (
-                "Phase 1: setup",
+                "第 1 阶段：setup",
                 ".hadron/docs/plans/2026-08-19-test-plan/01-phase-1-setup.md",
                 false
             )
@@ -1766,7 +1766,7 @@ mod tests {
         assert_eq!(
             plan_items[2],
             (
-                "Phase 2: build",
+                "第 2 阶段：build",
                 ".hadron/docs/plans/2026-08-19-test-plan/02-phase-2-build.md",
                 false
             )
@@ -1931,7 +1931,7 @@ mod tests {
             PlanDropdownItem::Plan {
                 label, is_active, ..
             } => {
-                assert_eq!(label, "Master Plan");
+                assert_eq!(label, "主计划");
                 assert!(!is_active);
             }
             other => panic!("expected Plan, got {other:?}"),
@@ -1941,7 +1941,7 @@ mod tests {
             PlanDropdownItem::Plan {
                 label, is_active, ..
             } => {
-                assert_eq!(label, "Phase 1: reactive dag");
+                assert_eq!(label, "第 1 阶段：reactive dag");
                 assert!(is_active, "01-phase-1 should be active");
             }
             other => panic!("expected Plan, got {other:?}"),

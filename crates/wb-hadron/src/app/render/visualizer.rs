@@ -552,7 +552,7 @@ impl super::Chamber {
                     .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(theme::success())
                     .child(div().size_2().rounded_full().bg(theme::success()))
-                    .child(format!("{excited_count} Excited"))
+                    .child(format!("{excited_count} 个活跃"))
             } else {
                 div()
                     .flex()
@@ -567,7 +567,7 @@ impl super::Chamber {
                     .text_xs()
                     .text_color(theme::text_muted())
                     .child(div().size_2().rounded_full().bg(theme::info().opacity(0.4)))
-                    .child("All Quarks Idle")
+                    .child("全部座位空闲")
             });
 
         // HUD Controls (Auto-Spin, Reset, Zoom In/Out)
@@ -638,9 +638,9 @@ impl super::Chamber {
                     })
                     .hover(|s| s.text_color(theme::text()))
                     .child(if auto_spin {
-                        "Auto-Spin: ON"
+                        "自动旋转：开"
                     } else {
-                        "Auto-Spin: OFF"
+                        "自动旋转：关"
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.visualizer_auto_spin = !this.visualizer_auto_spin;
@@ -661,7 +661,7 @@ impl super::Chamber {
                     .text_xs()
                     .text_color(theme::text_muted())
                     .hover(|s| s.text_color(theme::text()))
-                    .child("Reset View")
+                    .child("重置视图")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.visualizer_yaw = 0.0;
                         this.visualizer_pitch = 0.25;
@@ -768,12 +768,12 @@ impl super::Chamber {
                             )
                             .when(node.is_excited, |chip| {
                                 let phase_label = match node.live_phase {
-                                    Some(hadron_lattice::live::Doing::Thinking) => "thinking",
-                                    Some(hadron_lattice::live::Doing::Working) => "exec",
-                                    Some(hadron_lattice::live::Doing::Planning) => "planning",
-                                    Some(hadron_lattice::live::Doing::Speaking) => "speaking",
-                                    Some(hadron_lattice::live::Doing::Gating) => "gating",
-                                    None => "active",
+                                    Some(hadron_lattice::live::Doing::Thinking) => "思考",
+                                    Some(hadron_lattice::live::Doing::Working) => "执行",
+                                    Some(hadron_lattice::live::Doing::Planning) => "规划",
+                                    Some(hadron_lattice::live::Doing::Speaking) => "回复",
+                                    Some(hadron_lattice::live::Doing::Gating) => "门禁",
+                                    None => "活跃",
                                 };
                                 chip.child(
                                     div()
@@ -822,38 +822,38 @@ impl super::Chamber {
             let qid_for_info = node.id.clone();
             let state_str = if node.is_excited {
                 match node.live_phase {
-                    Some(hadron_lattice::live::Doing::Thinking) => "⚡ Thinking (Reasoning)",
-                    Some(hadron_lattice::live::Doing::Working) => "⚡ Working (Tool Execution)",
-                    Some(hadron_lattice::live::Doing::Planning) => "⚡ Planning (Task Breakdown)",
-                    Some(hadron_lattice::live::Doing::Speaking) => "⚡ Speaking (Field Reply)",
-                    Some(hadron_lattice::live::Doing::Gating) => "⚡ Gating (Merge Gate / Checks)",
-                    None => "⚡ Excited (Active Turn / Task)",
+                    Some(hadron_lattice::live::Doing::Thinking) => "⚡ 思考中",
+                    Some(hadron_lattice::live::Doing::Working) => "⚡ 执行工具",
+                    Some(hadron_lattice::live::Doing::Planning) => "⚡ 拆解任务",
+                    Some(hadron_lattice::live::Doing::Speaking) => "⚡ 正在回复",
+                    Some(hadron_lattice::live::Doing::Gating) => "⚡ 合并门禁",
+                    None => "⚡ 正在这一轮",
                 }
             } else if node.is_enabled {
-                "● Idle · Ready"
+                "● 空闲 · 就绪"
             } else {
-                "○ Catalogue · Inactive"
+                "○ 目录 · 未启用"
             };
 
             let ctx_opt = self.latest_context(&node.id);
             let telemetry_str = if let Some(ctx) = ctx_opt {
                 format!(
-                    "Context: {} / {} ({:.0}%) · {} tokens",
+                    "上下文：{} / {}（{:.0}%）· {} tokens",
                     format_num(ctx.used_tokens as u64),
                     format_num(ctx.context_window_size as u64),
                     ctx.used_percentage,
                     format_num(node.tokens),
                 )
             } else if node.tokens > 0 {
-                format!("Spend: {} tokens", format_num(node.tokens))
+                format!("消耗：{} tokens", format_num(node.tokens))
             } else {
-                "Spend: 0 tokens".to_string()
+                "消耗：0 tokens".to_string()
             };
 
             let topology_tier = if node.is_seated {
-                "Primary Swarm (Inner 1.0x)"
+                "主蜂群（内圈 1.0x）"
             } else {
-                "Swarm Catalogue (Outer 1.28x)"
+                "蜂群目录（外圈 1.28x）"
             };
 
             let phase_color = phase_halo_color(node.live_phase);
@@ -920,7 +920,7 @@ impl super::Chamber {
                                                     .bg(theme::warning().opacity(0.2))
                                                     .text_xs()
                                                     .text_color(theme::warning())
-                                                    .child("Orchestrator"),
+                                                    .child("编排者"),
                                             )
                                         })
                                         .child(
@@ -976,7 +976,7 @@ impl super::Chamber {
                                                     .flex_shrink_0()
                                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                     .text_color(phase_color)
-                                                    .child("Action:"),
+                                                    .child("动作："),
                                             )
                                             .child(
                                                 div()
@@ -999,7 +999,7 @@ impl super::Chamber {
                                                     .flex_shrink_0()
                                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                     .text_color(theme::accent())
-                                                    .child("Task:"),
+                                                    .child("任务："),
                                             )
                                             .child(
                                                 div()
@@ -1012,7 +1012,7 @@ impl super::Chamber {
                         ),
                 )
                 .child(h_flex().flex_shrink_0().gap_2().child(
-                    text_button("vis-open-info", "View Details").on_click(cx.listener(
+                    text_button("vis-open-info", "查看详情").on_click(cx.listener(
                         move |this, _, _window, cx| {
                             this.open_quark_info(qid_for_info.clone(), InfoTab::Home, cx);
                         },
@@ -2235,7 +2235,7 @@ impl super::Chamber {
                             div()
                                 .text_sm()
                                 .text_color(theme::text_muted())
-                                .child("Building workspace dependency topology graph..."),
+                                .child("正在构建工作区依赖拓扑…"),
                         ),
                 )
                 .into_any_element();
@@ -2260,7 +2260,7 @@ impl super::Chamber {
                         .border_color(theme::glass_highlight())
                         .text_xs()
                         .text_color(theme::text_muted())
-                        .child("Checking changes…"),
+                        .child("正在检查改动…"),
                 )
             })
             .child(
@@ -2628,7 +2628,7 @@ impl super::Chamber {
                                 .bg(theme::warning().opacity(0.2))
                                 .text_xs()
                                 .text_color(theme::warning())
-                                .child("modified"),
+                                .child("已修改"),
                         )
                     })
                     .when(is_impacted, |chip| {
@@ -2640,7 +2640,7 @@ impl super::Chamber {
                                 .bg(theme::info().opacity(0.2))
                                 .text_xs()
                                 .text_color(theme::info())
-                                .child("impacted"),
+                                .child("受影响"),
                         )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -2723,7 +2723,7 @@ impl super::Chamber {
                                         .bg(theme::tab_bar_bg())
                                         .text_xs()
                                         .text_color(theme::text_muted())
-                                        .child(format!("Layer L{}", layer_ix)),
+                                        .child(format!("第 L{} 层", layer_ix)),
                                 ),
                         )
                         .child(
@@ -2763,7 +2763,7 @@ impl super::Chamber {
                             h_flex()
                                 .gap_1p5()
                                 .items_center()
-                                .child(div().text_color(theme::text_muted()).child("Dependencies:"))
+                                .child(div().text_color(theme::text_muted()).child("依赖："))
                                 .children(deps.iter().map(|d| {
                                     let dep_name = d.clone();
                                     div()
@@ -2785,7 +2785,7 @@ impl super::Chamber {
                             h_flex()
                                 .gap_1p5()
                                 .items_center()
-                                .child(div().text_color(theme::text_muted()).child("Dependents:"))
+                                .child(div().text_color(theme::text_muted()).child("被依赖："))
                                 .children(dependents.iter().map(|d| {
                                     let dep_name = d.clone();
                                     div()
@@ -2813,7 +2813,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                     .text_color(theme::text_secondary())
-                                    .child("Intra-Crate Module Structure:"),
+                                    .child("包内模块结构："),
                             )
                             .child(h_flex().flex_wrap().gap_1p5().children(modules.iter().map(
                                 |m| {

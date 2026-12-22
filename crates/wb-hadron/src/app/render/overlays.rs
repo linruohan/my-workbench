@@ -1583,7 +1583,7 @@ impl super::Chamber {
                                 .text_color(theme::text_muted()),
                         )
                         .child(div().text_sm().text_color(theme::text()).child(label))
-                } else if cand.detail == "Session" {
+                } else if cand.detail == "会话" {
                     h_flex()
                         .items_center()
                         .gap_1p5()
@@ -1681,7 +1681,7 @@ impl super::Chamber {
                             Button::new("perm-approve")
                                 .outline()
                                 .success()
-                                .label("Approve")
+                                .label("允许")
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.answer_permission(true, cx)),
                                 ),
@@ -1691,7 +1691,7 @@ impl super::Chamber {
                             Button::new("perm-always")
                                 .outline()
                                 .warning()
-                                .label("Always allow")
+                                .label("始终允许")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.answer_permission_remember(cx)
                                 })),
@@ -1700,7 +1700,7 @@ impl super::Chamber {
                             Button::new("perm-deny")
                                 .outline()
                                 .danger()
-                                .label("Deny")
+                                .label("拒绝")
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.answer_permission(false, cx)),
                                 ),
@@ -1736,19 +1736,22 @@ impl super::Chamber {
                         .justify_between()
                         .items_center()
                         .gap_2()
-                        .child(div().text_sm().text_color(theme::text()).child(
-                            "⚠️ Gluon stopped — no quark can take a turn until it's restarted.",
-                        ))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme::text())
+                                .child("⚠️ Gluon 已停止 — 重启之前没有座位能接这一轮。"),
+                        )
                         .child(
                             h_flex()
                                 .items_center()
                                 .gap_1p5()
-                                .child(text_button("gluon-stopped-restart", "Restart").on_click(
+                                .child(text_button("gluon-stopped-restart", "重启").on_click(
                                     cx.listener(|this, _, _, cx| {
                                         this.restart_gluon_daemon(cx);
                                     }),
                                 ))
-                                .child(text_button("gluon-stopped-dismiss", "Dismiss").on_click(
+                                .child(text_button("gluon-stopped-dismiss", "关闭").on_click(
                                     cx.listener(|this, _, _, cx| {
                                         this.gluon_stopped_notice = false;
                                         cx.notify();
@@ -1905,25 +1908,25 @@ impl super::Chamber {
                         div()
                             .text_sm()
                             .text_color(theme::text_secondary())
-                            .child("A multi-agent operating system. Quarks take turns in one shared workspace, on one shared field."),
+                            .child("多智能体操作系统。座位在同一个工作区、同一份会话场里轮流工作。"),
                     )
                     .child(
                         v_flex()
                             .gap_1p5()
-                            .child(panel_eyebrow("BUILD"))
-                            .child(kv_row("Version", env!("CARGO_PKG_VERSION")))
-                            .child(kv_row("Licence", "Apache-2.0"))
-                            .child(kv_row("Workspace", workspace))
+                            .child(panel_eyebrow("构建"))
+                            .child(kv_row("版本", env!("CARGO_PKG_VERSION")))
+                            .child(kv_row("许可证", "Apache-2.0"))
+                            .child(kv_row("工作区", workspace))
                             .child(kv_row(
-                                "Quarks",
-                                format!("{adopted} adopted · {available} available"),
+                                "座位",
+                                format!("{adopted} 个已纳入 · {available} 个可纳入"),
                             )),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child("Built on GPUI (Zed) and gpui-component (Longbridge), and speaks the Agent Client Protocol."),
+                            .child("基于 GPUI（Zed）和 gpui-component（Longbridge），并使用 Agent Client Protocol。"),
                     )
                     .child(
                         div()
@@ -1937,7 +1940,7 @@ impl super::Chamber {
                             .hover(|s| s.bg(theme::glass_highlight()))
                             .text_sm()
                             .text_color(theme::text())
-                            .child("Close")
+                            .child("关闭")
                             .on_click(close),
                     ),
             )
@@ -1971,7 +1974,7 @@ impl super::Chamber {
                     .text_xs()
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .text_color(theme::accent())
-                    .child("Unreleased"),
+                    .child("未发布"),
             });
             sec = sec.child(header);
 
@@ -2069,7 +2072,7 @@ impl super::Chamber {
                                             .text_xl()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::text())
-                                            .child("Changelog"),
+                                            .child("更新日志"),
                                     )
                                     .child(
                                         div()
@@ -2124,7 +2127,7 @@ impl super::Chamber {
                                 .hover(|s| s.bg(theme::glass_highlight()))
                                 .text_sm()
                                 .text_color(theme::text())
-                                .child("Close")
+                                .child("关闭")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.changelog_open = false;
                                     cx.notify();
@@ -2247,15 +2250,9 @@ impl super::Chamber {
             .partition(|r| r.section == ProcessSection::LiveProcess);
 
         let sections = [
+            (format!("活动系统进程（{}）", live_rows.len()), live_rows),
             (
-                format!("LIVE OS PROCESSES ({})", live_rows.len()),
-                live_rows,
-            ),
-            (
-                format!(
-                    "STANDBY QUARK SEATS ({}) — NO ACTIVE OS PROCESS",
-                    standby_rows.len()
-                ),
+                format!("待命座位（{}）— 没有活动系统进程", standby_rows.len()),
                 standby_rows,
             ),
         ];
@@ -2290,13 +2287,20 @@ impl super::Chamber {
 
                 let (dot, status_label) = match row.kind {
                     ProcessKind::Chamber | ProcessKind::Subprocess => {
-                        (theme::halo_idle(), row.status.clone())
+                        let label = if row.status == "Running" {
+                            "运行中".to_string()
+                        } else if row.status == "Stopped" {
+                            "已停止".to_string()
+                        } else {
+                            row.status.clone()
+                        };
+                        (theme::halo_idle(), label)
                     }
                     ProcessKind::Gluon | ProcessKind::Terminal => {
                         if row.status == "Running" {
-                            (theme::halo_idle(), "Running".to_string())
+                            (theme::halo_idle(), "运行中".to_string())
                         } else {
-                            (theme::halo_error(), "Stopped".to_string())
+                            (theme::halo_error(), "已停止".to_string())
                         }
                     }
                     ProcessKind::Quark => {
@@ -2313,12 +2317,24 @@ impl super::Chamber {
                                     theme::presence_label(effective_state).to_string(),
                                 )
                             } else if !r.adopted {
-                                (theme::presence_disabled().into(), "available".to_string())
+                                (theme::presence_disabled().into(), "可纳入".to_string())
                             } else {
-                                (theme::presence_disabled().into(), "disabled".to_string())
+                                (theme::presence_disabled().into(), "已停用".to_string())
                             }
                         } else {
-                            (theme::presence_disabled().into(), row.status.clone())
+                            (
+                                theme::presence_disabled().into(),
+                                match row.status.as_str() {
+                                    "Disabled" => "已停用".to_string(),
+                                    "Excited" => "活跃".to_string(),
+                                    "Thinking" => "思考中".to_string(),
+                                    "Waiting" => "等待中".to_string(),
+                                    "Blocked" => "已阻塞".to_string(),
+                                    "Error" => "出错".to_string(),
+                                    "Idle" => "空闲".to_string(),
+                                    other => other.to_string(),
+                                },
+                            )
                         }
                     }
                 };
@@ -2400,16 +2416,16 @@ impl super::Chamber {
                         .command
                         .clone()
                         .filter(|s| !s.is_empty())
-                        .or_else(|| Some("Hadron Chamber GPUI desktop host".to_string())),
+                        .or_else(|| Some("Hadron 桌面宿主".to_string())),
                     ProcessKind::Gluon => activity
                         .map(|a| a.detail.trim().to_string())
                         .filter(|s| !s.is_empty())
                         .or_else(|| row.command.clone().filter(|s| !s.is_empty()))
                         .or_else(|| {
                             Some(if row.enabled {
-                                "Swarm Engine, Router & Merge Gate".to_string()
+                                "蜂群引擎、路由与合并门禁".to_string()
                             } else {
-                                "Daemon process not running".to_string()
+                                "守护进程未运行".to_string()
                             })
                         }),
                     ProcessKind::Terminal | ProcessKind::Subprocess => {
@@ -2417,7 +2433,7 @@ impl super::Chamber {
                     }
                     ProcessKind::Quark => {
                         if is_gating {
-                            Some("Running Merge Gate verification...".to_string())
+                            Some("正在跑合并门禁…".to_string())
                         } else if let Some(act) = activity {
                             let elapsed = act
                                 .started
@@ -2426,7 +2442,7 @@ impl super::Chamber {
                                 .unwrap_or(0);
                             let detail = act.detail.trim();
                             let label = if detail.is_empty() {
-                                "thinking"
+                                "思考中"
                             } else {
                                 detail
                             };
@@ -2441,7 +2457,7 @@ impl super::Chamber {
                 match row.kind {
                     ProcessKind::Chamber => {}
                     ProcessKind::Gluon => {
-                        let start_label = if row.enabled { "Restart" } else { "Start" };
+                        let start_label = if row.enabled { "重启" } else { "启动" };
                         row_actions = row_actions.child(
                             text_button("proc-restart-gluon", start_label).on_click(
                                 cx.listener(|this, _, _, cx| this.restart_gluon_daemon(cx)),
@@ -2449,7 +2465,7 @@ impl super::Chamber {
                         );
                         if row.can_stop_or_kill {
                             row_actions =
-                                row_actions.child(text_button("proc-stop-gluon", "Stop").on_click(
+                                row_actions.child(text_button("proc-stop-gluon", "停止").on_click(
                                     cx.listener(|this, _, _, cx| this.stop_gluon_daemon(cx)),
                                 ));
                         }
@@ -2460,7 +2476,7 @@ impl super::Chamber {
                             row_actions = row_actions.child(
                                 text_button(
                                     SharedString::from(format!("proc-stop-{}", row.id)),
-                                    "Stop",
+                                    "停止",
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
@@ -2474,7 +2490,7 @@ impl super::Chamber {
                             row_actions = row_actions.child(
                                 text_button(
                                     SharedString::from(format!("proc-restart-{}", row.id)),
-                                    "Restart",
+                                    "重启",
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
@@ -2485,7 +2501,7 @@ impl super::Chamber {
                         }
                         if row.can_toggle {
                             let id = row.id.clone();
-                            let label = if row.enabled { "Disable" } else { "Enable" };
+                            let label = if row.enabled { "停用" } else { "启用" };
                             row_actions = row_actions.child(
                                 text_button(
                                     SharedString::from(format!("proc-toggle-{}", row.id)),
@@ -2537,7 +2553,7 @@ impl super::Chamber {
                                 .child(
                                     text_button(
                                         SharedString::from(format!("proc-focus-{}", row.id)),
-                                        "Focus",
+                                        "聚焦",
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -2548,7 +2564,7 @@ impl super::Chamber {
                                 .child(
                                     text_button(
                                         SharedString::from(format!("proc-kill-{}", row.id)),
-                                        "Kill",
+                                        "结束",
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -2564,7 +2580,7 @@ impl super::Chamber {
                             row_actions = row_actions.child(
                                 text_button(
                                     SharedString::from(format!("proc-kill-{}", row.id)),
-                                    "Kill",
+                                    "结束",
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
@@ -2737,9 +2753,9 @@ impl super::Chamber {
                                     theme::error()
                                 })
                                 .child(if self.last_gluon_running {
-                                    "Daemon Online"
+                                    "守护进程在线"
                                 } else {
-                                    "Daemon Stopped"
+                                    "守护进程已停止"
                                 }),
                         )
                         .child(
@@ -2752,7 +2768,7 @@ impl super::Chamber {
                                 .border_color(theme::glass_highlight())
                                 .text_xs()
                                 .text_color(theme::text_secondary())
-                                .child(format!("{active_seats_count} Active Seats")),
+                                .child(format!("{active_seats_count} 个活动座位")),
                         )
                         .when(subprocess_count > 0, |this| {
                             this.child(
@@ -2765,7 +2781,7 @@ impl super::Chamber {
                                     .border_color(theme::glass_highlight())
                                     .text_xs()
                                     .text_color(theme::text_secondary())
-                                    .child(format!("{subprocess_count} Subprocesses")),
+                                    .child(format!("{subprocess_count} 个子进程")),
                             )
                         })
                         .when(total_rss_bytes > 0, |this| {
@@ -2780,7 +2796,7 @@ impl super::Chamber {
                                     .text_xs()
                                     .text_color(theme::text_secondary())
                                     .child(format!(
-                                        "Total RSS: {}",
+                                        "内存合计：{}",
                                         hadron_lattice::sys::format_rss(total_rss_bytes)
                                     )),
                             )
@@ -2796,7 +2812,7 @@ impl super::Chamber {
                                     .border_color(theme::accent().opacity(0.4))
                                     .text_xs()
                                     .text_color(theme::accent())
-                                    .child(format!("{excited_count} Excited")),
+                                    .child(format!("{excited_count} 个活跃")),
                             )
                         }),
                 )
@@ -2804,13 +2820,13 @@ impl super::Chamber {
                     h_flex()
                         .items_center()
                         .gap_1p5()
-                        .child(text_button("proc-refresh", "Refresh").on_click(
+                        .child(text_button("proc-refresh", "刷新").on_click(
                             cx.listener(|this, _, _, cx| this.refresh_hadron_processes(cx)),
                         ))
                         .when(!restartable_acp_ids.is_empty(), |this| {
                             let ids = restartable_acp_ids.clone();
                             this.child(
-                                text_button("proc-restart-all-acp", "Restart All ACP").on_click(
+                                text_button("proc-restart-all-acp", "重启全部 ACP").on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         for id in &ids {
                                             this.reboot_quark(id, cx);
@@ -2844,11 +2860,14 @@ impl super::Chamber {
                                     .text_lg()
                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                     .text_color(theme::text())
-                                    .child("Processes"),
+                                    .child("进程"),
                             )
-                            .child(div().text_xs().text_color(theme::text_muted()).child(
-                                "Chamber, Daemon, Quark Seats, Terminals & Subprocess Tree",
-                            )),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme::text_muted())
+                                    .child("桌面宿主、守护进程、座位、终端与子进程"),
+                            ),
                     )
                     .child(
                         div()
@@ -2928,7 +2947,7 @@ impl super::Chamber {
                 "Auto".to_string(),
                 "Bypass".to_string(),
             ];
-            let delegate = create_model_delegate("Default", &modes, Some(&current_val));
+            let delegate = create_model_delegate("默认", &modes, Some(&current_val));
             self.mode_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !current_val.is_empty() {
@@ -2950,7 +2969,7 @@ impl super::Chamber {
                         div().flex_1().child(
                             Select::new(&self.mode_select_state)
                                 .w_full()
-                                .placeholder("Select permission mode..."),
+                                .placeholder("选择权限模式…"),
                         ),
                     )
                     .child(mode_tag(current, !is_override)),
@@ -3038,21 +3057,21 @@ impl super::Chamber {
                     .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, _| {})
                     .child(item(
                         "menu-open-workspace",
-                        "Open Workspace… (Ctrl+O)",
+                        "打开工作区… (Ctrl+O)",
                         |this, _w, cx| this.toggle_project_switcher(cx),
                         cx,
                     ))
                     .child(sep())
                     .child(item(
                         "menu-settings",
-                        "Settings…",
+                        "设置…",
                         |this, window, cx| this.open_settings(window, cx),
                         cx,
                     ))
                     .child(sep())
                     .child(item(
                         "menu-reveal",
-                        "Reveal Workspace in File Manager",
+                        "在文件管理器中显示工作区",
                         |this, _w, cx| {
                             this.handle_context_menu_action(
                                 ContextMenuAction::OpenInFolder(String::from(".")),
@@ -3064,12 +3083,12 @@ impl super::Chamber {
                     .child(sep())
                     .child(item(
                         "menu-about",
-                        "About Hadron",
+                        "关于 Hadron",
                         |this, _w, _cx| this.about_open = true,
                         cx,
                     ))
                     .child(sep())
-                    .child(item("menu-quit", "Quit Hadron", |_t, _w, cx| cx.quit(), cx)),
+                    .child(item("menu-quit", "退出 Hadron", |_t, _w, cx| cx.quit(), cx)),
             )
     }
 
@@ -3138,7 +3157,7 @@ impl super::Chamber {
                                             .text_base()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::text())
-                                            .child("Quick Project Switcher"),
+                                            .child("快速切换项目"),
                                     )
                                     .child(
                                         div()
@@ -3159,7 +3178,7 @@ impl super::Chamber {
                                         Button::new("switcher-open-folder")
                                             .small()
                                             .icon(IconName::Folder)
-                                            .label("Open Folder…")
+                                            .label("打开文件夹…")
                                             .on_click(cx.listener(|this, _, _window, cx| {
                                                 this.project_switcher_open = false;
                                                 this.open_workspace(cx);
@@ -3196,7 +3215,7 @@ impl super::Chamber {
                                         .py_6()
                                         .text_center()
                                         .text_color(theme::text_muted())
-                                        .child("No matching projects found.")
+                                        .child("没有匹配的项目。")
                                         .into_any_element(),
                                 ]
                             } else {
@@ -3251,7 +3270,7 @@ impl super::Chamber {
                                                                     .rounded_sm()
                                                                     .bg(theme::accent_soft())
                                                                     .text_color(theme::accent())
-                                                                    .child("Current")
+                                                                    .child("当前")
                                                                     .into_any_element()
                                                             }))
                                                             .children(is_wsl.map(|distro| {
@@ -3311,7 +3330,7 @@ impl super::Chamber {
                                 div()
                                     .text_xs()
                                     .text_color(theme::text_muted())
-                                    .child("WSL Distros:"),
+                                    .child("WSL 发行版："),
                             )
                             .child(
                                 h_flex()

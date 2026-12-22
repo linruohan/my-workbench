@@ -78,24 +78,22 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
             let check_update = view.clone();
             let update_label = match &view.read(cx).update_state {
                 crate::app::UpdateState::Available { version, .. } => {
-                    format!("Update to v{}…", version)
+                    format!("更新到 v{}…", version)
                 }
                 crate::app::UpdateState::Installing { version } => {
-                    format!("Installing v{}…", version)
+                    format!("正在安装 v{}…", version)
                 }
                 crate::app::UpdateState::Installed { version } => {
-                    format!("v{} installed — restarting…", version)
+                    format!("v{} 已安装 — 正在重启…", version)
                 }
-                crate::app::UpdateState::Checking => "Checking for Updates…".to_string(),
-                _ => "Check for Updates…".to_string(),
+                crate::app::UpdateState::Checking => "正在检查更新…".to_string(),
+                _ => "检查更新…".to_string(),
             };
-            menu.item(
-                PopupMenuItem::new("Open Workspace…").on_click(move |_, _, cx| {
-                    open_workspace.update(cx, |this, cx| this.toggle_project_switcher(cx));
-                }),
-            )
+            menu.item(PopupMenuItem::new("打开工作区…").on_click(move |_, _, cx| {
+                open_workspace.update(cx, |this, cx| this.toggle_project_switcher(cx));
+            }))
             .item(
-                PopupMenuItem::new("Reveal Workspace in File Manager").on_click(move |_, _, cx| {
+                PopupMenuItem::new("在文件管理器中显示工作区").on_click(move |_, _, cx| {
                     folder.update(cx, |this, cx| {
                         this.handle_context_menu_action(
                             ContextMenuAction::OpenInFolder(String::from(".")),
@@ -106,7 +104,7 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
             )
             .separator()
             .item(
-                PopupMenuItem::new("New Session").on_click(move |_, window, cx| {
+                PopupMenuItem::new("新建会话").on_click(move |_, window, cx| {
                     new_session.update(cx, |this, cx| {
                         this.handle_chat_command("clear", "", window, cx);
                     });
@@ -116,7 +114,7 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
                 // `/rename` needs a name, and the chamber has no single-line modal to
                 // ask for one. Prefilling the chat input is strictly less code than a
                 // new modal and leaves the human in the surface they already type in.
-                PopupMenuItem::new("Rename").on_click(move |_, window, cx| {
+                PopupMenuItem::new("重命名").on_click(move |_, window, cx| {
                     rename.update(cx, |this, cx| {
                         this.prefill_chat_input("/rename ", window, cx);
                     });
@@ -125,7 +123,7 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
             // The archived sessions, newest first, each row driving `/resume`.
             // `Chamber::sessions` is a cache: listing them here would re-read every
             // archive's whole `field.jsonl` on the frame that paints the menu.
-            .submenu("Sessions", window, cx, {
+            .submenu("会话", window, cx, {
                 let view = view.clone();
                 move |menu, _, cx| {
                     let menu = menu.scrollable(true);
@@ -135,8 +133,7 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
                     // sees. Say so here instead of offering rows that do nothing.
                     if crate::model::any_quark_mid_turn(&chamber.view.roster) {
                         return menu.item(
-                            PopupMenuItem::new("A quark is mid-turn — finish it first")
-                                .disabled(true),
+                            PopupMenuItem::new("有座位正在回合中 — 请先等它结束").disabled(true),
                         );
                     }
                     // `list_sessions` is oldest-first (it folds history in that order);
@@ -150,7 +147,7 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
                     let clear_history = view.clone();
                     let menu = menu
                         .item(
-                            PopupMenuItem::new("Clear Session History")
+                            PopupMenuItem::new("清空会话历史")
                                 .disabled(rows.is_empty())
                                 .on_click(move |_, window, cx| {
                                     clear_history.update(cx, |this, cx| {
@@ -160,8 +157,7 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
                         )
                         .separator();
                     if rows.is_empty() {
-                        return menu
-                            .item(PopupMenuItem::new("No archived sessions").disabled(true));
+                        return menu.item(PopupMenuItem::new("还没有归档会话").disabled(true));
                     }
                     rows.into_iter().fold(menu, |menu, (id, label)| {
                         let resume = view.clone();
@@ -174,11 +170,9 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
                 }
             })
             .separator()
-            .item(
-                PopupMenuItem::new("Settings…").on_click(move |_, window, cx| {
-                    settings.update(cx, |this, cx| this.open_settings(window, cx));
-                }),
-            )
+            .item(PopupMenuItem::new("设置…").on_click(move |_, window, cx| {
+                settings.update(cx, |this, cx| this.open_settings(window, cx));
+            }))
             .item(
                 PopupMenuItem::new(update_label).on_click(move |_, window, cx| {
                     check_update.update(cx, |this, cx| {
@@ -186,22 +180,20 @@ pub(super) fn menu_button(chamber: &Entity<Chamber>) -> impl IntoElement {
                     });
                 }),
             )
-            .item(PopupMenuItem::new("Changelog").on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new("更新日志").on_click(move |_, _, cx| {
                 changelog.update(cx, |this, cx| {
                     this.changelog_open = true;
                     cx.notify();
                 });
             }))
-            .item(
-                PopupMenuItem::new("About Hadron").on_click(move |_, _, cx| {
-                    about.update(cx, |this, cx| {
-                        this.about_open = true;
-                        cx.notify();
-                    });
-                }),
-            )
+            .item(PopupMenuItem::new("关于 Hadron").on_click(move |_, _, cx| {
+                about.update(cx, |this, cx| {
+                    this.about_open = true;
+                    cx.notify();
+                });
+            }))
             .separator()
-            .item(PopupMenuItem::new("Quit Hadron").on_click(|_, _, cx| cx.quit()))
+            .item(PopupMenuItem::new("退出 Hadron").on_click(|_, _, cx| cx.quit()))
         })
 }
 
@@ -315,6 +307,17 @@ pub(super) struct QuarkLiveCapsule {
     pub elapsed_secs: Option<u64>,
 }
 
+/// User-facing Chinese label for a live activity phase.
+pub(super) fn doing_label_zh(doing: hadron_lattice::live::Doing) -> &'static str {
+    match doing {
+        hadron_lattice::live::Doing::Thinking => "思考中",
+        hadron_lattice::live::Doing::Working => "执行中",
+        hadron_lattice::live::Doing::Planning => "规划中",
+        hadron_lattice::live::Doing::Speaking => "回复中",
+        hadron_lattice::live::Doing::Gating => "门禁中",
+    }
+}
+
 /// Humanize verbose raw tool step strings into concise, scannable command-plane labels.
 /// Collapses embedded newlines and caps length on a character boundary so live capsules
 /// and roster rows remain strictly single-line.
@@ -400,12 +403,12 @@ pub(super) fn active_quarks_rich_with_tasks(
                     if let Some(t) = active_task {
                         let clean_title = humanize_activity_detail(&t.title);
                         if act.doing == hadron_lattice::live::Doing::Speaking {
-                            format!("writing reply · {clean_title}")
+                            format!("正在回复 · {clean_title}")
                         } else {
                             clean_title
                         }
                     } else if raw.is_empty() {
-                        act.doing.label().to_string()
+                        doing_label_zh(act.doing).to_string()
                     } else {
                         raw.to_string()
                     }
@@ -434,7 +437,7 @@ pub(super) fn active_quarks_rich_with_tasks(
                 let detail = active_task
                     .map(|t| humanize_activity_detail(&t.title))
                     .filter(|title| !title.trim().is_empty())
-                    .unwrap_or_else(|| "working…".to_string());
+                    .unwrap_or_else(|| "工作中…".to_string());
                 let elapsed_secs =
                     active_task.map(|t| (now - t.asked_at).num_seconds().max(0) as u64);
                 Some(QuarkLiveCapsule {
@@ -461,13 +464,13 @@ pub(super) fn active_quarks(
         .filter_map(|r| {
             if let Some(act) = live(&r.id) {
                 let text = if act.detail.is_empty() {
-                    act.doing.label().to_string()
+                    doing_label_zh(act.doing).to_string()
                 } else {
                     act.detail
                 };
                 Some((act.quark.as_str().to_string(), text))
             } else if matches!(r.state, QuarkState::Excited | QuarkState::Thinking) {
-                Some((r.id.clone(), "working…".to_string()))
+                Some((r.id.clone(), "工作中…".to_string()))
             } else {
                 None
             }
@@ -542,11 +545,11 @@ pub(super) fn roster_row(
     // Not adopted here → "available" (in the catalogue, off in this repo); adopted but
     // switched off → "disabled"; otherwise the live presence word.
     let label = if !r.adopted {
-        "available"
+        "可纳入"
     } else if r.enabled {
         theme::presence_label(effective_state)
     } else {
-        "disabled"
+        "已停用"
     };
     let tip: SharedString = format!("{name} — {label}").into();
 
@@ -564,8 +567,8 @@ pub(super) fn roster_row(
     let tokens_str = format_num(r.tokens as u64);
 
     let flavor_str = match &r.flavor {
-        Some(hadron_lattice::Flavor::Orchestrator) => "Orchestrator",
-        Some(hadron_lattice::Flavor::Worker) => "Worker",
+        Some(hadron_lattice::Flavor::Orchestrator) => "编排者",
+        Some(hadron_lattice::Flavor::Worker) => "执行者",
         None => "",
     };
 
@@ -575,12 +578,12 @@ pub(super) fn roster_row(
     // over nothing: "speaking", not "speaking: ".
     let detail_1: SharedString = if let Some(act) = activity {
         if act.detail.is_empty() {
-            act.doing.label().into()
+            doing_label_zh(act.doing).into()
         } else {
-            format!("{}: {}", act.doing.label(), act.detail).into()
+            format!("{}：{}", doing_label_zh(act.doing), act.detail).into()
         }
     } else if needs_activity_placeholder(effective_state, r.adopted, r.enabled, has_activity) {
-        "working…".into()
+        "工作中…".into()
     } else if r.vendor.is_empty() && r.model_label().is_empty() {
         label.into()
     } else if r.model_label().is_empty() {
@@ -1137,7 +1140,7 @@ pub(super) fn next_global_mode(mode: Mode) -> Mode {
 /// passes `is_default = false` so it always shows the live ASK/WRITE/AUTO/BYPASS.
 pub(super) fn mode_tag_label(mode: Mode, is_default: bool) -> &'static str {
     if is_default {
-        "Default"
+        "默认"
     } else {
         mode_label(mode)
     }
@@ -1185,7 +1188,7 @@ pub(super) fn mode_tag(mode: Mode, is_default: bool) -> gpui_kit::AnyElement {
 pub(super) fn effort_tag(effort: &Option<String>) -> gpui_kit::AnyElement {
     let label = match effort.as_deref() {
         Some(e) if !e.is_empty() => e.to_uppercase(),
-        _ => "Default".to_string(),
+        _ => "默认".to_string(),
     };
     div()
         .px_2()
@@ -1225,10 +1228,10 @@ pub(super) fn mode_color(mode: Mode) -> gpui_kit::Hsla {
 /// the Settings picker so the choice is not just a label. Mirrors the [`Mode`] doc.
 pub(super) fn mode_hint(mode: Mode) -> &'static str {
     match mode {
-        Mode::Ask => "Every edit and command asks you first.",
-        Mode::Write => "Edits auto-approve; every command asks you.",
-        Mode::Auto => "Edits auto-approve; a command asks once, then is remembered.",
-        Mode::Bypass => "The orchestrator owns it — nothing asks you (still audited).",
+        Mode::Ask => "每次编辑和命令都会先询问你。",
+        Mode::Write => "编辑自动批准；每条命令仍会询问你。",
+        Mode::Auto => "编辑自动批准；命令询问一次后会被记住。",
+        Mode::Bypass => "由编排者全权处理 — 不再询问你（仍会审计）。",
     }
 }
 
@@ -1244,9 +1247,9 @@ pub(super) fn next_sandbox_mode(mode: SandboxMode) -> SandboxMode {
 /// The text on a sandbox confinement badge.
 pub(super) fn sandbox_tag_label(mode: SandboxMode) -> &'static str {
     match mode {
-        SandboxMode::WorktreeOnly => "SANDBOX: ON",
-        SandboxMode::Strict => "SANDBOX: STRICT",
-        SandboxMode::Off => "SANDBOX: OFF",
+        SandboxMode::WorktreeOnly => "沙箱：开",
+        SandboxMode::Strict => "沙箱：严格",
+        SandboxMode::Off => "沙箱：关",
     }
 }
 
@@ -1279,9 +1282,9 @@ pub(super) fn sandbox_tag(mode: SandboxMode) -> gpui_kit::AnyElement {
 /// A one-line human-readable gloss of what a sandbox confinement mode enforces.
 pub(super) fn sandbox_hint(mode: SandboxMode) -> &'static str {
     match mode {
-        SandboxMode::WorktreeOnly => "Confinement active: execution is jailed to the worktree with sanitized environment.",
-        SandboxMode::Strict => "Strict isolation: worktree jailing plus external network access is blocked.",
-        SandboxMode::Off => "Sandboxing disabled: tools and commands run directly on the host with full permissions.",
+        SandboxMode::WorktreeOnly => "已启用隔离：执行被限制在工作树内，环境变量已净化。",
+        SandboxMode::Strict => "严格隔离：工作树监禁之外，还会阻断对外网络访问。",
+        SandboxMode::Off => "沙箱已关闭：工具和命令直接在主机上以完整权限运行。",
     }
 }
 
@@ -1296,17 +1299,18 @@ pub(super) fn empty_hint(text: &'static str) -> impl IntoElement {
 /// danger tags so a bad outcome cannot read as a green one.
 pub(super) fn task_state_info(state: TaskState) -> (Rgba, &'static str) {
     match state {
-        TaskState::Working => (theme::info(), "Working"),
-        TaskState::Done => (theme::success(), "Done"),
-        TaskState::Blocked => (theme::warning(), "Blocked"),
-        TaskState::Failed => (theme::error(), "Failed"),
+        TaskState::Working => (theme::info(), "进行中"),
+        TaskState::Done => (theme::success(), "完成"),
+        TaskState::Blocked => (theme::warning(), "阻塞"),
+        TaskState::Failed => (theme::error(), "失败"),
     }
 }
 
 pub(super) fn task_state_tag(state: TaskState) -> gpui_kit::AnyElement {
     let (color, label) = task_state_info(state);
     div()
-        .w(px(64.0))
+        .min_w(px(64.0))
+        .px_1p5()
         .flex()
         .items_center()
         .justify_center()
@@ -1317,6 +1321,7 @@ pub(super) fn task_state_tag(state: TaskState) -> gpui_kit::AnyElement {
         .text_xs()
         .font_weight(gpui_kit::FontWeight::BOLD)
         .text_color(color)
+        .whitespace_nowrap()
         .child(label)
         .into_any_element()
 }
@@ -1688,7 +1693,7 @@ where
             .child(
                 div()
                     .flex_none()
-                    .w(px(80.0))
+                    .min_w(px(80.0))
                     .text_xs()
                     .text_color(log_kind_color(m.kind_label))
                     .child(
@@ -2054,11 +2059,11 @@ mod tests {
     #[test]
     fn test_task_state_and_mode_tokens() {
         let (done_col, done_lbl) = task_state_info(TaskState::Done);
-        assert_eq!(done_lbl, "Done");
+        assert_eq!(done_lbl, "完成");
         assert_eq!(done_col, theme::success());
 
         let (failed_col, failed_lbl) = task_state_info(TaskState::Failed);
-        assert_eq!(failed_lbl, "Failed");
+        assert_eq!(failed_lbl, "失败");
         assert_eq!(failed_col, theme::error());
 
         assert_eq!(mode_color(Mode::Write), gpui_kit::Hsla::from(theme::info()));
@@ -2112,8 +2117,8 @@ mod tests {
     #[test]
     fn mode_tag_label_is_default_only_when_inherited() {
         // No per-quark override → the grey "Default" chip.
-        assert_eq!(mode_tag_label(Mode::Auto, true), "Default");
-        assert_eq!(mode_tag_label(Mode::Bypass, true), "Default");
+        assert_eq!(mode_tag_label(Mode::Auto, true), "默认");
+        assert_eq!(mode_tag_label(Mode::Bypass, true), "默认");
         // An override (and the global chip, which passes is_default=false) → the real mode.
         assert_eq!(mode_tag_label(Mode::Auto, false), "AUTO");
         assert_eq!(mode_tag_label(Mode::Ask, false), "ASK");
@@ -2161,9 +2166,9 @@ mod tests {
 
     #[test]
     fn sandbox_tag_label_and_cycling() {
-        assert_eq!(sandbox_tag_label(SandboxMode::WorktreeOnly), "SANDBOX: ON");
-        assert_eq!(sandbox_tag_label(SandboxMode::Strict), "SANDBOX: STRICT");
-        assert_eq!(sandbox_tag_label(SandboxMode::Off), "SANDBOX: OFF");
+        assert_eq!(sandbox_tag_label(SandboxMode::WorktreeOnly), "沙箱：开");
+        assert_eq!(sandbox_tag_label(SandboxMode::Strict), "沙箱：严格");
+        assert_eq!(sandbox_tag_label(SandboxMode::Off), "沙箱：关");
 
         assert_eq!(
             next_sandbox_mode(SandboxMode::WorktreeOnly),
@@ -2296,7 +2301,7 @@ mod tests {
             active,
             vec![
                 ("acp-claude".to_string(), "Terminal".to_string()),
-                ("cli-agy".to_string(), "working…".to_string()),
+                ("cli-agy".to_string(), "工作中…".to_string()),
             ]
         );
 
@@ -2540,7 +2545,7 @@ mod draft_tests {
         let speaking = |_: &str| Some(Activity::speaking(QuarkId::new("opus"), "Half a sentence"));
         assert_eq!(
             active_quarks(&roster, speaking),
-            vec![("opus".to_string(), "speaking".to_string())]
+            vec![("opus".to_string(), "回复中".to_string())]
         );
     }
 

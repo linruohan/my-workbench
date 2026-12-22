@@ -289,15 +289,12 @@ impl super::Chamber {
         let probe = self.agy_bridge_probe.as_ref()?;
         let (msg, is_error) = match &probe.state {
             AgyBridgeState::Provisioning => (
-                "Setting up the Antigravity bridge (python venv)…".to_string(),
+                "正在准备 Antigravity 桥接（python venv）…".to_string(),
                 false,
             ),
-            AgyBridgeState::Updating => (
-                "Updating Antigravity bridge dependencies…".to_string(),
-                false,
-            ),
+            AgyBridgeState::Updating => ("正在更新 Antigravity 桥接依赖…".to_string(), false),
             AgyBridgeState::Ready => return None,
-            AgyBridgeState::Failed(reason) => (format!("Bridge setup failed: {reason}"), true),
+            AgyBridgeState::Failed(reason) => (format!("桥接准备失败：{reason}"), true),
         };
         let base = div().text_xs().text_color(theme::text_muted());
         Some(if is_error {
@@ -307,13 +304,13 @@ impl super::Chamber {
             base.id("agy-bridge-note")
                 .cursor_pointer()
                 .hover(|s| s.text_color(theme::text_secondary()))
-                .child(format!("{msg}  ·  click to copy"))
+                .child(format!("{msg}  ·  点击复制"))
                 .on_click(cx.listener(move |this, _, _window, cx| {
                     crate::sys::copy_to_system_clipboard(&full);
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(full.clone()));
                     this.toast_manager.push(
                         ToastKind::Success,
-                        "Copied error to clipboard".to_string(),
+                        "已复制错误到剪贴板".to_string(),
                         Some(2),
                     );
                 }))
@@ -354,7 +351,7 @@ impl super::Chamber {
         let key = (selected.clone(), models.clone());
         if self.acp_model_select_key.as_ref() != Some(&key) {
             self.acp_model_select_key = Some(key);
-            let delegate = create_model_delegate("Inherit", &models, Some(&selected));
+            let delegate = create_model_delegate("沿用", &models, Some(&selected));
             self.acp_model_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !selected.is_empty() {
@@ -369,8 +366,8 @@ impl super::Chamber {
             Select::new(&self.acp_model_select_state)
                 .w_full()
                 .min_w(px(280.0))
-                .placeholder("Select model...")
-                .search_placeholder("Search models..."),
+                .placeholder("选择模型…")
+                .search_placeholder("搜索模型…"),
         );
         if let Some((msg, is_error)) = self.probe_note() {
             let base = div().text_xs().text_color(theme::text_muted());
@@ -379,13 +376,13 @@ impl super::Chamber {
                 base.id("acp-model-note")
                     .cursor_pointer()
                     .hover(|s| s.text_color(theme::text_secondary()))
-                    .child(format!("{msg}  ·  click to copy"))
+                    .child(format!("{msg}  ·  点击复制"))
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         crate::sys::copy_to_system_clipboard(&full);
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(full.clone()));
                         this.toast_manager.push(
                             ToastKind::Success,
-                            "Copied error to clipboard".to_string(),
+                            "已复制错误到剪贴板".to_string(),
                             Some(2),
                         );
                     }))
@@ -410,7 +407,7 @@ impl super::Chamber {
         let key = (current_value.clone(), available.clone());
         if self.effort_select_key.as_ref() != Some(&key) {
             self.effort_select_key = Some(key);
-            let delegate = create_model_delegate("Inherit", &available, Some(&current_value));
+            let delegate = create_model_delegate("沿用", &available, Some(&current_value));
             self.effort_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !current_value.is_empty() {
@@ -422,7 +419,7 @@ impl super::Chamber {
         }
 
         Select::new(&self.effort_select_state)
-            .placeholder("Select reasoning effort...")
+            .placeholder("选择推理力度…")
             .into_any_element()
     }
 
@@ -438,7 +435,7 @@ impl super::Chamber {
         let key = (current_value.clone(), available.clone());
         if self.effort_select_key.as_ref() != Some(&key) {
             self.effort_select_key = Some(key);
-            let delegate = create_model_delegate("Inherit", &available, Some(&current_value));
+            let delegate = create_model_delegate("沿用", &available, Some(&current_value));
             self.effort_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !current_value.is_empty() {
@@ -450,7 +447,7 @@ impl super::Chamber {
         }
 
         Select::new(&self.effort_select_state)
-            .placeholder("Select reasoning effort...")
+            .placeholder("选择推理力度…")
             .into_any_element()
     }
 }

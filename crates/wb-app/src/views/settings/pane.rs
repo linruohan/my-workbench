@@ -9,7 +9,7 @@ impl SettingsPane {
             .unwrap_or_default();
         let personality = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Agent 个性化 system 提示")
+                .placeholder("会话个性化 system 提示")
                 .default_value(persona)
         });
         let memory_input =
@@ -44,7 +44,6 @@ impl SettingsPane {
                 .placeholder("Hooks JSON 数组")
                 .default_value(hooks_val)
         });
-        let (model_editor, model_subs) = ModelEditor::new(state.clone(), window, cx);
         let settings_state = cx.new(|cx| SettingsState::new(window, cx));
         // 合并进 hadron 内置页的固定页状态：外观 / 技能 / 模型。
         let appearance_ix = WORKBENCH_SETTINGS_TABS
@@ -110,8 +109,6 @@ impl SettingsPane {
             mcp_json,
             subagents_json,
             hooks_json,
-            model_editor,
-            _model_subs: model_subs,
             settings_state,
             appearance_state,
             skills_state,

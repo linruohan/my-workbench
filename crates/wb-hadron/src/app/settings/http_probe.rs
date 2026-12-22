@@ -97,7 +97,7 @@ impl super::Chamber {
         let key = (selected.clone(), models.clone());
         if self.http_model_select_key.as_ref() != Some(&key) {
             self.http_model_select_key = Some(key);
-            let delegate = create_model_delegate("Inherit", &models, Some(&selected));
+            let delegate = create_model_delegate("沿用", &models, Some(&selected));
             self.http_model_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !selected.is_empty() {
@@ -112,8 +112,8 @@ impl super::Chamber {
             Select::new(&self.http_model_select_state)
                 .w_full()
                 .min_w(px(280.0))
-                .placeholder("Select model...")
-                .search_placeholder("Search models..."),
+                .placeholder("选择模型…")
+                .search_placeholder("搜索模型…"),
         );
         if let Some((msg, is_error)) = self.http_probe_note() {
             let base = div().text_xs().text_color(theme::text_muted());
@@ -122,13 +122,13 @@ impl super::Chamber {
                 base.id("http-model-note")
                     .cursor_pointer()
                     .hover(|s| s.text_color(theme::text_secondary()))
-                    .child(format!("{msg}  \u{b7}  click to copy"))
+                    .child(format!("{msg}  \u{b7}  点击复制"))
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         crate::sys::copy_to_system_clipboard(&full);
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(full.clone()));
                         this.toast_manager.push(
                             ToastKind::Success,
-                            "Copied error to clipboard".to_string(),
+                            "已复制错误到剪贴板".to_string(),
                             Some(2),
                         );
                     }))
@@ -160,7 +160,7 @@ impl super::Chamber {
         let cache_key = format!("{target_key}:{selected}:{}", models.join(","));
         if self.general_model_select_key.as_ref() != Some(&cache_key) {
             self.general_model_select_key = Some(cache_key);
-            let delegate = create_model_delegate("Inherit", &models, Some(&selected));
+            let delegate = create_model_delegate("沿用", &models, Some(&selected));
             self.general_model_select_state.update(cx, |s, cx| {
                 s.set_items(delegate, window, cx);
                 if !selected.is_empty() {
@@ -173,8 +173,8 @@ impl super::Chamber {
         Select::new(&self.general_model_select_state)
             .w_full()
             .min_w(px(280.0))
-            .placeholder("Select model...")
-            .search_placeholder("Search models...")
+            .placeholder("选择模型…")
+            .search_placeholder("搜索模型…")
             .into_any_element()
     }
 }

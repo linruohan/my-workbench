@@ -117,10 +117,10 @@ impl super::Chamber {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(text_button("settings-secret-set", "Set").on_click(
+                    .child(text_button("settings-secret-set", "设置").on_click(
                         cx.listener(|this, _, window, cx| this.set_settings_secret(window, cx)),
                     ))
-                    .child(text_button("settings-secret-clear", "Clear").on_click(
+                    .child(text_button("settings-secret-clear", "清除").on_click(
                         cx.listener(|this, _, window, cx| this.clear_settings_secret(window, cx)),
                     ))
                     .child(
@@ -131,8 +131,8 @@ impl super::Chamber {
                                 _ => theme::text_muted(),
                             })
                             .child(match self.settings_secret_status {
-                                SecretStatus::Set => "key set",
-                                SecretStatus::NotSet => "not set",
+                                SecretStatus::Set => "已设置",
+                                SecretStatus::NotSet => "未设置",
                                 SecretStatus::Unavailable => {
                                     "keychain unavailable — no OS credential service \
                                      (on WSL2, start gnome-keyring + a D-Bus session)"

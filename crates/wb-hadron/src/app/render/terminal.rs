@@ -25,7 +25,7 @@ impl super::Chamber {
                 div()
                     .id(("right-rail-tab-pill", ix))
                     .flex_shrink_0()
-                    .px_3()
+                    .px_2()
                     .py_1()
                     .rounded_full()
                     .cursor_pointer()
@@ -82,14 +82,17 @@ impl super::Chamber {
                     }))
             }));
 
-        let close_btn = div()
-            .id("inspector-close-btn")
-            .cursor_pointer()
-            .active(|s| s.opacity(0.6))
-            .child(Icon::new(IconName::PanelRightClose).small())
-            .on_click(
-                cx.listener(|this, _, window, cx| this.toggle_rail(Rail::Inspector, window, cx)),
-            );
+        let close_btn =
+            (!self.embedded).then(|| {
+                div()
+                    .id("inspector-close-btn")
+                    .cursor_pointer()
+                    .active(|s| s.opacity(0.6))
+                    .child(Icon::new(IconName::PanelRightClose).small())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_rail(Rail::Inspector, window, cx)
+                    }))
+            });
 
         let header = h_flex()
             .id("inspector-header")
@@ -97,11 +100,12 @@ impl super::Chamber {
             .justify_between()
             .items_center()
             .px_3()
-            .py_2()
+            .py_1p5()
+            .when(self.embedded, |row| row.pr(px(36.)))
             .text_sm()
             .text_color(theme::text_muted())
             .child(tabs)
-            .child(close_btn);
+            .when_some(close_btn, |row, btn| row.child(btn));
 
         let tab_start = std::env::var_os("HADRON_FRAME_TIMING")
             .is_some()
@@ -374,7 +378,7 @@ impl super::Chamber {
                         .child(grid)
                         .context_menu(move |mut menu, _, _| {
                             let v1 = view_entity.clone();
-                            menu = menu.item(PopupMenuItem::new("Copy").on_click(
+                            menu = menu.item(PopupMenuItem::new("复制").on_click(
                                 move |_, window, cx| {
                                     v1.update(cx, |this, cx| {
                                         this.copy_terminal_selection_or_screen(None, cx);
@@ -383,7 +387,7 @@ impl super::Chamber {
                                 },
                             ));
                             let v2 = view_entity.clone();
-                            menu = menu.item(PopupMenuItem::new("Copy Screen").on_click(
+                            menu = menu.item(PopupMenuItem::new("复制屏幕").on_click(
                                 move |_, window, cx| {
                                     v2.update(cx, |this, cx| {
                                         this.copy_terminal_screen(None, cx);
@@ -392,7 +396,7 @@ impl super::Chamber {
                                 },
                             ));
                             let v3 = view_entity.clone();
-                            menu = menu.item(PopupMenuItem::new("Paste").on_click(
+                            menu = menu.item(PopupMenuItem::new("粘贴").on_click(
                                 move |_, window, cx| {
                                     v3.update(cx, |this, cx| {
                                         this.paste_to_terminal(None, cx);
@@ -424,7 +428,7 @@ impl super::Chamber {
                                 .p_2()
                                 .bg(theme::bg_surface_raised())
                                 .child(div().text_color(theme::text()).child(path.clone()))
-                                .child(text_button("close-file", "Close").on_click(cx.listener(
+                                .child(text_button("close-file", "关闭").on_click(cx.listener(
                                     |this, _, _window, cx| {
                                         this.close_open_file(cx);
                                     },
@@ -541,7 +545,7 @@ impl super::Chamber {
                                 .child(div().flex_1().min_w(px(80.0)).child(
                                     Input::new(&self.file_tree_filter_input).xsmall().w_full(),
                                 ))
-                                .child(text_button("file-tree-new-file", "+ File").on_click(
+                                .child(text_button("file-tree-new-file", "+ 文件").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.start_file_tree_pending_op(
                                             FileTreePendingOp::NewFile {
@@ -552,7 +556,7 @@ impl super::Chamber {
                                         );
                                     }),
                                 ))
-                                .child(text_button("file-tree-new-folder", "+ Folder").on_click(
+                                .child(text_button("file-tree-new-folder", "+ 文件夹").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.start_file_tree_pending_op(
                                             FileTreePendingOp::NewFolder {
@@ -563,7 +567,7 @@ impl super::Chamber {
                                         );
                                     }),
                                 ))
-                                .child(text_button("file-tree-collapse-all", "Collapse").on_click(
+                                .child(text_button("file-tree-collapse-all", "折叠").on_click(
                                     cx.listener(|this, _, _window, cx| {
                                         this.file_tree_expanded.clear();
                                         this.refresh_file_tree();
@@ -574,9 +578,9 @@ impl super::Chamber {
                                     text_button(
                                         "file-tree-toggle-ignored",
                                         if hide_ignored {
-                                            "Show Ignored"
+                                            "显示忽略项"
                                         } else {
-                                            "Hide Ignored"
+                                            "隐藏忽略项"
                                         },
                                     )
                                     .on_click(cx.listener(
@@ -587,7 +591,7 @@ impl super::Chamber {
                                         },
                                     )),
                                 )
-                                .child(text_button("file-tree-refresh", "Refresh").on_click(
+                                .child(text_button("file-tree-refresh", "刷新").on_click(
                                     cx.listener(|this, _, _window, cx| {
                                         this.refresh_file_tree();
                                         cx.notify();
@@ -599,20 +603,20 @@ impl super::Chamber {
                         let label = match op {
                             FileTreePendingOp::NewFile { parent_dir } => {
                                 if parent_dir.is_empty() {
-                                    "New File at root:".to_string()
+                                    "在根目录新建文件：".to_string()
                                 } else {
-                                    format!("New File in {parent_dir}/:")
+                                    format!("在 {parent_dir}/ 新建文件：")
                                 }
                             }
                             FileTreePendingOp::NewFolder { parent_dir } => {
                                 if parent_dir.is_empty() {
-                                    "New Folder at root:".to_string()
+                                    "在根目录新建文件夹：".to_string()
                                 } else {
-                                    format!("New Folder in {parent_dir}/:")
+                                    format!("在 {parent_dir}/ 新建文件夹：")
                                 }
                             }
                             FileTreePendingOp::Rename { target_path } => {
-                                format!("Rename {target_path}:")
+                                format!("重命名 {target_path}：")
                             }
                         };
                         v_flex()
@@ -640,12 +644,12 @@ impl super::Chamber {
                                     .child(div().flex_1().min_w(px(100.0)).child(
                                         Input::new(&self.file_tree_op_input).xsmall().w_full(),
                                     ))
-                                    .child(text_button("file-tree-op-save", "Save").on_click(
+                                    .child(text_button("file-tree-op-save", "保存").on_click(
                                         cx.listener(|this, _, window, cx| {
                                             this.commit_file_tree_pending_op(window, cx);
                                         }),
                                     ))
-                                    .child(text_button("file-tree-op-cancel", "Cancel").on_click(
+                                    .child(text_button("file-tree-op-cancel", "取消").on_click(
                                         cx.listener(|this, _, window, cx| {
                                             this.file_tree_pending_op = None;
                                             this.file_tree_op_input.update(cx, |s, cx| {
@@ -776,7 +780,7 @@ impl super::Chamber {
                         div()
                             .id(("mission-subtab-pill", ix))
                             .flex_shrink_0()
-                            .px_3()
+                            .px_2()
                             .py_1()
                             .rounded_full()
                             .cursor_pointer()
@@ -873,7 +877,7 @@ impl super::Chamber {
                                             .text_sm()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::text())
-                                            .child("Implementation Plan"),
+                                            .child("实施计划"),
                                     )
                                     .child(
                                         h_flex()
@@ -1011,7 +1015,7 @@ impl super::Chamber {
                                                         .text_xs()
                                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                         .text_color(theme::text())
-                                                        .child(format!("Plan: {current_btn_label}")),
+                                                        .child(format!("计划：{current_btn_label}")),
                                                 ),
                                         )
                                         .child(
@@ -1130,7 +1134,7 @@ impl super::Chamber {
                                                             .text_sm()
                                                             .text_color(theme::text())
                                                             .truncate()
-                                                            .child("Plan Overview & Objectives"),
+                                                            .child("计划概览与目标"),
                                                     ),
                                             )
                                             .child(
@@ -1145,7 +1149,7 @@ impl super::Chamber {
                                                     .text_xs()
                                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                                     .text_color(theme::text_muted())
-                                                    .child("Overview"),
+                                                    .child("概览"),
                                             );
 
                                         let mut overview_container =
@@ -1184,7 +1188,7 @@ impl super::Chamber {
                                     let name_clone = task_name.clone();
 
                                     let header_title = if task_name.is_empty() {
-                                        "Task Checklist".to_string()
+                                        "任务清单".to_string()
                                     } else {
                                         task_name.clone()
                                     };
@@ -1426,7 +1430,7 @@ impl super::Chamber {
                                                         .text_xs()
                                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                         .text_color(theme::text())
-                                                        .child("Select an Implementation Plan…"),
+                                                        .child("选择实施计划…"),
                                                 ),
                                         )
                                         .child(
@@ -1481,41 +1485,41 @@ impl super::Chamber {
                                 });
 
                                     v_flex()
-                                .gap_3()
-                                .p_3()
-                                .w_full()
-                                .min_w_0()
-                                .child(
-                                    v_flex()
-                                        .w_full()
+                                        .gap_3()
                                         .p_3()
-                                        .rounded_lg()
-                                        .bg(theme::bg_surface())
-                                        .border_1()
-                                        .border_color(theme::glass_highlight())
-                                        .gap_2p5()
+                                        .w_full()
+                                        .min_w_0()
                                         .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(gpui_kit::FontWeight::BOLD)
-                                                .text_color(theme::text())
-                                                .child("Select Implementation Plan"),
+                                            v_flex()
+                                                .w_full()
+                                                .p_3()
+                                                .rounded_lg()
+                                                .bg(theme::bg_surface())
+                                                .border_1()
+                                                .border_color(theme::glass_highlight())
+                                                .gap_2p5()
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .font_weight(gpui_kit::FontWeight::BOLD)
+                                                        .text_color(theme::text())
+                                                        .child("选择实施计划"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(theme::text_muted())
+                                                        .child("从下面的工作区选择已有计划："),
+                                                )
+                                                .child(select_button),
                                         )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme::text_muted())
-                                                .child("Choose an existing plan from the workspace below:"),
-                                        )
-                                        .child(select_button),
-                                )
-                                .into_any_element()
+                                        .into_any_element()
                                 } else {
                                     div()
-                                .p_4()
-                                .text_color(theme::text_muted())
-                                .child("No active implementation plan referenced in the field yet.")
-                                .into_any_element()
+                                        .p_4()
+                                        .text_color(theme::text_muted())
+                                        .child("会话场里还没有引用实施计划。")
+                                        .into_any_element()
                                 }
                             }
                         };
@@ -1576,7 +1580,7 @@ impl super::Chamber {
                                                     .text_xs()
                                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                                     .text_color(theme::text())
-                                                    .child("Scheduled Tasks"),
+                                                    .child("定时任务"),
                                             )
                                             .child(
                                                 div()
@@ -1601,7 +1605,7 @@ impl super::Chamber {
                                             .text_color(theme::accent())
                                             .cursor_pointer()
                                             .hover(|s| s.opacity(0.85))
-                                            .child(if total_schedules == 0 { "+ Add Schedule" } else { "Manage" })
+                                            .child(if total_schedules == 0 { "+ 添加定时任务" } else { "管理" })
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.settings_open = true;
                                                 this.select_settings_target(
@@ -1614,11 +1618,11 @@ impl super::Chamber {
                             );
 
                         if schedule_reg.jobs.is_empty() {
-                            schedules_card =
-                                schedules_card
-                                    .child(div().text_xs().text_color(theme::text_muted()).child(
-                                    "No scheduled tasks configured (.hadron/schedules/schedules.json).",
-                                ));
+                            schedules_card = schedules_card.child(
+                                div().text_xs().text_color(theme::text_muted()).child(
+                                    "还没有配置定时任务（.hadron/schedules/schedules.json）。",
+                                ),
+                            );
                         } else {
                             let mut sched_rows = v_flex().gap_1p5().w_full();
                             for (idx, job) in schedule_reg.jobs.iter().enumerate() {
@@ -1631,29 +1635,29 @@ impl super::Chamber {
                                     job, &repo_root, now, 3600,
                                 );
                                 let (status_text, status_color) = if !enabled {
-                                    ("Disabled", theme::text_muted())
+                                    ("已停用", theme::text_muted())
                                 } else {
                                     match due {
                                         hadron_lattice::DueStatus::MissingTask { .. } => {
-                                            ("Missing TASK.md", theme::error())
+                                            ("缺少 TASK.md", theme::error())
                                         }
                                         hadron_lattice::DueStatus::OverdueAsk { .. } => {
-                                            ("Overdue", theme::warning())
+                                            ("已逾期", theme::warning())
                                         }
                                         hadron_lattice::DueStatus::Due { .. } => {
-                                            ("Due Now", theme::accent())
+                                            ("到期", theme::accent())
                                         }
                                         hadron_lattice::DueStatus::NotDue => {
-                                            ("Enabled", theme::success())
+                                            ("已启用", theme::success())
                                         }
                                     }
                                 };
                                 let last_run = job
                                     .last_run_at
                                     .map(|t| {
-                                        format!("Last run: {} UTC", t.format("%Y-%m-%d %H:%M"))
+                                        format!("上次运行：{} UTC", t.format("%Y-%m-%d %H:%M"))
                                     })
-                                    .unwrap_or_else(|| "Last run: Never".to_string());
+                                    .unwrap_or_else(|| "上次运行：从未".to_string());
 
                                 let run_id = job_id.clone();
                                 let run_root = repo_root.clone();
@@ -1717,7 +1721,7 @@ impl super::Chamber {
                                                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                                 .text_color(theme::accent())
                                                                 .cursor_pointer()
-                                                                .child("Run Now")
+                                                                .child("立即运行")
                                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                                     this.run_scheduled_job(&run_id, &run_root, cx);
                                                                     cx.notify();
@@ -1735,7 +1739,7 @@ impl super::Chamber {
                                                                 .text_xs()
                                                                 .text_color(theme::text_secondary())
                                                                 .cursor_pointer()
-                                                                .child(if enabled { "Disable" } else { "Enable" })
+                                                                .child(if enabled { "停用" } else { "启用" })
                                                                 .on_click(cx.listener(move |_, _, _, cx| {
                                                                     if let Ok(mut reg) = hadron_lattice::ScheduleRegistry::load(&tog_root) {
                                                                         if let Some(j) = reg.get_mut(&tog_id) {
@@ -1775,7 +1779,7 @@ impl super::Chamber {
                         {
                             div()
                                 .p_2()
-                                .child(empty_hint("No swarm tasks yet."))
+                                .child(empty_hint("还没有蜂群任务。"))
                                 .into_any_element()
                         } else {
                             let mono_font = cx.theme().mono_font_family.clone();
@@ -1959,7 +1963,7 @@ impl super::Chamber {
                     .text_xs()
                     .text_color(theme::text_muted())
                     .child(format!(
-                        "Span: {span_mins}m · {} tasks",
+                        "跨度：{span_mins} 分钟 · {} 个任务",
                         self.view.tasks.len()
                     )),
             );
@@ -2361,34 +2365,34 @@ pub(super) fn render_file_tree_row(
             .on_mouse_down(gpui_kit::MouseButton::Left, on_dbl_click)
             .context_menu(move |mut menu, _, _| {
                 let actions: Vec<(&str, ContextMenuAction)> = vec![
-                    ("Open File", ContextMenuAction::OpenFile(path_clone.clone())),
+                    ("打开文件", ContextMenuAction::OpenFile(path_clone.clone())),
                     (
-                        "Open in Editor",
+                        "在编辑器中打开",
                         ContextMenuAction::OpenInEditor(path_clone.clone()),
                     ),
                     (
-                        "Open in Folder",
+                        "在文件夹中打开",
                         ContextMenuAction::OpenInFolder(path_clone.clone()),
                     ),
                     (
-                        "Mention @path in Chat",
+                        "在聊天中提及 @路径",
                         ContextMenuAction::InsertFileMention(path_clone.clone()),
                     ),
-                    ("Copy Path", ContextMenuAction::CopyPath(path_clone.clone())),
+                    ("复制路径", ContextMenuAction::CopyPath(path_clone.clone())),
                     (
-                        "Copy Relative Path",
+                        "复制相对路径",
                         ContextMenuAction::CopyRelativePath(path_clone.clone()),
                     ),
                     (
-                        "New File…",
+                        "新建文件…",
                         ContextMenuAction::NewFileIn(parent_dir.clone()),
                     ),
                     (
-                        "New Folder…",
+                        "新建文件夹…",
                         ContextMenuAction::NewFolderIn(parent_dir.clone()),
                     ),
-                    ("Copy", ContextMenuAction::CopyFileItem(path_clone.clone())),
-                    ("Cut", ContextMenuAction::CutFileItem(path_clone.clone())),
+                    ("复制", ContextMenuAction::CopyFileItem(path_clone.clone())),
+                    ("剪切", ContextMenuAction::CutFileItem(path_clone.clone())),
                 ];
                 for (label, act) in actions {
                     let v = view.clone();
@@ -2405,7 +2409,7 @@ pub(super) fn render_file_tree_row(
                 if has_clipboard {
                     let v = view.clone();
                     let dest = parent_dir.clone();
-                    menu = menu.item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
+                    menu = menu.item(PopupMenuItem::new("粘贴").on_click(move |_, window, cx| {
                         if let Some(view) = v.upgrade() {
                             view.update(cx, |this, cx| {
                                 this.handle_file_tree_context_action(
@@ -2420,15 +2424,15 @@ pub(super) fn render_file_tree_row(
                 }
                 let tail_actions: Vec<(&str, ContextMenuAction)> = vec![
                     (
-                        "Duplicate",
+                        "创建副本",
                         ContextMenuAction::DuplicateFileItem(path_clone.clone()),
                     ),
                     (
-                        "Rename…",
+                        "重命名…",
                         ContextMenuAction::RenameFileItem(path_clone.clone()),
                     ),
                     (
-                        "Delete",
+                        "删除",
                         ContextMenuAction::DeleteFileItem(path_clone.clone()),
                     ),
                 ];
@@ -2476,35 +2480,32 @@ pub(super) fn render_file_tree_row(
             .context_menu(move |mut menu, _, _| {
                 let actions: Vec<(&str, ContextMenuAction)> = vec![
                     (
-                        "New File…",
+                        "新建文件…",
                         ContextMenuAction::NewFileIn(folder_path.clone()),
                     ),
                     (
-                        "New Folder…",
+                        "新建文件夹…",
                         ContextMenuAction::NewFolderIn(folder_path.clone()),
                     ),
                     (
-                        "Open in Editor",
+                        "在编辑器中打开",
                         ContextMenuAction::OpenInEditor(folder_path.clone()),
                     ),
                     (
-                        "Open in Folder",
+                        "在文件夹中打开",
                         ContextMenuAction::OpenInFolder(folder_path.clone()),
                     ),
                     (
-                        "Mention @path in Chat",
+                        "在聊天中提及 @路径",
                         ContextMenuAction::InsertFileMention(folder_path.clone()),
                     ),
+                    ("复制路径", ContextMenuAction::CopyPath(folder_path.clone())),
                     (
-                        "Copy Path",
-                        ContextMenuAction::CopyPath(folder_path.clone()),
-                    ),
-                    (
-                        "Copy Relative Path",
+                        "复制相对路径",
                         ContextMenuAction::CopyRelativePath(folder_path.clone()),
                     ),
-                    ("Copy", ContextMenuAction::CopyFileItem(folder_path.clone())),
-                    ("Cut", ContextMenuAction::CutFileItem(folder_path.clone())),
+                    ("复制", ContextMenuAction::CopyFileItem(folder_path.clone())),
+                    ("剪切", ContextMenuAction::CutFileItem(folder_path.clone())),
                 ];
                 for (label, act) in actions {
                     let v = view.clone();
@@ -2521,7 +2522,7 @@ pub(super) fn render_file_tree_row(
                 if has_clipboard {
                     let v = view.clone();
                     let dest = folder_path.clone();
-                    menu = menu.item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
+                    menu = menu.item(PopupMenuItem::new("粘贴").on_click(move |_, window, cx| {
                         if let Some(view) = v.upgrade() {
                             view.update(cx, |this, cx| {
                                 this.handle_file_tree_context_action(
@@ -2536,15 +2537,15 @@ pub(super) fn render_file_tree_row(
                 }
                 let tail_actions: Vec<(&str, ContextMenuAction)> = vec![
                     (
-                        "Duplicate",
+                        "创建副本",
                         ContextMenuAction::DuplicateFileItem(folder_path.clone()),
                     ),
                     (
-                        "Rename…",
+                        "重命名…",
                         ContextMenuAction::RenameFileItem(folder_path.clone()),
                     ),
                     (
-                        "Delete",
+                        "删除",
                         ContextMenuAction::DeleteFileItem(folder_path.clone()),
                     ),
                 ];

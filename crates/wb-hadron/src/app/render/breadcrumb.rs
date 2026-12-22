@@ -14,7 +14,7 @@ impl Chamber {
             self.last_plan_path.as_deref(),
         );
 
-        self.render_breadcrumb_summary(summary, "Nucleus & Swarm Context", cx)
+        self.render_breadcrumb_summary(summary, "知识库与蜂群上下文", cx)
     }
 
     /// Render dynamic breadcrumb pills specifically contextualized to the currently viewed plan.
@@ -34,7 +34,7 @@ impl Chamber {
             index_content.as_deref(),
         );
 
-        self.render_breadcrumb_summary(summary, "Plan & Nucleus Context", cx)
+        self.render_breadcrumb_summary(summary, "计划与知识库上下文", cx)
     }
 
     fn render_breadcrumb_summary(

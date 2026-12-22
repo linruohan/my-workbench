@@ -1,7 +1,7 @@
 //! 工作台宿主工具的共用执行入口。
 //!
 //! MCP 启动壳和 LocalQuark 代理都走这里：普通工具经 `update_store` 落盘，
-//! 子智能体改开 Hadron 会话。
+//! 子智能体改开 Hadron 会话。两条入口都按工作区当前权限模式拦截写工具。
 
 #![allow(dead_code)]
 
@@ -32,28 +32,13 @@ pub fn is_host_tool(name: &str) -> bool {
         .any(|tool| tool.name == name)
 }
 
-pub fn dispatch_host_tool(root: &str, name: &str, args: &Value) -> Result<String, String> {
-    dispatch_host_tool_with_gate(root, name, args, false)
-}
-
-/// LocalQuark 代理自己执行宿主工具，不会经过 Hadron 座位审批，这里按工作区模式拦截。
+/// MCP 与 LocalQuark 自己执行宿主工具。CLI 座位不一定先过 Hadron 审批卡，这里按工作区模式拦截。
 pub fn dispatch_host_tool_enforcing_mode(
     root: &str,
     name: &str,
     args: &Value,
 ) -> Result<String, String> {
-    dispatch_host_tool_with_gate(root, name, args, true)
-}
-
-fn dispatch_host_tool_with_gate(
-    root: &str,
-    name: &str,
-    args: &Value,
-    enforce_mode: bool,
-) -> Result<String, String> {
-    if enforce_mode {
-        enforce_host_tool_gate(root, name)?;
-    }
+    enforce_host_tool_gate(root, name)?;
     match name {
         "subagent" => spawn_hadron_subagent(root, args),
         "list_agents"

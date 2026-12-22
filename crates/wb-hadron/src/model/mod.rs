@@ -65,11 +65,11 @@ where
 /// reader thinks of by name, absolute before that.
 pub fn date_divider_label(day: NaiveDate, today: NaiveDate) -> String {
     if day == today {
-        "Today".to_string()
+        "今天".to_string()
     } else if today.pred_opt() == Some(day) {
-        "Yesterday".to_string()
+        "昨天".to_string()
     } else {
-        day.format("%A, %B %-d, %Y").to_string()
+        day.format("%Y年%-m月%-d日").to_string()
     }
 }
 
@@ -164,13 +164,13 @@ impl LogKindFilter {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Messages => "Messages",
-            Self::Status => "Status",
-            Self::Edits => "Edits",
-            Self::Gates => "Gates",
-            Self::Commands => "Commands",
-            Self::Errors => "Errors",
+            Self::All => "全部",
+            Self::Messages => "消息",
+            Self::Status => "状态",
+            Self::Edits => "编辑",
+            Self::Gates => "门禁",
+            Self::Commands => "命令",
+            Self::Errors => "错误",
         }
     }
 
@@ -660,7 +660,7 @@ pub fn build_full_process_rows(
     let chamber_info = info_map.get(&chamber_pid);
     rows.push(ProcessRow {
         id: "chamber".to_string(),
-        label: "hadron-chamber (main UI)".to_string(),
+        label: "hadron-chamber（主界面）".to_string(),
         status: "Running".to_string(),
         kind: ProcessKind::Chamber,
         section: ProcessSection::LiveProcess,
@@ -680,7 +680,7 @@ pub fn build_full_process_rows(
     let gluon_info = effective_gluon_pid.and_then(|pid| info_map.get(&pid));
     rows.push(ProcessRow {
         id: "gluon".to_string(),
-        label: "hadron-gluon (daemon)".to_string(),
+        label: "hadron-gluon（守护进程）".to_string(),
         status: if gluon_running {
             "Running".to_string()
         } else {
@@ -885,12 +885,12 @@ impl StatsWindow {
 
     pub fn label(self) -> &'static str {
         match self {
-            StatsWindow::Current => "Current",
-            StatsWindow::Session => "Session",
-            StatsWindow::Day => "Day",
-            StatsWindow::Week => "Week",
-            StatsWindow::Month => "Month",
-            StatsWindow::AllTime => "All time",
+            StatsWindow::Current => "当前",
+            StatsWindow::Session => "会话",
+            StatsWindow::Day => "一天",
+            StatsWindow::Week => "一周",
+            StatsWindow::Month => "一月",
+            StatsWindow::AllTime => "全部时间",
         }
     }
 
@@ -993,7 +993,7 @@ fn render_row(e: &Event, turn_usages: &HashMap<String, hadron_lattice::Usage>) -
         Kind::Message { body } => (body.clone(), "message"),
         Kind::Status { state } => (format!("{state:?}").to_lowercase(), "status"),
         Kind::Edit { paths, summary, .. } => {
-            (format!("edited {} path(s): {summary}", paths.len()), "edit")
+            (format!("已编辑 {} 个路径：{summary}", paths.len()), "edit")
         }
         Kind::Command {
             cmd,
@@ -1011,24 +1011,24 @@ fn render_row(e: &Event, turn_usages: &HashMap<String, hadron_lattice::Usage>) -
                 (format!("$ {cmd} (exit {exit})"), "command")
             }
         }
-        Kind::Snapshot { label, .. } => (format!("snapshot: {label}"), "snapshot"),
+        Kind::Snapshot { label, .. } => (format!("快照：{label}"), "snapshot"),
         Kind::EnergyReport { used_tokens } => {
             legacy_used_tokens = Some(*used_tokens);
-            (format!("used {used_tokens} tokens"), "energy_report")
+            (format!("已用 {used_tokens} tokens"), "energy_report")
         }
         Kind::Assign { task, invariants } => (
-            format!("assigned: {task} (invariants: {:?})", invariants),
+            format!("已派发：{task}（不变量：{:?}）", invariants),
             "assign",
         ),
         Kind::PermissionReq { risk, description } => (
-            format!("permission requested ({risk:?}): {description}"),
+            format!("请求权限（{risk:?}）：{description}"),
             "permission_req",
         ),
         Kind::PermissionGrant { approved, remember } => (
             format!(
-                "permission {}{}",
-                if *approved { "approved" } else { "denied" },
-                if *remember { " (remembered)" } else { "" },
+                "权限{}{}",
+                if *approved { "已允许" } else { "已拒绝" },
+                if *remember { "（已记住）" } else { "" },
             ),
             "permission_grant",
         ),
@@ -1039,33 +1039,33 @@ fn render_row(e: &Event, turn_usages: &HashMap<String, hadron_lattice::Usage>) -
         } => {
             let action_str = action_needed
                 .as_ref()
-                .map(|a| format!(" · Action: {a}"))
+                .map(|a| format!(" · 操作：{a}"))
                 .unwrap_or_default();
             (
-                format!("🚨 [Attention Required - {urgency:?}]: {summary}{action_str}"),
+                format!("🚨 [需要关注 - {urgency:?}]：{summary}{action_str}"),
                 "message",
             )
         }
         Kind::ModeSet { mode } => {
             let target = to
                 .as_deref()
-                .map(|t| format!(" for @{t}"))
-                .unwrap_or_else(|| " (global)".to_string());
+                .map(|t| format!(" · @{t}"))
+                .unwrap_or_else(|| "（全局）".to_string());
             (
-                format!("mode → {mode:?}{target}").to_lowercase(),
+                format!("模式 → {mode:?}{target}").to_lowercase(),
                 "mode_set",
             )
         }
-        Kind::ModeClear => ("mode → default (inherit global)".to_string(), "mode_clear"),
+        Kind::ModeClear => ("模式 → 默认（沿用全局）".to_string(), "mode_clear"),
         Kind::Reboot => {
             let target = to
                 .as_deref()
-                .map(|t| format!(" for @{t}"))
+                .map(|t| format!(" · @{t}"))
                 .unwrap_or_default();
-            (format!("force-restart requested{target}"), "reboot")
+            (format!("请求强制重启{target}"), "reboot")
         }
-        Kind::SessionName { name } => (format!("session renamed to \"{name}\""), "session_name"),
-        Kind::Unknown { kind, .. } => (format!("unrecognized event: {kind}"), "unrecognized"),
+        Kind::SessionName { name } => (format!("会话已重命名为「{name}」"), "session_name"),
+        Kind::Unknown { kind, .. } => (format!("无法识别的事件：{kind}"), "unrecognized"),
     };
     let severity = e.severity.or({
         if matches!(e.kind, Kind::AttentionRequired { .. }) {
