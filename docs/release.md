@@ -8,7 +8,7 @@ SemVer `MAJOR.MINOR.PATCH`：
 - `MINOR`：新视图、新工具、新设置项、新材料化能力；快照 / 设置键可向后兼容。
 - `MAJOR`：破坏性数据迁移、存储格式不兼容、平台要求提升。
 
-当前版本 `0.1.26`。发版时同步以下位置：
+当前版本 `0.1.27`。发版时同步以下位置：
 
 1. `Cargo.toml` workspace `version`，以及随之更新的 `Cargo.lock`
 2. `crates/wb-host/src/mcp/stdio.rs` 与 `crates/wb-host/src/mcp/http.rs` 的 clientInfo `version`
