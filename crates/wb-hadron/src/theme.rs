@@ -489,6 +489,11 @@ pub fn canvas_base() -> Hsla {
     }
 }
 
+/// Modal scrim: canvas color at low opacity. No blur — software rendering cannot afford it.
+pub fn scrim() -> Rgba {
+    field_base().opacity(0.72)
+}
+
 /// The near-black base — the opaque tone painted behind the rounded corners and the dark
 /// end of the field wash (`#050505`).
 pub fn field_base() -> Rgba {
@@ -1204,7 +1209,7 @@ pub fn presence(state: QuarkState) -> Rgba {
 }
 
 pub fn presence_disabled() -> Rgba {
-    rgb(0x71717a) // zinc-500 gray
+    text_muted()
 }
 
 /// One-word presence label matching [`presence`], for tooltips/subtitles.

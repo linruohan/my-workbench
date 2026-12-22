@@ -19,7 +19,8 @@ impl KnowledgePane {
             .absolute()
             .top_2()
             .right_2()
-            .w(px(420.))
+            .w(px(460.))
+            .max_w_full()
             .p_2()
             .gap_1p5()
             .rounded(cx.theme().radius)
@@ -27,11 +28,11 @@ impl KnowledgePane {
             .border_color(border)
             .bg(popover)
             .text_color(popover_fg)
-            .shadow_md()
             .child(
                 h_flex()
                     .gap_1()
                     .items_center()
+                    .flex_wrap()
                     .child(Input::new(&self.find).cleanable(true).flex_1())
                     .child({
                         let pane = entity.clone();
@@ -89,11 +90,12 @@ impl KnowledgePane {
                 h_flex()
                     .gap_1()
                     .items_center()
+                    .flex_wrap()
                     .child(Input::new(&self.replace).cleanable(true).flex_1())
                     .child(
                         Button::new("kb-find-prev")
                             .xsmall()
-                            .outline()
+                            .ghost()
                             .label("上一处")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.find_prev(window, cx);
@@ -102,8 +104,8 @@ impl KnowledgePane {
                     .child(
                         Button::new("kb-find-go")
                             .xsmall()
-                            .outline()
-                            .label("查找")
+                            .ghost()
+                            .label("下一处")
                             .tooltip("下一处；Enter 下一处，Shift+Enter 上一处")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.find_next(window, cx);
@@ -112,7 +114,7 @@ impl KnowledgePane {
                     .child(
                         Button::new("kb-repl")
                             .xsmall()
-                            .outline()
+                            .ghost()
                             .label("替换")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.replace_once(window, cx);

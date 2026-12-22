@@ -177,7 +177,7 @@ impl Chamber {
                                 .text_color(theme::text_muted())
                                 .truncate()
                                 .child(format!(
-                                    "({} waves · {} nodes · {} unblocked)",
+                                    "（{} 波次 · {} 节点 · {} 可执行）",
                                     waves.len(),
                                     graph.tasks.len(),
                                     unblocked_count
@@ -397,7 +397,7 @@ impl Chamber {
                                         cx,
                                     );
                                 }))
-                                .child("▶ Dispatch"),
+                                .child("▶ 派发"),
                         ),
                     );
                 }

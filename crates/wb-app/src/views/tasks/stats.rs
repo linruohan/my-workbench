@@ -35,7 +35,7 @@ impl TasksPane {
                 .bg(if alert {
                     cx.theme().danger.opacity(0.12)
                 } else {
-                    style::card(cx).opacity(0.7)
+                    style::card(cx)
                 })
                 .child(div().text_xs().text_color(muted).child(k))
                 .child(div().text_xl().font_bold().child(v))

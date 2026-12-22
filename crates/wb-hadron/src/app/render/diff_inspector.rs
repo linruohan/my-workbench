@@ -573,7 +573,7 @@ impl Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("3-Way Visual Diff Inspector (Base · Ours · Theirs)"),
+                            .child("三方差异（基线 · 我方 · 对方）"),
                     )
                     .child(
                         div()

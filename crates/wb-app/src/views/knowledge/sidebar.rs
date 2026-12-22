@@ -96,14 +96,20 @@ impl KnowledgePane {
                         )
                     })
                     .child(if tree_rows.is_empty() {
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(if filtering {
-                                "没有匹配的文件"
-                            } else {
-                                "这个知识库里没有可打开的笔记"
-                            })
+                        Empty::new()
+                            .header(
+                                EmptyHeader::new()
+                                    .title(EmptyTitle::new().child(if filtering {
+                                        "没有匹配的文件"
+                                    } else {
+                                        "还没有笔记"
+                                    }))
+                                    .description(EmptyDescription::new().child(if filtering {
+                                        "换个关键词，或清空过滤看全部。"
+                                    } else {
+                                        "这个知识库里没有可打开的笔记。"
+                                    })),
+                            )
                             .into_any_element()
                     } else {
                         // 文件树走虚拟列表：库上千篇时只构造视口内的行。

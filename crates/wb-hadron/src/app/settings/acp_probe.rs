@@ -79,10 +79,10 @@ impl super::Chamber {
                         }
                         let state = match result {
                             Ok(sel) if sel.model.is_none() && sel.effort.is_none() => {
-                                AcpModelState::Unavailable("this agent offers no model picker".into())
+                                AcpModelState::Unavailable("这个座位没有提供模型选择".into())
                             }
                             Ok(sel) => AcpModelState::Ready { selectors: sel },
-                            Err(e) => AcpModelState::Unavailable(format!("couldn't detect models: {e}")),
+                            Err(e) => AcpModelState::Unavailable(format!("无法探测模型：{e}")),
                         };
                         this.acp_model_probe = Some(AcpModelProbe { id: id_str, seq, state });
                         cx.notify();
@@ -131,7 +131,7 @@ impl super::Chamber {
                                         ..Default::default()
                                     },
                                 },
-                                Err(e) => AcpModelState::Unavailable(format!("couldn't detect models: {e}")),
+                                Err(e) => AcpModelState::Unavailable(format!("无法探测模型：{e}")),
                             };
                             this.acp_model_probe = Some(AcpModelProbe { id: id_str, seq, state });
                             cx.notify();

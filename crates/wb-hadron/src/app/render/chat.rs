@@ -350,7 +350,7 @@ impl super::Chamber {
             ("任务与指令", task, task_pct, colors[3]),
             ("对话与工具", transcript, transcript_pct, colors[4]),
         ];
-        let footer_line = format!("合计：{:.1} KB（约 {} tokens）", total_kb, est_tokens);
+        let footer_line = format!("合计：{:.1} KB（约 {} 令牌）", total_kb, est_tokens);
 
         h_flex()
             .id("prompt-anatomy-hud")
@@ -406,7 +406,7 @@ impl super::Chamber {
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(theme::text_muted())
                     .whitespace_nowrap()
-                    .child(format!("{:.1} KB (~{} tok)", total_kb, est_tokens)),
+                    .child(format!("{:.1} KB（约 {} 令牌）", total_kb, est_tokens)),
             )
     }
 
@@ -568,7 +568,7 @@ impl super::Chamber {
                 .max_h(px(120.0))
                 .overflow_y_scroll()
                 .rounded_lg()
-                .bg(theme::term_bg())
+                .bg(theme::glass_card())
                 .border_1()
                 .border_color(theme::glass_highlight())
                 .children(active_items.into_iter().map(|(cap, identity)| {
@@ -767,6 +767,14 @@ impl super::Chamber {
                     })
                     .text_xs()
                     .child(label)
+                    .tooltip(move |window, cx| {
+                        Tooltip::new(match t {
+                            ChatTab::Chat => "聊天",
+                            ChatTab::Log => "事件日志",
+                            ChatTab::Stats => "统计",
+                        })
+                        .build(window, cx)
+                    })
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         this.chat_tab = ChatTab::from_index(ix);
                         cx.notify();
@@ -919,11 +927,10 @@ impl super::Chamber {
                             .bg(theme::input_bg())
                             .border_1()
                             .border_color(if is_focused {
-                                gpui_kit::rgba(0xffffff38).into()
+                                theme::accent_soft().into()
                             } else {
                                 theme::glass_highlight()
                             })
-                            .shadow_lg()
                             .when(self.composer_preview_mode, |el| {
                                 let draft_text = self.input.read(cx).value().to_string();
                                 if draft_text.trim().is_empty() {
@@ -1029,6 +1036,8 @@ impl super::Chamber {
                                         h_flex()
                                             .gap_2()
                                             .items_center()
+                                            .flex_wrap()
+                                            .min_w_0()
                                             .child(
                                                 div()
                                                     .id("global-mode")
@@ -1075,7 +1084,10 @@ impl super::Chamber {
                                                      .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                                      .cursor_pointer()
                                                      .child(Icon::new(IconName::Bot).xsmall())
-                                                     .child("@Quark")
+                                                     .child("座位")
+                                                     .tooltip(|window, cx| {
+                                                         Tooltip::new("插入 @ 提及座位").build(window, cx)
+                                                     })
                                                      .on_click(cx.listener(|this, _, window, cx| {
                                                          this.insert_completion_trigger("@", window, cx);
                                                      })),
@@ -1096,7 +1108,10 @@ impl super::Chamber {
                                                      .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                                      .cursor_pointer()
                                                      .child(Icon::new(IconName::File).xsmall())
-                                                     .child("@File")
+                                                     .child("文件")
+                                                     .tooltip(|window, cx| {
+                                                         Tooltip::new("插入 @ 提及文件").build(window, cx)
+                                                     })
                                                      .on_click(cx.listener(|this, _, window, cx| {
                                                          this.insert_completion_trigger("@", window, cx);
                                                      })),
@@ -1117,7 +1132,10 @@ impl super::Chamber {
                                                      .hover(|s| s.text_color(theme::text()).bg(theme::glass_highlight()))
                                                      .cursor_pointer()
                                                      .child(Icon::new(IconName::SquareTerminal).xsmall())
-                                                     .child("/Command")
+                                                     .child("命令")
+                                                     .tooltip(|window, cx| {
+                                                         Tooltip::new("插入 / 斜杠命令").build(window, cx)
+                                                     })
                                                      .on_click(cx.listener(|this, _, window, cx| {
                                                          this.insert_completion_trigger("/", window, cx);
                                                      })),
@@ -1236,7 +1254,6 @@ impl super::Chamber {
                 .bg(theme::bg_elevated())
                 .border_1()
                 .border_color(theme::warning().opacity(0.35))
-                .shadow_sm()
                 .child(
                     h_flex()
                         .items_center()
@@ -2563,12 +2580,12 @@ impl super::Chamber {
                                             };
                                             if cached > 0 {
                                                 parts.push(format!(
-                                                    "消耗：{} 新 tokens，{} 缓存{}",
+                                                    "消耗：{} 新令牌，{} 缓存{}",
                                                     fresh, cached, cost_str
                                                 ));
                                             } else {
                                                 parts.push(format!(
-                                                    "消耗：{} 新 tokens{}",
+                                                    "消耗：{} 新令牌{}",
                                                     fresh, cost_str
                                                 ));
                                             }
@@ -3325,7 +3342,7 @@ mod milestone_3_tests {
         assert_eq!(ChatTab::from_index(99), ChatTab::Chat);
 
         assert_eq!(ChatTab::Chat.label(), "聊天");
-        assert_eq!(ChatTab::Log.label(), "事件日志");
+        assert_eq!(ChatTab::Log.label(), "日志");
         assert_eq!(ChatTab::Stats.label(), "统计");
 
         let n = ChatTab::ALL.len() as isize;

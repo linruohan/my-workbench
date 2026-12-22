@@ -70,8 +70,8 @@ impl TimedPane {
                     .small()
                     .w_full()
                     .selected_index(detail_tab.index())
-                    .child(Tab::new().label("定时任务详情"))
-                    .child(Tab::new().label("定时任务已执行历史"))
+                    .child(Tab::new().label("详情"))
+                    .child(Tab::new().label("历史"))
                     .on_click(cx.listener(|this, index, _, cx| {
                         this.detail_tab = TimedDetailTab::from_index(*index);
                         cx.notify();
@@ -233,7 +233,7 @@ impl TimedPane {
                                             .px_2()
                                             .py_1p5()
                                             .rounded(radius)
-                                            .bg(style::card(cx).opacity(0.7))
+                                            .bg(style::card(cx))
                                             .child(
                                                 div().text_sm().child(format_run_time(run.ran_at)),
                                             )

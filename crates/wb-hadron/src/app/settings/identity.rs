@@ -16,7 +16,7 @@ impl super::Chamber {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose avatar image".into()),
+            prompt: Some("选择头像图片".into()),
         });
         cx.spawn(async move |this, cx| {
             let picked =

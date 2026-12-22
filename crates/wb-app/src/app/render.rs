@@ -208,7 +208,8 @@ impl Render for WorkbenchApp {
                             v_flex()
                                 .size_full()
                                 .items_center()
-                                .pt_2()
+                                .justify_center()
+                                .bg(style::panel(cx))
                                 .child(
                                     Button::new("rail-expand")
                                         .ghost()

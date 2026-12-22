@@ -106,7 +106,7 @@ impl Chamber {
                     .text_xs()
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme::text_muted())
-                    .child(format!("{item_count} active")),
+                    .child(format!("{item_count} 项生效")),
             );
 
         let mut card = v_flex()

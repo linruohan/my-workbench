@@ -213,7 +213,7 @@ fn heading_accents_follow_theme() {
 fn highlights_become_mark_tags() {
     assert_eq!(
         highlights_for_preview("见 ==重点== 即可。"),
-        "见 <mark color=\"#ffa000\">重点</mark> 即可。"
+        "见 <mark>重点</mark> 即可。"
     );
     assert_eq!(highlights_for_preview("`==raw==`"), "`==raw==`");
     assert_eq!(
@@ -222,7 +222,7 @@ fn highlights_become_mark_tags() {
     );
     assert_eq!(
         preview_markdown_in("[[n]] 与 ==x==", &[]),
-        "[n](wiki:///n) 与 <mark color=\"#ffa000\">x</mark>"
+        "[n](wiki:///n) 与 <mark>x</mark>"
     );
 }
 

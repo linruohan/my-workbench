@@ -127,27 +127,26 @@ impl CommandPalette {
         items
     }
 
-    pub fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+    /// 刷新目录。会话列表由宿主传入：构造或打开面板时宿主实体正在更新，
+    /// 这里不能再 `host.read`，否则会触发 GPUI 的 double-lease panic。
+    pub fn refresh_catalog(
+        &mut self,
+        sessions: Vec<(usize, String, String)>,
+        cx: &mut Context<Self>,
+    ) {
         self.catalog = self.all_items();
-        self.session_hits = self
-            .host
-            .upgrade()
-            .map(|host| {
-                host.read(cx)
-                    .palette_sessions()
-                    .into_iter()
-                    .map(|(workspace, session_id, label)| PaletteItem {
-                        id: format!("session:{workspace}:{session_id}"),
-                        label,
-                        kind: "会话",
-                        nav: Some(AppNav::Agent),
-                        task_id: None,
-                        session: Some((workspace, session_id)),
-                        kb_path: None,
-                    })
-                    .collect()
+        self.session_hits = sessions
+            .into_iter()
+            .map(|(workspace, session_id, label)| PaletteItem {
+                id: format!("session:{workspace}:{session_id}"),
+                label,
+                kind: "会话",
+                nav: Some(AppNav::Agent),
+                task_id: None,
+                session: Some((workspace, session_id)),
+                kb_path: None,
             })
-            .unwrap_or_default();
+            .collect();
         self.catalog.extend(self.session_hits.iter().cloned());
         self.catalog_gen = self.catalog_gen.wrapping_add(1);
         let generation = self.catalog_gen;

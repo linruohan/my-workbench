@@ -757,7 +757,7 @@ fn build_full_process_rows_lists_all_process_kinds_and_subprocesses() {
     assert_eq!(rows[2].kind, ProcessKind::Quark);
     assert_eq!(rows[2].id, "acp-claude");
     assert_eq!(rows[2].section, ProcessSection::LiveProcess);
-    assert_eq!(rows[2].backing_badge.as_deref(), Some("acp runner"));
+    assert_eq!(rows[2].backing_badge.as_deref(), Some("ACP 运行中"));
 
     assert_eq!(rows[3].kind, ProcessKind::Terminal);
     assert_eq!(rows[3].id, "pty-0");
@@ -834,28 +834,22 @@ fn build_full_process_rows_partitions_standby_quarks_and_assigns_backing_badges(
     let acp_claude = by_id("acp-claude");
     assert_eq!(acp_claude.section, ProcessSection::StandbyQuark);
     assert_eq!(acp_claude.pid, None);
-    assert_eq!(
-        acp_claude.backing_badge.as_deref(),
-        Some("standby · no process")
-    );
+    assert_eq!(acp_claude.backing_badge.as_deref(), Some("待命 · 无进程"));
 
     let cli_codex = by_id("cli-codex");
     assert_eq!(cli_codex.section, ProcessSection::StandbyQuark);
     assert_eq!(cli_codex.pid, None);
-    assert_eq!(cli_codex.backing_badge.as_deref(), Some("on-demand · idle"));
+    assert_eq!(cli_codex.backing_badge.as_deref(), Some("按需 · 空闲"));
 
     let http_or = by_id("http-openrouter");
     assert_eq!(http_or.section, ProcessSection::StandbyQuark);
     assert_eq!(http_or.pid, None);
-    assert_eq!(http_or.backing_badge.as_deref(), Some("in-daemon"));
+    assert_eq!(http_or.backing_badge.as_deref(), Some("守护进程内"));
 
     let acp_gemini = by_id("acp-gemini");
     assert_eq!(acp_gemini.section, ProcessSection::StandbyQuark);
     assert_eq!(acp_gemini.pid, None);
-    assert_eq!(
-        acp_gemini.backing_badge.as_deref(),
-        Some("disabled · no process")
-    );
+    assert_eq!(acp_gemini.backing_badge.as_deref(), Some("已停用 · 无进程"));
 }
 
 /// The Session tab reported zeros for every quark: it decided who was a quark by

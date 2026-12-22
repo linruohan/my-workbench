@@ -796,7 +796,7 @@ impl MarkdownPlugin for ImagePlugin {
                                 .text_xs()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(crate::theme::text())
-                                .child(data.alt.clone().unwrap_or_else(|| "Image".to_string())),
+                                .child(data.alt.clone().unwrap_or_else(|| "图片".to_string())),
                         ),
                 )
                 .child(

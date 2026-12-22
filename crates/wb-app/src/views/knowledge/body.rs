@@ -26,6 +26,11 @@ impl KnowledgePane {
         popover: Hsla,
         popover_fg: Hsla,
     ) -> impl IntoElement {
+        let file_label = current
+            .as_deref()
+            .and_then(|path| Path::new(path).file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "未打开笔记".to_string());
         v_flex()
                     .flex_1()
                     .h_full()
@@ -35,7 +40,18 @@ impl KnowledgePane {
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .justify_end()
+                            .flex_wrap()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(file_label),
+                            )
                             .child(
                                 // 三段切换，对应 winc 标签栏右端的 Source / Split / Preview。
                                 TabBar::new("kb-mode-switch")

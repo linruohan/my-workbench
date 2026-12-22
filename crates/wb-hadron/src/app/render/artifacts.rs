@@ -17,17 +17,13 @@ impl Chamber {
                     .justify_between()
                     .items_center()
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child("📦")
-                            .child(
-                                div()
-                                    .font_semibold()
-                                    .text_sm()
-                                    .text_color(cx.theme().foreground)
-                                    .child("共享产物总线"),
-                            ),
+                        h_flex().gap_2().items_center().child("📦").child(
+                            div()
+                                .font_semibold()
+                                .text_sm()
+                                .text_color(cx.theme().foreground)
+                                .child("共享产物总线"),
+                        ),
                     )
                     .child(
                         div()
@@ -36,21 +32,21 @@ impl Chamber {
                             .child(format!("{} 个产物", artifacts.len())),
                     ),
             )
-            .child(
-                if artifacts.is_empty() {
-                    v_flex()
-                        .size_full()
-                        .justify_center()
-                        .items_center()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("还没有发布带类型的产物。座位可以通过 Lattice 产物总线发布图表、计划、OpenAPI 契约和差异。")
-                } else {
-                    v_flex()
-                        .gap_2()
-                        .children(artifacts.into_iter().map(|a| self.render_artifact_card(&a, cx)))
-                },
-            )
+            .child(if artifacts.is_empty() {
+                v_flex()
+                    .size_full()
+                    .justify_center()
+                    .items_center()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("还没有发布产物。座位可以通过产物总线发布图表、计划、契约和差异。")
+            } else {
+                v_flex().gap_2().children(
+                    artifacts
+                        .into_iter()
+                        .map(|a| self.render_artifact_card(&a, cx)),
+                )
+            })
     }
 
     fn render_artifact_card(

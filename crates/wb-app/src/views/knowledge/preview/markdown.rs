@@ -40,7 +40,7 @@ pub(in crate::views::knowledge) fn highlights_for_preview(body: &str) -> String 
         {
             let inner = &body[i + 2..i + 2 + rel];
             if !inner.is_empty() && !inner.contains('\n') {
-                out.push_str("<mark color=\"#ffa000\">");
+                out.push_str("<mark>");
                 out.push_str(&escape_html(inner));
                 out.push_str("</mark>");
                 i += 4 + rel;

@@ -50,7 +50,7 @@ impl TasksPane {
                 .min_w_0()
                 .items_center()
                 .gap_2()
-                .child(div().text_xl().font_bold().child("标签"))
+                .child(self.header_title("标签".into(), cx.theme().primary))
                 .child(Tag::secondary().small().child(format!("{count} 项")))
                 .into_any_element();
         }
@@ -80,33 +80,42 @@ impl TasksPane {
                         })),
                 )
                 .child(self.mode_switcher(cx))
-                .child(
-                    Button::new("rename-project")
+                .child({
+                    let entity = cx.weak_entity();
+                    Button::new("project-more")
                         .small()
                         .ghost()
-                        .label("重命名")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_rename_dialog(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("archive-project")
-                        .small()
-                        .ghost()
-                        .label("归档")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.archive_active_project(cx);
-                        })),
-                )
-                .child(
-                    Button::new("delete-project")
-                        .small()
-                        .danger()
-                        .label("删除")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_delete_project(window, cx);
-                        })),
-                )
+                        .icon(IconName::Ellipsis)
+                        .tooltip("项目操作")
+                        .dropdown_menu(move |menu, _, _| {
+                            let rename = entity.clone();
+                            let archive = entity.clone();
+                            let delete = entity.clone();
+                            menu.item(PopupMenuItem::new("重命名").on_click(
+                                move |_, window, app| {
+                                    if let Some(view) = rename.upgrade() {
+                                        view.update(app, |this, cx| {
+                                            this.open_rename_dialog(window, cx);
+                                        });
+                                    }
+                                },
+                            ))
+                            .item(PopupMenuItem::new("归档").on_click(move |_, _, app| {
+                                if let Some(view) = archive.upgrade() {
+                                    view.update(app, |this, cx| this.archive_active_project(cx));
+                                }
+                            }))
+                            .item(
+                                PopupMenuItem::new("删除").on_click(move |_, window, app| {
+                                    if let Some(view) = delete.upgrade() {
+                                        view.update(app, |this, cx| {
+                                            this.confirm_delete_project(window, cx);
+                                        });
+                                    }
+                                }),
+                            )
+                        })
+                })
                 .into_any_element();
         }
 
@@ -118,6 +127,7 @@ impl TasksPane {
             .min_w_0()
             .items_center()
             .gap_2()
+            .overflow_x_scrollbar()
             .child(self.header_title(title, cx.theme().primary))
             .child(
                 Tag::secondary()
@@ -145,7 +155,10 @@ impl TasksPane {
             .child(self.mode_button("mode-list", "列表", TasksMode::List, cx))
             .child(self.mode_button("mode-board", "看板", TasksMode::Board, cx))
             .child(self.mode_button("mode-calendar", "日历", TasksMode::Calendar, cx))
-            .child(self.mode_button("mode-schedule", "时间表", TasksMode::Schedule, cx))
+            .child(
+                self.mode_button("mode-schedule", "日程", TasksMode::Schedule, cx)
+                    .tooltip("时间表"),
+            )
             .child(self.mode_button("mode-stats", "统计", TasksMode::Stats, cx))
     }
 }

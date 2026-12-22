@@ -7,7 +7,7 @@ use std::collections::HashMap;
 pub fn parse_mermaid(source: &str) -> Result<MermaidDiagram, String> {
     let clean_lines = preprocess_lines(source);
     if clean_lines.is_empty() {
-        return Err("Empty mermaid diagram".to_string());
+        return Err("空的 Mermaid 图".to_string());
     }
 
     let first_line = clean_lines[0].trim();

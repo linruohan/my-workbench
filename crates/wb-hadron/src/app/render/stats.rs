@@ -219,9 +219,9 @@ impl super::Chamber {
             )
             .child(div().text_xs().text_color(theme::text_muted()).child(
                 if roster_row.mode_is_override {
-                    "override"
+                    "座位覆盖"
                 } else {
-                    "global default"
+                    "全局默认"
                 },
             ));
 
@@ -420,12 +420,12 @@ impl super::Chamber {
             .child(kv_row("总轮次", home_snap.total_turns.to_string()))
             .child(kv_row(
                 "新消耗",
-                format!("{} tokens", format_num(q_stats.fresh)),
+                format!("{} 令牌", format_num(q_stats.fresh)),
             ))
             .child(kv_row(
                 "缓存效率",
                 format!(
-                    "{:.1}% 命中（{} tokens）",
+                    "{:.1}% 命中（{} 令牌）",
                     home_snap.cache_hit_rate_pct,
                     format_num(q_stats.cached)
                 ),
@@ -636,7 +636,7 @@ impl super::Chamber {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -862,7 +862,7 @@ impl super::Chamber {
                         .unwrap_or_else(|| "—".to_string()),
                     theme::success(),
                     Some("!"),
-                    Some("部分提供方才会上报费用：只有已知 token 单价的提供方（例如 Claude、Gemini Pro）才会计算费用。"),
+                    Some("部分提供方才会上报费用：只有已知令牌单价的提供方（例如 Claude、Gemini Pro）才会计算费用。"),
                 )),
         );
 
@@ -1199,11 +1199,11 @@ fn quota_is_live(bucket: &hadron_lattice::QuotaBucket, now: chrono::DateTime<chr
     bucket.reset_time.is_none_or(|reset| reset > now)
 }
 
-/// The bucket key, tagged `", account"` when this reading is a same-vendor peer's
+/// The bucket key, tagged `，账户` when this reading is a same-vendor peer's
 /// fallback rather than `qid`'s own — see [`Chamber::quota_for_display`].
 fn quota_tag(key: &str, shared: bool) -> String {
     if shared {
-        format!("{key}, account")
+        format!("{key}，账户")
     } else {
         key.to_string()
     }
@@ -1222,16 +1222,16 @@ fn quota_countdown_suffix(
     }
 }
 
-/// `"2h 14m"` / `"38m"` countdown from `now` to `reset_time`.
+/// `"2小时 14分"` / `"38分"` countdown from `now` to `reset_time`.
 fn quota_countdown(
     reset_time: chrono::DateTime<chrono::Utc>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> String {
     let mins = (reset_time - now).num_minutes().max(0);
     if mins >= 60 {
-        format!("{}h {}m", mins / 60, mins % 60)
+        format!("{}小时 {}分", mins / 60, mins % 60)
     } else {
-        format!("{mins}m")
+        format!("{mins}分")
     }
 }
 
@@ -1376,17 +1376,17 @@ mod tests {
         let now = chrono::DateTime::from_timestamp(0, 0).unwrap();
         assert_eq!(
             quota_countdown(now + chrono::Duration::minutes(134), now),
-            "2h 14m"
+            "2小时 14分"
         );
         assert_eq!(
             quota_countdown(now + chrono::Duration::minutes(38), now),
-            "38m"
+            "38分"
         );
         // A reset time in the past never renders a negative countdown (defensive floor;
         // `latest_quota`/`quota_with_fallback` already filter these out beforehand).
         assert_eq!(
             quota_countdown(now - chrono::Duration::minutes(5), now),
-            "0m"
+            "0分"
         );
     }
 

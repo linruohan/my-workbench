@@ -72,7 +72,7 @@ impl TimedPane {
                         .bg(if is_open {
                             cx.theme().primary.opacity(0.12)
                         } else {
-                            style::card(cx).opacity(0.6)
+                            style::card(cx)
                         })
                         .when(!enabled, |card| card.opacity(0.72))
                         .cursor_pointer()

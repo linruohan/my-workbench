@@ -1009,7 +1009,7 @@ impl super::Chamber {
                         .child(
                             div()
                                 .text_color(theme::syntax_comment())
-                                .child("// Dynamic syntax token & font preview"),
+                                .child("// 动态语法令牌与字体预览"),
                         )
                         .child(
                             h_flex()

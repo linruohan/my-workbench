@@ -599,7 +599,7 @@ pub(super) fn roster_row(
     };
 
     let unknown_str = if r.unknown_turns > 0 {
-        format!(" (+{} turns of unknown spend)", r.unknown_turns)
+        format!("（另有 {} 轮消耗未知）", r.unknown_turns)
     } else {
         "".to_string()
     };
@@ -607,7 +607,7 @@ pub(super) fn roster_row(
     let detail_2: gpui_kit::AnyElement = if flavor_str.is_empty() {
         div()
             .font_family(crate::fonts::MONO_FAMILY)
-            .child(format!("{} tokens{}", tokens_str, unknown_str))
+            .child(format!("{} 令牌{}", tokens_str, unknown_str))
             .into_any_element()
     } else {
         h_flex()
@@ -617,7 +617,7 @@ pub(super) fn roster_row(
             .child(
                 div()
                     .font_family(crate::fonts::MONO_FAMILY)
-                    .child(format!("{} tokens{}", tokens_str, unknown_str)),
+                    .child(format!("{} 令牌{}", tokens_str, unknown_str)),
             )
             .into_any_element()
     };
@@ -904,9 +904,9 @@ pub(super) fn fallback_pick_image() -> Option<String> {
     match Command::new("zenity")
         .args([
             "--file-selection",
-            "--title=Choose avatar image",
-            "--file-filter=Images | *.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg",
-            "--file-filter=All files | *",
+            "--title=选择头像图片",
+            "--file-filter=图片 | *.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg",
+            "--file-filter=所有文件 | *",
         ])
         .output()
     {
@@ -939,13 +939,15 @@ pub(super) fn fallback_pick_image() -> Option<String> {
             "Add-Type -AssemblyName System.Windows.Forms; \
              $d = New-Object System.Windows.Forms.OpenFileDialog; \
              $d.InitialDirectory = '{init}'; \
-             $d.Filter = 'Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp|All files|*.*'; \
+             $d.Title = '选择头像图片'; \
+             $d.Filter = '图片|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp|所有文件|*.*'; \
              if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }}"
         )
     } else {
         "Add-Type -AssemblyName System.Windows.Forms; \
          $d = New-Object System.Windows.Forms.OpenFileDialog; \
-         $d.Filter = 'Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp|All files|*.*'; \
+         $d.Title = '选择头像图片'; \
+         $d.Filter = '图片|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp|所有文件|*.*'; \
          if ($d.ShowDialog() -eq 'OK') { $d.FileName }"
             .to_string()
     };
@@ -999,7 +1001,7 @@ pub(super) fn pick_directory_at(initial_dir: Option<&std::path::Path>) -> Option
             .args([
                 "--file-selection",
                 "--directory",
-                "--title=Open workspace",
+                "--title=打开工作区",
                 &zenity_arg,
             ])
             .output()
@@ -1019,7 +1021,7 @@ pub(super) fn pick_directory_at(initial_dir: Option<&std::path::Path>) -> Option
                 "--getexistingdirectory",
                 &start_dir,
                 "--title",
-                "Open workspace",
+                "打开工作区",
             ])
             .output()
         {
@@ -1053,14 +1055,14 @@ pub(super) fn pick_directory_at(initial_dir: Option<&std::path::Path>) -> Option
         format!(
             "Add-Type -AssemblyName System.Windows.Forms; \
              $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $d.Description = 'Select Hadron Workspace Folder'; \
+             $d.Description = '选择 Hadron 工作区文件夹'; \
              $d.SelectedPath = '{escaped}'; \
              if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }}"
         )
     } else {
         "Add-Type -AssemblyName System.Windows.Forms; \
          $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-         $d.Description = 'Select Hadron Workspace Folder'; \
+         $d.Description = '选择 Hadron 工作区文件夹'; \
          if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }"
             .to_string()
     };
@@ -1494,7 +1496,7 @@ where
             let in_tok = u.spend.input.unwrap_or(0);
             let out_tok = u.spend.output.unwrap_or(0);
             if in_tok > 0 || out_tok > 0 {
-                Some(format!("{in_tok} in · {out_tok} out"))
+                Some(format!("{in_tok} 入 · {out_tok} 出"))
             } else {
                 None
             }
@@ -1988,8 +1990,7 @@ pub(super) fn orchestrator_badge(id: impl Into<SharedString>) -> impl IntoElemen
         .text_color(theme::accent())
         .child(Icon::new(IconName::Network).xsmall())
         .tooltip(|window, cx| {
-            Tooltip::new("Swarm Orchestrator (leads research, planning, dispatch, and escalation)")
-                .build(window, cx)
+            Tooltip::new("蜂群编排者：负责调研、规划、派发和升级").build(window, cx)
         })
 }
 

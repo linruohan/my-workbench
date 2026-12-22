@@ -232,8 +232,9 @@ impl WorkbenchApp {
 
     pub(super) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.with_mut(|s| s.palette_open = true);
+        let sessions = self.palette_sessions();
         self.palette.update(cx, |p, cx| {
-            p.refresh_catalog(cx);
+            p.refresh_catalog(sessions, cx);
             p.focus_query(window, cx);
         });
         cx.notify();

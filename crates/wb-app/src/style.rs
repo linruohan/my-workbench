@@ -63,6 +63,11 @@ pub fn accent(cx: &App) -> Hsla {
     cx.theme().primary
 }
 
+/// 浮层遮罩：跟主题 overlay 走，略透明，避免浅色主题一块死黑。
+pub fn scrim(cx: &App) -> Hsla {
+    cx.theme().overlay.opacity(0.72)
+}
+
 /// 面板圆角（对应主题的 `radius.lg`）。
 pub fn panel_radius(cx: &App) -> Pixels {
     cx.theme().radius_lg

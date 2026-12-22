@@ -310,6 +310,10 @@ impl WorkbenchApp {
             app.open_session(active_workspace, "active", false, window, cx);
         }
         app.sync_hadron_workspace_root();
+        let sessions = app.palette_sessions();
+        app.palette.update(cx, |palette, cx| {
+            palette.refresh_catalog(sessions, cx);
+        });
         app
     }
 }

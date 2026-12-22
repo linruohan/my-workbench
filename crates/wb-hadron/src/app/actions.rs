@@ -311,7 +311,7 @@ impl Chamber {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open workspace".into()),
+            prompt: Some("打开工作区".into()),
         });
         cx.spawn(async move |this, cx| {
             // Same two-step as `pick_avatar_image`: gpui's portal-backed picker first,

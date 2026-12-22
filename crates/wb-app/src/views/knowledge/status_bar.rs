@@ -21,13 +21,19 @@ impl KnowledgePane {
         let backs = self.backlink_hits.clone();
         let out_n = outgoing.len();
         let back_n = backs.len();
+        const LINK_CHIP_LIMIT: usize = 3;
+        let extra_out = out_n.saturating_sub(LINK_CHIP_LIMIT);
+        let extra_back = back_n.saturating_sub(LINK_CHIP_LIMIT);
+        let outgoing: Vec<_> = outgoing.into_iter().take(LINK_CHIP_LIMIT).collect();
+        let backs: Vec<_> = backs.into_iter().take(LINK_CHIP_LIMIT).collect();
         let entity = entity.clone();
         StatusBar::new()
             .left(
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .overflow_x_hidden()
+                    .flex_wrap()
+                    .min_w_0()
                     .child(div().text_xs().text_color(muted).child(format!(
                         "{line_count} 行 · {char_count} 字 · 出链 {out_n} · 反向 {back_n}"
                     )))
@@ -74,7 +80,23 @@ impl KnowledgePane {
                                     e.update(app, |this, cx| this.open_file(&p, window, cx));
                                 }
                             })
-                    })),
+                    }))
+                    .when(extra_out > 0, |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(format!("出链 +{extra_out}")),
+                        )
+                    })
+                    .when(extra_back > 0, |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(format!("反向 +{extra_back}")),
+                        )
+                    }),
             )
             .when(matches!(mode, KbMode::Live | KbMode::Preview), |bar| {
                 bar.right(
@@ -88,7 +110,7 @@ impl KnowledgePane {
                     Button::new("kb-locate")
                         .ghost()
                         .xsmall()
-                        .label("定位源码")
+                        .label("定位")
                         .tooltip("把预览里选中的位置对应到源码 (Ctrl+Shift+E)")
                         .on_click(
                             cx.listener(|this, _, _, cx| this.locate_source_from_preview(cx)),
@@ -98,10 +120,11 @@ impl KnowledgePane {
                     Button::new("kb-table")
                         .ghost()
                         .xsmall()
-                        .label(if table_wrap {
-                            "表格：换行"
+                        .label(if table_wrap { "换行" } else { "横滚" })
+                        .tooltip(if table_wrap {
+                            "表格按宽度换行"
                         } else {
-                            "表格：横滚"
+                            "表格横向滚动"
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.table_wrap = !this.table_wrap;

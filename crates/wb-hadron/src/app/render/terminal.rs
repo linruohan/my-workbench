@@ -40,6 +40,16 @@ impl super::Chamber {
                     })
                     .text_xs()
                     .child(label)
+                    .tooltip(move |window, cx| {
+                        Tooltip::new(match t {
+                            RightRailTab::Terminal => "终端",
+                            RightRailTab::FileTree => "仓库文件",
+                            RightRailTab::Git => "Git",
+                            RightRailTab::Mission => "任务",
+                            RightRailTab::Visualizer => "可视化",
+                        })
+                        .build(window, cx)
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.right_rail_tab = RightRailTab::from_index(ix);
                         if this.right_rail_tab == RightRailTab::Terminal {
@@ -286,7 +296,7 @@ impl super::Chamber {
                         }
                         lines.into_any_element()
                     } else {
-                        let msg = active_err.unwrap_or("starting shell…");
+                        let msg = active_err.unwrap_or("正在启动 shell…");
                         div()
                             .flex_1()
                             .p_3()
@@ -539,6 +549,7 @@ impl super::Chamber {
                                 .py_1p5()
                                 .gap_1p5()
                                 .items_center()
+                                .flex_wrap()
                                 .border_b_1()
                                 .border_color(theme::border())
                                 .bg(theme::bg_surface())
@@ -575,21 +586,20 @@ impl super::Chamber {
                                     }),
                                 ))
                                 .child(
-                                    text_button(
-                                        "file-tree-toggle-ignored",
-                                        if hide_ignored {
-                                            "显示忽略项"
-                                        } else {
-                                            "隐藏忽略项"
-                                        },
-                                    )
-                                    .on_click(cx.listener(
-                                        |this, _, _window, cx| {
+                                    text_button("file-tree-toggle-ignored", "忽略")
+                                        .tooltip({
+                                            let tip = if hide_ignored {
+                                                "显示忽略项"
+                                            } else {
+                                                "隐藏忽略项"
+                                            };
+                                            move |window, cx| Tooltip::new(tip).build(window, cx)
+                                        })
+                                        .on_click(cx.listener(|this, _, _window, cx| {
                                             this.file_tree_hide_ignored =
                                                 !this.file_tree_hide_ignored;
                                             cx.notify();
-                                        },
-                                    )),
+                                        })),
                                 )
                                 .child(text_button("file-tree-refresh", "刷新").on_click(
                                     cx.listener(|this, _, _window, cx| {
@@ -769,13 +779,20 @@ impl super::Chamber {
                             .filter(|s| !s.active && s.last_verdict == Some(false))
                             .count();
                         let label = if t == MissionSubtab::Tasks && working_task_count > 0 {
-                            format!("{} ({working_task_count})", t.label())
+                            format!("{}（{working_task_count}）", t.label())
                         } else if t == MissionSubtab::Gate && active_gate_count > 0 {
-                            format!("{} ({active_gate_count} running)", t.label())
+                            format!("{}（{active_gate_count} 运行中）", t.label())
                         } else if t == MissionSubtab::Gate && failed_gate_count > 0 {
-                            format!("{} ({failed_gate_count} failed)", t.label())
+                            format!("{}（{failed_gate_count} 失败）", t.label())
                         } else {
                             t.label().to_string()
+                        };
+                        let tip = match t {
+                            MissionSubtab::Plan => "计划与波次",
+                            MissionSubtab::Tasks => "蜂群任务",
+                            MissionSubtab::Gate => "门禁",
+                            MissionSubtab::TimeTravel => "时间回溯",
+                            MissionSubtab::Artifacts => "产物",
                         };
                         div()
                             .id(("mission-subtab-pill", ix))
@@ -795,6 +812,7 @@ impl super::Chamber {
                             })
                             .text_xs()
                             .child(label)
+                            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
                             .on_click(cx.listener(move |this, _, _window, cx| {
                                 this.mission_subtab = MissionSubtab::from_index(ix);
                                 if this.mission_subtab == MissionSubtab::Plan {
@@ -860,11 +878,11 @@ impl super::Chamber {
                                     .gap_2p5();
 
                                 let progress_badge_text = if branch_count > 0 {
-                                    format!("{landed_count} Landed · {branch_count} In Branch / {total} Total")
+                                    format!("{landed_count} 已落地 · {branch_count} 分支中 / {total} 合计")
                                 } else if completed == total && total > 0 {
-                                    format!("{completed}/{total} Complete (100%)")
+                                    format!("{completed}/{total} 已完成（100%）")
                                 } else {
-                                    format!("{completed}/{total} Complete ({pct}%)")
+                                    format!("{completed}/{total} 已完成（{pct}%）")
                                 };
 
                                 let title_row = h_flex()
@@ -1226,7 +1244,7 @@ impl super::Chamber {
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::success())
                                             .child(format!(
-                                                "{landed_step_count}/{total_count} Complete"
+                                                "{landed_step_count}/{total_count} 已完成"
                                             ))
                                             .into_any_element()
                                     } else if branch_step_count > 0 {
@@ -1241,7 +1259,7 @@ impl super::Chamber {
                                             .text_xs()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::info())
-                                            .child(format!("{done_count}/{total_count} In Branch"))
+                                            .child(format!("{done_count}/{total_count} 分支中"))
                                             .into_any_element()
                                     } else {
                                         div()
@@ -1255,7 +1273,7 @@ impl super::Chamber {
                                             .text_xs()
                                             .font_weight(gpui_kit::FontWeight::BOLD)
                                             .text_color(theme::accent())
-                                            .child(format!("{done_count}/{total_count} Tasks"))
+                                            .child(format!("{done_count}/{total_count} 任务"))
                                             .into_any_element()
                                     };
 
@@ -1590,7 +1608,7 @@ impl super::Chamber {
                                                     .bg(theme::bg_surface_raised())
                                                     .text_xs()
                                                     .text_color(theme::text_muted())
-                                                    .child(format!("{enabled_schedules}/{total_schedules} active")),
+                                                    .child(format!("{enabled_schedules}/{total_schedules} 启用")),
                                             ),
                                     )
                                     .child(
@@ -1918,7 +1936,7 @@ impl super::Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::BOLD)
                         .text_color(theme::halo_reasoning())
-                        .child("⏮ Rewound · Jump to Live ▶▶"),
+                        .child("已回放 · 回到实时"),
                 )
                 .into_any_element()
         } else {
@@ -1937,7 +1955,7 @@ impl super::Chamber {
                         .text_xs()
                         .font_weight(gpui_kit::FontWeight::BOLD)
                         .text_color(theme::success())
-                        .child("● LIVE TASK FEED"),
+                        .child("实时任务"),
                 )
                 .into_any_element()
         };

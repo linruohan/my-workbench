@@ -593,24 +593,24 @@ pub fn quark_backing_badge(r: &RosterRow, has_pid: bool) -> Option<String> {
         return None;
     }
     Some(if !r.enabled {
-        "disabled · no process".to_string()
+        "已停用 · 无进程".to_string()
     } else {
         match r.transport {
             hadron_lattice::Transport::Http | hadron_lattice::Transport::Sdk => {
-                "in-daemon".to_string()
+                "守护进程内".to_string()
             }
             hadron_lattice::Transport::Cli => {
                 if matches!(r.state, QuarkState::Excited | QuarkState::Thinking) {
-                    "cli runner".to_string()
+                    "CLI 运行中".to_string()
                 } else {
-                    "on-demand · idle".to_string()
+                    "按需 · 空闲".to_string()
                 }
             }
             hadron_lattice::Transport::Acp => {
                 if matches!(r.state, QuarkState::Excited | QuarkState::Thinking) {
-                    "acp runner".to_string()
+                    "ACP 运行中".to_string()
                 } else {
-                    "standby · no process".to_string()
+                    "待命 · 无进程".to_string()
                 }
             }
         }

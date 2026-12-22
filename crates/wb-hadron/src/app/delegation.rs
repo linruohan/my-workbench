@@ -14,11 +14,11 @@ impl DelegationState {
     #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
-            DelegationState::Pending => "Pending",
-            DelegationState::Working => "Working",
-            DelegationState::Completed => "Completed",
-            DelegationState::Blocked => "Blocked",
-            DelegationState::Error => "Error",
+            DelegationState::Pending => "待处理",
+            DelegationState::Working => "进行中",
+            DelegationState::Completed => "已完成",
+            DelegationState::Blocked => "已阻塞",
+            DelegationState::Error => "出错",
         }
     }
 }

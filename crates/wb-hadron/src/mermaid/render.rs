@@ -14,16 +14,18 @@ use gpui_kit::*;
 use std::hash::{Hash, Hasher};
 
 #[cfg(feature = "gui")]
-const DIAGRAM_PALETTE: [u32; 8] = [
-    0xc778dd, // Muted Orchid
-    0x62c073, // Emerald-Mint
-    0xe5c07b, // Warm Amber
-    0xa87ffb, // Warm Violet
-    0xe06c75, // Coral Red
-    0x2dd4bf, // Teal
-    0x8e8e8e, // Neutral Pewter Gray
-    0xf472b6, // Warm Rose
-];
+fn diagram_palette_color(ix: usize) -> gpui_kit::Rgba {
+    match ix % 8 {
+        0 => crate::theme::info(),
+        1 => crate::theme::success(),
+        2 => crate::theme::warning(),
+        3 => crate::theme::accent_secondary(),
+        4 => crate::theme::error(),
+        5 => crate::theme::link(),
+        6 => crate::theme::text_secondary(),
+        _ => crate::theme::file_link(),
+    }
+}
 
 /// Interactive Mermaid Diagram Card Component
 #[cfg(feature = "gui")]
@@ -67,7 +69,7 @@ impl RenderOnce for MermaidCard {
                 diag.metrics_summary(),
                 Some(compute_layout(diag)),
             ),
-            Err(err) => ("Mermaid (Syntax Error)".to_string(), err.clone(), None),
+            Err(err) => ("Mermaid（语法错误）".to_string(), err.clone(), None),
         };
 
         let is_error = self.diagram.is_err();
@@ -155,11 +157,7 @@ impl RenderOnce for MermaidCard {
                                         s.bg(crate::theme::bg_surface_raised())
                                             .text_color(crate::theme::text())
                                     })
-                                    .child(if is_code_mode {
-                                        "Diagram View"
-                                    } else {
-                                        "Source Code"
-                                    })
+                                    .child(if is_code_mode { "图表" } else { "源码" })
                                     .on_click(move |_, _window, cx| {
                                         toggle_state.update(cx, |val, cx| {
                                             *val = !*val;
@@ -181,7 +179,7 @@ impl RenderOnce for MermaidCard {
                                         s.bg(crate::theme::bg_surface_raised())
                                             .text_color(crate::theme::text())
                                     })
-                                    .child("Copy")
+                                    .child("复制")
                                     .on_click(move |_, _window, cx| {
                                         crate::sys::copy_to_system_clipboard(&copy_source);
                                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
@@ -221,7 +219,7 @@ impl RenderOnce for MermaidCard {
                             .child(
                                 div()
                                     .text_color(crate::theme::text_muted())
-                                    .child(format!("Diagram: {diagram_type}")),
+                                    .child(format!("图表：{diagram_type}")),
                             )
                             .child(div().overflow_x_scrollbar().child(source))
                             .into_any_element(),
@@ -321,8 +319,8 @@ fn render_flowchart_canvas(layout: FlowchartLayout) -> impl IntoElement {
                         .h(px(sub.bounds.height))
                         .rounded_lg()
                         .border_1()
-                        .border_color(gpui_kit::rgba(0xffffff15))
-                        .bg(gpui_kit::rgba(0xffffff05))
+                        .border_color(crate::theme::glass_highlight())
+                        .bg(crate::theme::bg_surface_raised())
                         .child(
                             div()
                                 .px_2()
@@ -356,7 +354,6 @@ fn render_flowchart_canvas(layout: FlowchartLayout) -> impl IntoElement {
                         .bg(crate::theme::bg_surface())
                         .border_1()
                         .border_color(crate::theme::border())
-                        .shadow_sm()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
@@ -444,7 +441,7 @@ fn render_sequence_canvas(layout: SequenceLayout) -> impl IntoElement {
                                     };
                                     window.paint_quad(gpui_kit::fill(
                                         line_bounds,
-                                        gpui_kit::rgba(0xffffff20),
+                                        crate::theme::text_muted().opacity(0.35),
                                     ));
                                     cur_y += px(12.0);
                                 }
@@ -575,8 +572,7 @@ fn render_pie_canvas(layout: PieLayout) -> impl IntoElement {
                 .rounded_md()
                 .overflow_hidden()
                 .children(layout.slices.iter().map(|s| {
-                    let color =
-                        gpui_kit::rgb(DIAGRAM_PALETTE[s.color_index % DIAGRAM_PALETTE.len()]);
+                    let color = diagram_palette_color(s.color_index);
                     div()
                         .h_full()
                         .w(gpui_kit::relative(s.percentage as f32 / 100.0))
@@ -588,8 +584,7 @@ fn render_pie_canvas(layout: PieLayout) -> impl IntoElement {
             v_flex()
                 .gap_1p5()
                 .children(layout.slices.into_iter().map(|s| {
-                    let color =
-                        gpui_kit::rgb(DIAGRAM_PALETTE[s.color_index % DIAGRAM_PALETTE.len()]);
+                    let color = diagram_palette_color(s.color_index);
                     h_flex()
                         .gap_2()
                         .items_center()
@@ -633,7 +628,7 @@ impl RenderOnce for ImageCard {
         let file_name = abs_path
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("image")
+            .unwrap_or("图片")
             .to_string();
 
         let (dims, size) = super::plugin::probe_image_meta(&abs_path);
@@ -724,16 +719,14 @@ impl RenderOnce for ImageCard {
                             .text_color(crate::theme::text_muted())
                             .cursor_pointer()
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    "Open with default image viewer",
-                                )
-                                .build(window, cx)
+                                gpui_kit::component::tooltip::Tooltip::new("用默认看图程序打开")
+                                    .build(window, cx)
                             })
                             .hover(|s| {
                                 s.bg(crate::theme::bg_surface_raised())
                                     .text_color(crate::theme::text())
                             })
-                            .child("Open")
+                            .child("打开")
                             .on_click(move |_, _window, _cx| {
                                 crate::sys::open_path_or_url(&open_path.display().to_string());
                             }),
@@ -748,14 +741,14 @@ impl RenderOnce for ImageCard {
                             .text_color(crate::theme::text_muted())
                             .cursor_pointer()
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new("Copy absolute path")
+                                gpui_kit::component::tooltip::Tooltip::new("复制绝对路径")
                                     .build(window, cx)
                             })
                             .hover(|s| {
                                 s.bg(crate::theme::bg_surface_raised())
                                     .text_color(crate::theme::text())
                             })
-                            .child("Copy")
+                            .child("复制")
                             .on_click(move |_, _window, cx| {
                                 crate::sys::copy_to_system_clipboard(&copy_path);
                                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(

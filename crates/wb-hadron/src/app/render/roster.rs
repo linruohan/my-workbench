@@ -52,11 +52,16 @@ impl super::Chamber {
                 RosterTab::All => "还没有座位",
             };
             rows = rows.child(
-                div()
-                    .text_sm()
-                    .text_color(theme::text_muted())
+                v_flex()
+                    .gap_1()
                     .p_3()
-                    .child(empty_msg),
+                    .child(div().text_sm().text_color(theme::text()).child(empty_msg))
+                    .child(div().text_xs().text_color(theme::text_muted()).child(
+                        match selected_tab {
+                            RosterTab::Active => "启用中的座位会出现在这里。",
+                            RosterTab::All => "到设置里添加座位后，就可以开始派活。",
+                        },
+                    )),
             );
         }
 
@@ -70,6 +75,8 @@ impl super::Chamber {
             .bg(theme::tab_bar_bg())
             .border_1()
             .border_color(theme::glass_highlight())
+            .max_w_full()
+            .overflow_x_scroll()
             .children(RosterTab::ALL.map(|t| {
                 let is_selected = t == selected_tab;
                 let ix = t.index();
@@ -131,6 +138,9 @@ impl super::Chamber {
         let header = h_flex()
             .id("roster-header")
             .w_full()
+            .min_w_0()
+            .flex_wrap()
+            .gap_2()
             .justify_between()
             .items_center()
             .px_1()
@@ -315,7 +325,7 @@ impl super::Chamber {
                             .border_color(theme::warning().opacity(0.4))
                             .text_color(theme::warning())
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child("+branch"),
+                            .child("未合并"),
                     )
                 }),
         );
@@ -371,7 +381,7 @@ impl super::Chamber {
             let detail_str = active_task
                 .map(|t| widgets::humanize_activity_detail(&t.title))
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "starting turn…".to_string());
+                .unwrap_or_else(|| "正在启动…".to_string());
             let badge_color = theme::halo_reasoning();
             Some(
                 h_flex()
@@ -417,9 +427,9 @@ impl super::Chamber {
                 ctx.used_percentage,
             )
         } else if r.tokens > 0 {
-            format!("{} tok", format_num(r.tokens as u64))
+            format!("{} 令牌", format_num(r.tokens as u64))
         } else {
-            "0 tok".to_string()
+            "0 令牌".to_string()
         };
 
         let telemetry_row = h_flex()

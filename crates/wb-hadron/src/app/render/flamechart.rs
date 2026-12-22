@@ -7,7 +7,7 @@ pub struct FlameSegment {
     pub label: &'static str,
     pub count: u64,
     pub ratio: f32,
-    pub color_rgb: u32,
+    pub color: gpui_kit::Rgba,
 }
 
 /// Computes proportional segments for token flamechart visualization.
@@ -24,7 +24,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
             label: "输入",
             count: stats.total_input,
             ratio: (stats.total_input as f64 / total as f64) as f32,
-            color_rgb: 0xc778dd, // Muted Orchid
+            color: theme::info(),
         });
     }
     if stats.total_output > 0 {
@@ -32,7 +32,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
             label: "输出",
             count: stats.total_output,
             ratio: (stats.total_output as f64 / total as f64) as f32,
-            color_rgb: 0xa87ffb, // Warm Violet
+            color: theme::accent(),
         });
     }
     if stats.total_cache_read > 0 {
@@ -40,7 +40,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
             label: "缓存读取",
             count: stats.total_cache_read,
             ratio: (stats.total_cache_read as f64 / total as f64) as f32,
-            color_rgb: 0x62c073, // Emerald-Mint
+            color: theme::success(),
         });
     }
     if stats.total_cache_write > 0 {
@@ -48,7 +48,7 @@ pub fn compute_token_flame_segments(stats: &SessionStats) -> Vec<FlameSegment> {
             label: "缓存写入",
             count: stats.total_cache_write,
             ratio: (stats.total_cache_write as f64 / total as f64) as f32,
-            color_rgb: 0xe5c07b, // Muted Amber
+            color: theme::warning(),
         });
     }
 
@@ -75,7 +75,7 @@ impl Chamber {
             .bg(theme::term_bg());
 
         for seg in &segments {
-            let col = gpui_kit::rgb(seg.color_rgb);
+            let col = seg.color;
             bar = bar.child(
                 div()
                     .flex_grow(seg.ratio)
@@ -91,12 +91,7 @@ impl Chamber {
                 h_flex()
                     .gap_1p5()
                     .items_center()
-                    .child(
-                        div()
-                            .size(px(8.0))
-                            .rounded_full()
-                            .bg(gpui_kit::rgb(seg.color_rgb)),
-                    )
+                    .child(div().size(px(8.0)).rounded_full().bg(seg.color))
                     .child(div().text_xs().text_color(theme::text()).child(format!(
                         "{}: {} ({:.1}%)",
                         seg.label,
@@ -123,14 +118,14 @@ impl Chamber {
                             .text_xs()
                             .font_weight(gpui_kit::FontWeight::BOLD)
                             .text_color(theme::text())
-                            .child("Token 分布与火焰图"),
+                            .child("令牌分布与火焰图"),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(theme::text_muted())
                             .child(format!(
-                                "合计：{} tokens",
+                                "合计：{} 令牌",
                                 format_num(
                                     stats.total_input
                                         + stats.total_output

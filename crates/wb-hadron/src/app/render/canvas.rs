@@ -93,7 +93,7 @@ impl Chamber {
             .interactive_canvas
             .hit_test(400.0, 300.0)
             .map(|e| e.label.clone())
-            .unwrap_or_else(|| "None".to_string());
+            .unwrap_or_else(|| "无".to_string());
 
         let mut pills = h_flex().gap_1p5().flex_wrap().w_full();
         for elem in &self.interactive_canvas.elements {

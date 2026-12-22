@@ -154,14 +154,25 @@ impl WorkbenchApp {
             )
             .child(filter_row)
             .child(if visible.is_empty() {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(if filter.is_some() {
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .py_4()
+                    .child(div().text_sm().child(if filter.is_some() {
                         "没有这一类通知"
                     } else {
                         "暂无通知"
-                    })
+                    }))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(if filter.is_some() {
+                                "换一个筛选，或关掉筛选看全部。"
+                            } else {
+                                "任务提醒和会话消息会出现在这里。"
+                            }),
+                    )
                     .into_any_element()
             } else {
                 v_flex()

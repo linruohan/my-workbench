@@ -515,7 +515,7 @@ impl super::Chamber {
                             div()
                                 .text_sm()
                                 .text_color(theme::text_muted())
-                                .child("正在计算 Nucleus 知识图谱布局…"),
+                                .child("正在计算知识图谱布局…"),
                         ),
                 )
                 .into_any_element();
@@ -673,7 +673,7 @@ impl super::Chamber {
                     .border_color(theme::glass_highlight())
                     .text_xs()
                     .text_color(theme::accent())
-                    .child(format!("{} Notes", cached.nodes.len())),
+                    .child(format!("{} 篇笔记", cached.nodes.len())),
             )
             .child(
                 div()
@@ -685,7 +685,7 @@ impl super::Chamber {
                     .border_color(theme::glass_highlight())
                     .text_xs()
                     .text_color(theme::text_secondary())
-                    .child(format!("{} Links", cached.force_graph.edges.len())),
+                    .child(format!("{} 条链接", cached.force_graph.edges.len())),
             );
 
         let health_state =
@@ -785,6 +785,9 @@ impl super::Chamber {
 
         let top_row = h_flex()
             .w_full()
+            .min_w_0()
+            .flex_wrap()
+            .gap_2()
             .justify_between()
             .items_center()
             .child(mode_switcher)
@@ -1185,7 +1188,7 @@ impl super::Chamber {
             .child(if let Some(node) = hud_focus_node {
                 node.title.clone()
             } else {
-                "Scroll to zoom · Drag to pan · Click node to inspect".to_string()
+                "滚轮缩放 · 拖动画布 · 点击节点查看".to_string()
             });
 
         let canvas_container = div()

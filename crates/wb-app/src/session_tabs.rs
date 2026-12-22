@@ -8,6 +8,7 @@ use crate::style;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 /// 渲染会话标签栏。
@@ -95,6 +96,9 @@ fn session_tab(
                 .min_w_0()
                 .truncate()
                 .text_xs()
+                .when(active, |label| {
+                    label.font_weight(gpui_kit::FontWeight::MEDIUM)
+                })
                 .text_color(fg)
                 .child(label),
         )

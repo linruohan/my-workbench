@@ -79,7 +79,7 @@ impl TasksPane {
                     .rounded(radius)
                     .border_1()
                     .border_color(border)
-                    .bg(style::card(cx).opacity(0.55))
+                    .bg(style::card(cx))
                     .overflow_y_scrollbar()
                     .child(
                         h_flex()

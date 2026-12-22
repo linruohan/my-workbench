@@ -535,7 +535,7 @@ impl super::Chamber {
                     .border_color(theme::glass_highlight())
                     .text_xs()
                     .text_color(theme::accent())
-                    .child(format!("{active_count} Seated")),
+                    .child(format!("{active_count} 个已入座")),
             )
             .child(if excited_count > 0 {
                 div()
@@ -838,16 +838,16 @@ impl super::Chamber {
             let ctx_opt = self.latest_context(&node.id);
             let telemetry_str = if let Some(ctx) = ctx_opt {
                 format!(
-                    "上下文：{} / {}（{:.0}%）· {} tokens",
+                    "上下文：{} / {}（{:.0}%）· {} 令牌",
                     format_num(ctx.used_tokens as u64),
                     format_num(ctx.context_window_size as u64),
                     ctx.used_percentage,
                     format_num(node.tokens),
                 )
             } else if node.tokens > 0 {
-                format!("消耗：{} tokens", format_num(node.tokens))
+                format!("消耗：{} 令牌", format_num(node.tokens))
             } else {
-                "消耗：0 tokens".to_string()
+                "消耗：0 令牌".to_string()
             };
 
             let topology_tier = if node.is_seated {
@@ -2273,7 +2273,7 @@ impl super::Chamber {
                     .border_color(theme::glass_highlight())
                     .text_xs()
                     .text_color(theme::accent())
-                    .child(format!("{} Packages", cached.crate_positions.len())),
+                    .child(format!("{} 个包", cached.crate_positions.len())),
             )
             .child(
                 div()
@@ -2285,7 +2285,7 @@ impl super::Chamber {
                     .border_color(theme::glass_highlight())
                     .text_xs()
                     .text_color(theme::text_secondary())
-                    .child(format!("{} Dependencies", cached.topology.edges.len())),
+                    .child(format!("{} 条依赖", cached.topology.edges.len())),
             )
             .when(!cached.direct_modified_crates.is_empty(), |this| {
                 this.child(
@@ -2299,7 +2299,7 @@ impl super::Chamber {
                         .text_xs()
                         .text_color(theme::warning())
                         .child(format!(
-                            "{} Direct Modified",
+                            "{} 个直接修改",
                             cached.direct_modified_crates.len()
                         )),
                 )
@@ -2316,7 +2316,7 @@ impl super::Chamber {
                         .text_xs()
                         .text_color(theme::info())
                         .child(format!(
-                            "{} Downstream Impacted",
+                            "{} 个下游受影响",
                             cached.downstream_impacted_crates.len()
                         )),
                 )
@@ -2390,11 +2390,11 @@ impl super::Chamber {
                                 let edge_color = if is_sel_edge {
                                     theme::accent().opacity(0.90)
                                 } else if direct_mod.contains(&edge.target_id) {
-                                    gpui_kit::rgb(0xe5c07b).opacity(0.8)
+                                    theme::warning().opacity(0.8)
                                 } else if downstream_imp.contains(&edge.source_id) {
-                                    gpui_kit::rgb(0x61afef).opacity(0.7)
+                                    theme::info().opacity(0.7)
                                 } else {
-                                    gpui_kit::rgb(0xa87ffb).opacity(0.40)
+                                    theme::accent().opacity(0.40)
                                 };
                                 window.paint_path(path, edge_color);
                             }
@@ -2511,7 +2511,7 @@ impl super::Chamber {
                                     .bg(theme::tab_bar_bg())
                                     .text_xs()
                                     .text_color(theme::text_muted())
-                                    .child(format!("L{}", layer_ix)),
+                                    .child(format!("第{}层", layer_ix)),
                             ),
                     )
                     .child(
@@ -2521,12 +2521,12 @@ impl super::Chamber {
                             .items_center()
                             .text_xs()
                             .text_color(theme::text_muted())
-                            .child(format!("{} deps · {} rdeps", dep_count, rdep_count))
+                            .child(format!("{dep_count} 依赖 · {rdep_count} 被依赖"))
                             .when(is_direct, |row| {
-                                row.child(div().text_color(theme::warning()).child("● mod"))
+                                row.child(div().text_color(theme::warning()).child("已修改"))
                             })
                             .when(!is_direct && is_impacted, |row| {
-                                row.child(div().text_color(theme::info()).child("● imp"))
+                                row.child(div().text_color(theme::info()).child("受影响"))
                             }),
                     )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -2723,7 +2723,7 @@ impl super::Chamber {
                                         .bg(theme::tab_bar_bg())
                                         .text_xs()
                                         .text_color(theme::text_muted())
-                                        .child(format!("第 L{} 层", layer_ix)),
+                                        .child(format!("第{}层", layer_ix)),
                                 ),
                         )
                         .child(
@@ -2826,7 +2826,7 @@ impl super::Chamber {
                                         .border_color(theme::glass_highlight())
                                         .text_xs()
                                         .text_color(theme::text())
-                                        .child(format!("{} ({} imports)", m.name, m.imports.len()))
+                                        .child(format!("{}（{} 个导入）", m.name, m.imports.len()))
                                 },
                             ))),
                     )

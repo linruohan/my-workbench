@@ -614,7 +614,7 @@ impl super::Chamber {
                                                 )
                                                 .child(
                                                     div().flex_1().child(settings_field_stacked(
-                                                        "Top P",
+                                                        "核采样",
                                                         Input::new(&self.settings_top_p)
                                                             .w_full()
                                                             .into_any_element(),
@@ -622,7 +622,7 @@ impl super::Chamber {
                                                 )
                                                 .child(
                                                     div().flex_1().child(settings_field_stacked(
-                                                        "最大 Token",
+                                                        "最大令牌",
                                                         Input::new(&self.settings_max_tokens)
                                                             .w_full()
                                                             .into_any_element(),
@@ -669,7 +669,7 @@ impl super::Chamber {
                         })
                         .child(settings_field(
                             "用量上限",
-                            Some("限流前的 Token 预算。留空表示不限制。"),
+                            Some("限流前的令牌预算。留空表示不限制。"),
                             Input::new(&self.settings_energy_limit)
                                 .w_full()
                                 .into_any_element(),
@@ -790,7 +790,7 @@ impl super::Chamber {
             .flex_col()
             .items_center()
             .justify_center()
-            .bg(theme::field_base().opacity(0.72))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.close_settings(window, cx)),

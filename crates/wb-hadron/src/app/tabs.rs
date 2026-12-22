@@ -40,7 +40,7 @@ impl ChatTab {
     pub(super) fn label(self) -> &'static str {
         match self {
             ChatTab::Chat => "聊天",
-            ChatTab::Log => "事件日志",
+            ChatTab::Log => "日志",
             ChatTab::Stats => "统计",
         }
     }
@@ -125,8 +125,8 @@ impl GitSubtab {
             GitSubtab::Worktrees => "工作树",
             GitSubtab::Changes => "改动",
             GitSubtab::Graph => "提交图",
-            GitSubtab::Diff3Way => "三方差异",
-            GitSubtab::Remote => "远程与议题",
+            GitSubtab::Diff3Way => "三方",
+            GitSubtab::Remote => "远程",
         }
     }
 }
@@ -169,10 +169,10 @@ impl MissionSubtab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            MissionSubtab::Plan => "计划与波次",
-            MissionSubtab::Tasks => "蜂群任务",
+            MissionSubtab::Plan => "计划",
+            MissionSubtab::Tasks => "任务",
             MissionSubtab::Gate => "门禁",
-            MissionSubtab::TimeTravel => "时间回溯",
+            MissionSubtab::TimeTravel => "回溯",
             MissionSubtab::Artifacts => "产物",
         }
     }
@@ -250,9 +250,9 @@ impl RightRailTab {
     pub(super) fn label(self) -> &'static str {
         match self {
             RightRailTab::Terminal => "终端",
-            RightRailTab::FileTree => "仓库文件",
+            RightRailTab::FileTree => "文件",
             RightRailTab::Git => "Git",
-            RightRailTab::Mission => "任务",
+            RightRailTab::Mission => "任务区",
             RightRailTab::Visualizer => "可视化",
         }
     }
@@ -360,7 +360,8 @@ mod tests {
         assert_eq!(RightRailTab::ALL.len(), 5);
         assert_eq!(RightRailTab::from_index(3), RightRailTab::Mission);
         assert_eq!(RightRailTab::from_index(4), RightRailTab::Visualizer);
-        assert_eq!(RightRailTab::Mission.label(), "任务");
+        assert_eq!(RightRailTab::FileTree.label(), "文件");
+        assert_eq!(RightRailTab::Mission.label(), "任务区");
         assert_eq!(MissionSubtab::ALL.len(), 5);
         assert_eq!(MissionSubtab::default(), MissionSubtab::Plan);
         assert_eq!(MissionSubtab::from_index(0), MissionSubtab::Plan);
@@ -369,7 +370,9 @@ mod tests {
         assert_eq!(MissionSubtab::from_index(3), MissionSubtab::TimeTravel);
         assert_eq!(MissionSubtab::from_index(4), MissionSubtab::Artifacts);
         assert_eq!(MissionSubtab::Gate.label(), "门禁");
-        assert_eq!(MissionSubtab::TimeTravel.label(), "时间回溯");
+        assert_eq!(MissionSubtab::Plan.label(), "计划");
+        assert_eq!(MissionSubtab::Tasks.label(), "任务");
+        assert_eq!(MissionSubtab::TimeTravel.label(), "回溯");
         assert_eq!(MissionSubtab::Artifacts.label(), "产物");
         assert_eq!(GitSubtab::from_index(2), GitSubtab::Changes);
     }

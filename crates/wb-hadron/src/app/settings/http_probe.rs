@@ -54,9 +54,7 @@ impl super::Chamber {
                             Ok(models) if !models.is_empty() => HttpModelState::Ready {
                                 models: models.into_iter().map(|m| m.id).collect(),
                             },
-                            Ok(_) => HttpModelState::Unavailable(
-                                "connected, but no models loaded".into(),
-                            ),
+                            Ok(_) => HttpModelState::Unavailable("已连接，但没有加载到模型".into()),
                             Err(e) => HttpModelState::Unavailable(e.to_string()),
                         };
                         this.http_model_probe = Some(HttpModelProbe { id, state });

@@ -85,7 +85,8 @@ impl CommandPalette {
             body_truncated: false,
             _subs: Vec::new(),
         };
-        this.refresh_catalog(cx);
+        // 宿主此刻仍在构造，会话列表先留空；打开面板时再由宿主传入。
+        this.refresh_catalog(Vec::new(), cx);
         this._subs.push(
             cx.subscribe_in(&query, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Change) {

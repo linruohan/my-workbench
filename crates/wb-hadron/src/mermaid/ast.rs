@@ -21,50 +21,42 @@ impl MermaidDiagram {
     pub fn title(&self) -> &str {
         match self {
             MermaidDiagram::Flowchart(f) => match f.direction {
-                Direction::TopDown => "Flowchart (TD)",
-                Direction::LeftRight => "Flowchart (LR)",
-                Direction::BottomTop => "Flowchart (BT)",
-                Direction::RightLeft => "Flowchart (RL)",
+                Direction::TopDown => "流程图（上下）",
+                Direction::LeftRight => "流程图（左右）",
+                Direction::BottomTop => "流程图（下上）",
+                Direction::RightLeft => "流程图（右左）",
             },
-            MermaidDiagram::Sequence(_) => "Sequence Diagram",
-            MermaidDiagram::Pie(_) => "Pie Chart",
-            MermaidDiagram::State(_) => "State Diagram",
-            MermaidDiagram::Class(_) => "Class Diagram",
+            MermaidDiagram::Sequence(_) => "时序图",
+            MermaidDiagram::Pie(_) => "饼图",
+            MermaidDiagram::State(_) => "状态图",
+            MermaidDiagram::Class(_) => "类图",
             MermaidDiagram::Raw { diagram_type, .. } => diagram_type.as_str(),
         }
     }
 
-    /// Summary metrics string, e.g. "7 nodes · 3 edges"
+    /// Summary metrics string, e.g. "7 个节点 · 3 条边"
     pub fn metrics_summary(&self) -> String {
         match self {
             MermaidDiagram::Flowchart(f) => {
-                format!("{} nodes · {} edges", f.nodes.len(), f.edges.len())
+                format!("{} 个节点 · {} 条边", f.nodes.len(), f.edges.len())
             }
             MermaidDiagram::Sequence(s) => {
                 format!(
-                    "{} participants · {} messages",
+                    "{} 个参与者 · {} 条消息",
                     s.participants.len(),
                     s.messages.len()
                 )
             }
             MermaidDiagram::Pie(p) => {
-                format!("{} slices", p.slices.len())
+                format!("{} 块", p.slices.len())
             }
             MermaidDiagram::State(s) => {
-                format!(
-                    "{} states · {} transitions",
-                    s.states.len(),
-                    s.transitions.len()
-                )
+                format!("{} 个状态 · {} 次转换", s.states.len(), s.transitions.len())
             }
             MermaidDiagram::Class(c) => {
-                format!(
-                    "{} classes · {} relations",
-                    c.classes.len(),
-                    c.relations.len()
-                )
+                format!("{} 个类 · {} 条关系", c.classes.len(), c.relations.len())
             }
-            MermaidDiagram::Raw { .. } => "Mermaid Diagram".to_string(),
+            MermaidDiagram::Raw { .. } => "Mermaid 图".to_string(),
         }
     }
 }

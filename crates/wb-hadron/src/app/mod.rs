@@ -3095,7 +3095,7 @@ impl Chamber {
                         .ok()
                         .filter(|u| !u.trim().is_empty())
                 })
-                .unwrap_or_else(|| "You".to_string())
+                .unwrap_or_else(|| "你".to_string())
         } else {
             let mut c = actor.chars();
             match c.next() {

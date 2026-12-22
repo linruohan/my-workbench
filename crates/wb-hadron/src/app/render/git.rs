@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::Hsla;
 
 /// Which collapsible-diff panel a toggle click targets. The Changes rail and the
 /// per-branch diff share one renderer (`file_diff_rows`) but keep independent
@@ -13,14 +14,27 @@ pub(super) enum DiffPanel {
 
 /// Lane colours, cycled by rail column, so the commit graph reads as coloured lanes
 /// rather than monochrome ASCII. Distinct on the near-black field.
-const LANE_COLORS: [u32; 6] = [0x62c073, 0xc778dd, 0xe5c07b, 0xa87ffb, 0x2dd4bf, 0xe06c75];
-/// A commit that has landed in `main` (green) vs one still in flight (rose); a
-/// detached / unknown HEAD is neutral (it has no branch to be merged).
-const MERGED_COLOR: u32 = 0x62c073;
-const UNMERGED_COLOR: u32 = 0xe06c75;
-const NEUTRAL_COLOR: u32 = 0x8e8e8e;
-const ADD_COLOR: u32 = 0x62c073;
-const DEL_COLOR: u32 = 0xe06c75;
+fn git_lane_color(ix: usize) -> Hsla {
+    match ix % 6 {
+        0 => theme::success().into(),
+        1 => theme::accent().into(),
+        2 => theme::warning().into(),
+        3 => theme::accent_secondary().into(),
+        4 => theme::info().into(),
+        _ => theme::error().into(),
+    }
+}
+
+/// A commit that has landed in `main` vs one still in flight; a detached /
+/// unknown HEAD is neutral (it has no branch to be merged).
+fn git_merge_color(merged: Option<bool>) -> Hsla {
+    match merged {
+        Some(true) => theme::git_added().into(),
+        Some(false) => theme::git_deleted().into(),
+        None => theme::text_muted().into(),
+    }
+}
+
 /// One graph rail column width in px when painting vector lanes.
 const LANE_W: f32 = 16.0;
 /// Cap for a `--decorate` ref chip so it cannot squeeze the subject out.
@@ -123,6 +137,14 @@ impl super::Chamber {
                 let is_selected = t.index() == selected.index();
                 let label = t.label();
                 let ix = t.index();
+                let tip = match t {
+                    GitSubtab::Branches => "分支",
+                    GitSubtab::Worktrees => "工作树",
+                    GitSubtab::Changes => "改动",
+                    GitSubtab::Graph => "提交图",
+                    GitSubtab::Diff3Way => "三方差异",
+                    GitSubtab::Remote => "远程与议题",
+                };
                 div()
                     .id(("git-subtab-pill", ix))
                     .flex_shrink_0()
@@ -141,6 +163,7 @@ impl super::Chamber {
                     })
                     .text_xs()
                     .child(label)
+                    .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         this.git_subtab = GitSubtab::from_index(ix);
                         if this.git_subtab == GitSubtab::Changes {
@@ -315,7 +338,7 @@ impl super::Chamber {
     /// motif across branches, worktrees and the graph — status lives in the colour.
     fn commit_token(
         head: &str,
-        color: u32,
+        color: Hsla,
         mono_font: &gpui_kit::SharedString,
     ) -> impl IntoElement {
         let short: String = head.chars().take(7).collect();
@@ -323,7 +346,7 @@ impl super::Chamber {
             .flex_none()
             .gap_1()
             .items_center()
-            .text_color(gpui_kit::rgb(color))
+            .text_color(color)
             .child(div().child("●"))
             .child(div().font_family(mono_font.clone()).child(short))
     }
@@ -350,11 +373,7 @@ impl super::Chamber {
         mono_font: &gpui_kit::SharedString,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let color = if branch.merged {
-            MERGED_COLOR
-        } else {
-            UNMERGED_COLOR
-        };
+        let color = git_merge_color(Some(branch.merged));
         let is_selected = self.git_selected_branch.as_deref() == Some(branch.name.as_str());
         let name = branch.name.clone();
         let is_cursor = self.git_cursor_branch == Some(cursor_ix);
@@ -454,6 +473,8 @@ impl super::Chamber {
             .bg(theme::tab_bar_bg())
             .border_1()
             .border_color(theme::glass_highlight())
+            .max_w_full()
+            .overflow_x_scroll()
             .children(BranchScope::ALL.map(|scope| {
                 let is_sel = scope == selected_scope;
                 let ix = scope.index();
@@ -569,6 +590,8 @@ impl super::Chamber {
 
         let toolbar = h_flex()
             .w_full()
+            .min_w_0()
+            .flex_wrap()
             .justify_between()
             .items_center()
             .gap_2()
@@ -708,12 +731,12 @@ impl super::Chamber {
                     )
                     .child(
                         div()
-                            .text_color(gpui_kit::rgb(ADD_COLOR))
+                            .text_color(theme::git_added())
                             .child(format!("+{added}")),
                     )
                     .child(
                         div()
-                            .text_color(gpui_kit::rgb(DEL_COLOR))
+                            .text_color(theme::git_deleted())
                             .child(format!("−{removed}")),
                     );
                 v_flex()
@@ -923,12 +946,12 @@ impl super::Chamber {
                     )
                     .child(
                         div()
-                            .text_color(gpui_kit::rgb(ADD_COLOR))
+                            .text_color(theme::git_added())
                             .child(format!("+{added}")),
                     )
                     .child(
                         div()
-                            .text_color(gpui_kit::rgb(DEL_COLOR))
+                            .text_color(theme::git_deleted())
                             .child(format!("−{removed}")),
                     );
                 v_flex()
@@ -1117,11 +1140,7 @@ impl super::Chamber {
                 for (ix, wt) in worktrees.iter().enumerate() {
                     // Colour the commit token by the branch's merged status; a
                     // detached HEAD has no branch to be merged, so it stays neutral.
-                    let color = match self.branch_merged(wt.branch.as_deref()) {
-                        Some(true) => MERGED_COLOR,
-                        Some(false) => UNMERGED_COLOR,
-                        None => NEUTRAL_COLOR,
-                    };
+                    let color = git_merge_color(self.branch_merged(wt.branch.as_deref()));
                     let branch_label = wt.branch.clone().unwrap_or_else(|| "游离 HEAD".to_string());
                     // Parity with a branch row: a worktree row selects its branch and
                     // opens the same diff panel. A detached worktree has no branch, so
@@ -1337,12 +1356,12 @@ impl super::Chamber {
         let is_selected = self.git_selected_commit.as_deref() == Some(full_hash.as_str());
 
         let lane = row.node_col.unwrap_or(0);
-        let lane_color = LANE_COLORS[lane % LANE_COLORS.len()];
+        let lane_color = git_lane_color(lane);
         line = line.child(
             div()
                 .flex_none()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_color(gpui_kit::rgb(lane_color))
+                .text_color(lane_color)
                 .child(hash.clone()),
         );
 
@@ -1370,8 +1389,8 @@ impl super::Chamber {
                     .py_0p5()
                     .rounded_md()
                     .text_xs()
-                    .bg(gpui_kit::rgba(0x94a3b822))
-                    .text_color(gpui_kit::rgb(0x94a3b8))
+                    .bg(theme::glass_highlight())
+                    .text_color(theme::text_muted())
                     .tooltip(move |window, cx| {
                         let decos = overflow_decos.clone();
                         Tooltip::element(move |_window, _cx| {
@@ -1473,7 +1492,7 @@ impl super::Chamber {
                         let x = bounds.origin.x + px((col as f32) * LANE_W + LANE_W / 2.0);
                         let y1 = bounds.origin.y;
                         let _y2 = bounds.origin.y + h;
-                        let color = gpui_kit::rgb(LANE_COLORS[col % LANE_COLORS.len()]);
+                        let color = git_lane_color(col);
 
                         let line_w = px(2.0);
                         let line_bounds = gpui_kit::Bounds {
@@ -1509,9 +1528,7 @@ impl super::Chamber {
                         let y1 = bounds.origin.y;
                         let x2 = bounds.origin.x + px((lane.to_col as f32) * LANE_W + LANE_W / 2.0);
                         let y2 = bounds.origin.y + h;
-                        let color = gpui_kit::rgb(
-                            LANE_COLORS[Self::lane_color_index(lane) % LANE_COLORS.len()],
-                        );
+                        let color = git_lane_color(Self::lane_color_index(lane));
 
                         if lane.from_col == lane.to_col {
                             let line_w = px(2.0);
@@ -1538,7 +1555,7 @@ impl super::Chamber {
                     if let Some(col) = node_col {
                         let nx = bounds.origin.x + px((col as f32) * LANE_W + LANE_W / 2.0);
                         let ny = bounds.origin.y + h / 2.0;
-                        let node_color = gpui_kit::rgb(LANE_COLORS[col % LANE_COLORS.len()]);
+                        let node_color = git_lane_color(col);
 
                         // Outer ring (background field color)
                         let ring_r = px(5.5);
@@ -1720,7 +1737,7 @@ impl super::Chamber {
                                 .bg(theme::git_added().opacity(0.12))
                                 .text_xs()
                                 .font_weight(gpui_kit::FontWeight::BOLD)
-                                .text_color(gpui_kit::rgb(ADD_COLOR))
+                                .text_color(theme::git_added())
                                 .child(format!("+{}", file.added)),
                         )
                         .child(
@@ -1731,7 +1748,7 @@ impl super::Chamber {
                                 .bg(theme::git_deleted().opacity(0.12))
                                 .text_xs()
                                 .font_weight(gpui_kit::FontWeight::BOLD)
-                                .text_color(gpui_kit::rgb(DEL_COLOR))
+                                .text_color(theme::git_deleted())
                                 .child(format!("−{}", file.removed)),
                         ),
                 );
@@ -1826,7 +1843,7 @@ impl super::Chamber {
                                     div()
                                         .w(px(20.0))
                                         .flex_none()
-                                        .text_color(gpui_kit::rgb(ADD_COLOR))
+                                        .text_color(theme::git_added())
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .child("+"),
@@ -1842,7 +1859,7 @@ impl super::Chamber {
                                     div()
                                         .w(px(20.0))
                                         .flex_none()
-                                        .text_color(gpui_kit::rgb(DEL_COLOR))
+                                        .text_color(theme::git_deleted())
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::BOLD)
                                         .child("−"),
@@ -1893,11 +1910,11 @@ impl super::Chamber {
             let to_str = format!("@{}", to_identity.name);
 
             let (state_color, state_text) = match del.state {
-                DelegationState::Pending => (0xe5c07b, "待处理"),
-                DelegationState::Working => (0xc778dd, "进行中"),
-                DelegationState::Completed => (0x62c073, "已完成"),
-                DelegationState::Blocked => (0x8e8e8e, "已阻塞"),
-                DelegationState::Error => (0xe06c75, "出错"),
+                DelegationState::Pending => (theme::warning(), "待处理"),
+                DelegationState::Working => (theme::info(), "进行中"),
+                DelegationState::Completed => (theme::success(), "已完成"),
+                DelegationState::Blocked => (theme::text_muted(), "已阻塞"),
+                DelegationState::Error => (theme::error(), "出错"),
             };
 
             let first_line = del.task.lines().next().unwrap_or("").trim();
@@ -1941,7 +1958,7 @@ impl super::Chamber {
                                 .gap_1()
                                 .items_center()
                                 .text_xs()
-                                .text_color(gpui_kit::rgb(state_color))
+                                .text_color(state_color)
                                 .child(div().child("●"))
                                 .child(div().child(state_text)),
                         ),
@@ -1971,6 +1988,9 @@ impl super::Chamber {
         // 1. Header & Actions Bar
         let header = h_flex()
             .w_full()
+            .min_w_0()
+            .flex_wrap()
+            .gap_2()
             .items_center()
             .justify_between()
             .p_2p5()
@@ -2040,23 +2060,30 @@ impl super::Chamber {
                     .border_1()
                     .border_color(theme::border());
 
-                let header_row = h_flex().w_full().items_center().justify_between().child(
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .child(Icon::new(IconName::Globe).small())
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(gpui_kit::FontWeight::BOLD)
-                                .text_color(theme::text())
-                                .child(if info.remote_url.is_empty() {
-                                    "本地 Git 跟踪".to_string()
-                                } else {
-                                    format!("远程：{}", info.remote_name)
-                                }),
-                        ),
-                );
+                let header_row = h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .child(Icon::new(IconName::Globe).small())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui_kit::FontWeight::BOLD)
+                                    .text_color(theme::text())
+                                    .child(if info.remote_url.is_empty() {
+                                        "本地 Git 跟踪".to_string()
+                                    } else {
+                                        format!("远程：{}", info.remote_name)
+                                    }),
+                            ),
+                    );
 
                 let header_row = if let Some(slug) = &info.repo_slug {
                     let url_clone = info.remote_url.clone();
@@ -2135,7 +2162,7 @@ impl super::Chamber {
                                 .py_0p5()
                                 .rounded_md()
                                 .bg(theme::bg_surface_raised())
-                                .text_color(gpui_kit::rgb(ADD_COLOR))
+                                .text_color(theme::git_added())
                                 .child(format!("↑ 领先 {}", info.ahead)),
                         )
                         .child(
@@ -2144,7 +2171,7 @@ impl super::Chamber {
                                 .py_0p5()
                                 .rounded_md()
                                 .bg(theme::bg_surface_raised())
-                                .text_color(gpui_kit::rgb(DEL_COLOR))
+                                .text_color(theme::git_deleted())
                                 .child(format!("↓ 落后 {}", info.behind)),
                         )
                 } else if info.tracking_branch.is_some() {
@@ -2194,6 +2221,9 @@ impl super::Chamber {
 
                 let card_header = h_flex()
                     .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_2()
                     .items_center()
                     .justify_between()
                     .child(
@@ -2308,6 +2338,9 @@ impl super::Chamber {
 
                 let mut nucleus_header = h_flex()
                     .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_2()
                     .items_center()
                     .justify_between()
                     .child(nucleus_status);
@@ -2423,19 +2456,26 @@ impl super::Chamber {
                     .border_color(theme::border());
 
                 let slug = info.repo_slug.as_deref().unwrap_or("GitHub");
-                let gh_header = h_flex().w_full().items_center().justify_between().child(
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .child(Icon::new(IconName::Inbox).small())
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(gpui_kit::FontWeight::BOLD)
-                                .text_color(theme::text())
-                                .child(format!("GitHub: {slug}")),
-                        ),
-                );
+                let gh_header = h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .child(Icon::new(IconName::Inbox).small())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui_kit::FontWeight::BOLD)
+                                    .text_color(theme::text())
+                                    .child(format!("GitHub: {slug}")),
+                            ),
+                    );
                 card = card.child(gh_header);
 
                 if let Some(status_msg) = &self.github_status_msg {
@@ -2841,7 +2881,7 @@ impl super::Chamber {
                                         .flex_shrink_0()
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::BOLD)
-                                        .text_color(gpui_kit::rgb(ADD_COLOR))
+                                        .text_color(theme::git_added())
                                         .child(format!("#{}", pr.number)),
                                 )
                                 .child(

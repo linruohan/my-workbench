@@ -1642,7 +1642,6 @@ impl super::Chamber {
             .border_1()
             .border_color(theme::glass_highlight())
             .rounded_xl()
-            .shadow_lg()
             .overflow_hidden()
             .child(list)
             .vertical_scrollbar(&self.completion_scroll)
@@ -1652,11 +1651,15 @@ impl super::Chamber {
     /// a banner drops in with Approve / Deny. `None` when nothing is pending.
     pub(super) fn permission_toast(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let pending = self.view.pending_permission.as_ref()?;
+        let risk = match pending.risk {
+            hadron_lattice::Risk::WorkspaceEdit => "工作区编辑",
+            hadron_lattice::Risk::BashExec => "命令执行",
+        };
         let text = format!(
-            "⚠️ {} wants to: {} ({:?})",
+            "{} 请求：{}（{}）",
             pending.quark.as_str(),
             pending.description,
-            pending.risk,
+            risk,
         );
         Some(
             v_flex()
@@ -1804,7 +1807,6 @@ impl super::Chamber {
                         .bg(theme::bg_surface_raised())
                         .border_1()
                         .border_color(border_color.opacity(0.4))
-                        .shadow_lg()
                         .child(
                             h_flex()
                                 .items_center()
@@ -1855,15 +1857,14 @@ impl super::Chamber {
         // Signature brand motif: the four quark energies as a small constellation of dots,
         // echoing the field's corner glows.
         let quark_dots = h_flex().gap_1p5().items_center().children(
-            [0xc778ddu32, 0xa87ffb, 0x62c073, 0xe5c07b]
-                .into_iter()
-                .map(|c| {
-                    div()
-                        .size(px(9.0))
-                        .rounded_full()
-                        .bg(rgb(c))
-                        .into_any_element()
-                }),
+            [
+                theme::halo_active(),
+                theme::halo_reasoning(),
+                theme::halo_idle(),
+                theme::warning().into(),
+            ]
+            .into_iter()
+            .map(|c| div().size(px(9.0)).rounded_full().bg(c).into_any_element()),
         );
 
         div()
@@ -1872,7 +1873,7 @@ impl super::Chamber {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -2018,13 +2019,13 @@ impl super::Chamber {
                 Some(grp)
             };
 
-            if let Some(grp) = render_group("Added", release.added) {
+            if let Some(grp) = render_group("新增", release.added) {
                 sec = sec.child(grp);
             }
-            if let Some(grp) = render_group("Changed", release.changed) {
+            if let Some(grp) = render_group("变更", release.changed) {
                 sec = sec.child(grp);
             }
-            if let Some(grp) = render_group("Fixed", release.fixed) {
+            if let Some(grp) = render_group("修复", release.fixed) {
                 sec = sec.child(grp);
             }
 
@@ -2038,7 +2039,7 @@ impl super::Chamber {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -2387,11 +2388,11 @@ impl super::Chamber {
                 };
 
                 let transport_code = match row.kind {
-                    ProcessKind::Chamber => "UI",
-                    ProcessKind::Gluon => "DAEMON",
-                    ProcessKind::Terminal => "PTY",
-                    ProcessKind::Subprocess => "CHILD",
-                    ProcessKind::Quark => roster_row.map(|r| r.transport.code()).unwrap_or("SEAT"),
+                    ProcessKind::Chamber => "宿主",
+                    ProcessKind::Gluon => "守护",
+                    ProcessKind::Terminal => "终端",
+                    ProcessKind::Subprocess => "子进程",
+                    ProcessKind::Quark => roster_row.map(|r| r.transport.code()).unwrap_or("座位"),
                 };
 
                 let model_label = roster_row
@@ -2852,9 +2853,12 @@ impl super::Chamber {
                 h_flex()
                     .items_center()
                     .justify_between()
+                    .flex_wrap()
+                    .gap_2()
                     .child(
                         v_flex()
                             .gap_0p5()
+                            .min_w_0()
                             .child(
                                 div()
                                     .text_lg()
@@ -2902,7 +2906,7 @@ impl super::Chamber {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.toggle_process_manager(cx)),
@@ -2980,14 +2984,11 @@ impl super::Chamber {
                     .text_color(theme::text_muted())
                     .child(if is_override {
                         format!(
-                            "Pinned for this quark ({}) — global setting is overridden.",
+                            "已固定到这个座位（{}），不再跟随全局设置。",
                             mode_label(current)
                         )
                     } else {
-                        format!(
-                            "Default — following global setting ({}).",
-                            mode_label(current)
-                        )
+                        format!("默认：跟随全局设置（{}）。", mode_label(current))
                     }),
             )
             .into_any_element()
@@ -3123,7 +3124,7 @@ impl super::Chamber {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -3298,7 +3299,7 @@ impl super::Chamber {
                                                     .p_1()
                                                     .rounded_sm()
                                                     .cursor_pointer()
-                                                    .hover(|s| s.bg(rgba(0xff000033)))
+                                                    .hover(|s| s.bg(theme::error().opacity(0.20)))
                                                     .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                                     .on_click(cx.listener({
                                                         let path_to_del = path_for_delete.clone();

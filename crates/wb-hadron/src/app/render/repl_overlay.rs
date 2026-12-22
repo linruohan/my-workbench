@@ -28,7 +28,7 @@ impl Chamber {
             .items_start()
             .justify_center()
             .pt(px(60.0))
-            .bg(rgba(0x00000099))
+            .bg(theme::scrim())
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -45,7 +45,6 @@ impl Chamber {
                     .bg(theme::bg_elevated())
                     .border_1()
                     .border_color(theme::accent())
-                    .shadow_lg()
                     .p_4()
                     .gap_3()
                     .child(
@@ -67,7 +66,7 @@ impl Chamber {
                                         div()
                                             .text_xs()
                                             .text_color(theme::text_muted())
-                                            .child("(/command · ?note · tool:name)"),
+                                            .child("（/命令 · ?笔记 · tool:名称）"),
                                     ),
                             )
                             .child(

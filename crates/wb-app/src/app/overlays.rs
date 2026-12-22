@@ -49,7 +49,7 @@ impl WorkbenchApp {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(cx.theme().overlay)
+                        .bg(style::scrim(cx))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {

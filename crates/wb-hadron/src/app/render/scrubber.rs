@@ -432,9 +432,9 @@ impl Chamber {
                 let cache_tok = u.spend.cache_read.unwrap_or(0);
                 format!("用量：输入 {in_tok} · 输出 {out_tok} · 缓存 {cache_tok}")
             } else if let Some(tok) = m.legacy_used_tokens {
-                format!("已用：{tok} tokens")
+                format!("已用：{tok} 令牌")
             } else {
-                "没有 token 遥测".to_string()
+                "没有令牌遥测".to_string()
             };
 
             v_flex()

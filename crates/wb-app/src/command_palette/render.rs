@@ -28,7 +28,7 @@ impl Render for CommandPalette {
             .items_start()
             .justify_center()
             .pt_20()
-            .bg(cx.theme().overlay.opacity(0.62))
+            .bg(style::scrim(cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -54,6 +54,26 @@ impl Render for CommandPalette {
                         |panel, delta| panel.opacity(delta).mt(px(10.) * (1. - delta)),
                     )
                     .child(Input::new(&self.query))
+                    .when(items.is_empty(), |panel| {
+                        panel.child(
+                            v_flex()
+                                .px_2()
+                                .py_3()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child("没有匹配项"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child("换个关键词，或输入任务、知识库、页面名。"),
+                                ),
+                        )
+                    })
                     .child(v_flex().gap_1().overflow_y_scrollbar().children(
                         items.into_iter().enumerate().map(|(index, item)| {
                             let entity = entity.clone();

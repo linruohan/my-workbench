@@ -134,8 +134,7 @@ impl super::Chamber {
                                 SecretStatus::Set => "已设置",
                                 SecretStatus::NotSet => "未设置",
                                 SecretStatus::Unavailable => {
-                                    "keychain unavailable — no OS credential service \
-                                     (on WSL2, start gnome-keyring + a D-Bus session)"
+                                    "钥匙串不可用：没有系统凭据服务（WSL2 请先启动 gnome-keyring 和 D-Bus 会话）"
                                 }
                             }),
                     ),
