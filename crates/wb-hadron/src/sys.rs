@@ -346,16 +346,16 @@ pub fn validate_workspace_rel_path(
 ) -> Result<std::path::PathBuf, String> {
     let trimmed = rel_path.trim().trim_matches(['/', '\\']);
     if trimmed.is_empty() {
-        return Err("Path cannot be empty.".to_string());
+        return Err("路径不能为空。".to_string());
     }
     let normalized = trimmed.replace('\\', "/");
     for comp in normalized.split('/') {
         if comp.is_empty() || comp == "." || comp == ".." {
-            return Err(format!("Invalid path segment '{comp}' in '{rel_path}'."));
+            return Err(format!("路径「{rel_path}」含有无效片段「{comp}」。"));
         }
     }
     if normalized == ".git" || normalized.starts_with(".git/") {
-        return Err("Modifying '.git' is not permitted.".to_string());
+        return Err("不能修改 .git。".to_string());
     }
     let target = repo_root.join(&normalized);
     if let (Ok(canon_root), Some(parent)) = (repo_root.canonicalize(), target.parent()) {
@@ -365,7 +365,7 @@ pub fn validate_workspace_rel_path(
             let norm_parent =
                 hadron_lattice::sys::paths::strip_unc_prefix(&canon_parent.to_string_lossy());
             if !Path::new(&norm_parent).starts_with(Path::new(&norm_root)) {
-                return Err("Target path escapes workspace root.".to_string());
+                return Err("目标路径超出工作区根目录。".to_string());
             }
         }
     }
@@ -380,7 +380,7 @@ pub fn create_workspace_file(
 ) -> Result<std::path::PathBuf, String> {
     let target = validate_workspace_rel_path(repo_root, rel_path)?;
     if target.exists() {
-        return Err(format!("'{}' already exists.", rel_path.trim()));
+        return Err(format!("「{}」已存在。", rel_path.trim()));
     }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("无法创建父目录：{e}"))?;
@@ -400,7 +400,7 @@ pub fn create_workspace_dir(
 ) -> Result<std::path::PathBuf, String> {
     let target = validate_workspace_rel_path(repo_root, rel_path)?;
     if target.exists() {
-        return Err(format!("'{}' already exists.", rel_path.trim()));
+        return Err(format!("「{}」已存在。", rel_path.trim()));
     }
     std::fs::create_dir_all(&target).map_err(|e| format!("无法创建文件夹：{e}"))?;
     Ok(target)
@@ -415,10 +415,10 @@ pub fn rename_workspace_item(
     let src = validate_workspace_rel_path(repo_root, from_rel)?;
     let dst = validate_workspace_rel_path(repo_root, to_rel)?;
     if !src.exists() {
-        return Err(format!("Source '{}' does not exist.", from_rel.trim()));
+        return Err(format!("源「{}」不存在。", from_rel.trim()));
     }
     if dst.exists() {
-        return Err(format!("Destination '{}' already exists.", to_rel.trim()));
+        return Err(format!("目标「{}」已存在。", to_rel.trim()));
     }
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("无法创建父目录：{e}"))?;
@@ -431,7 +431,7 @@ pub fn rename_workspace_item(
 pub fn delete_workspace_item(repo_root: &Path, rel_path: &str) -> Result<(), String> {
     let target = validate_workspace_rel_path(repo_root, rel_path)?;
     if !target.exists() {
-        return Err(format!("'{}' does not exist.", rel_path.trim()));
+        return Err(format!("「{}」不存在。", rel_path.trim()));
     }
     if target.is_dir() {
         std::fs::remove_dir_all(&target).map_err(|e| format!("无法删除文件夹：{e}"))
@@ -500,7 +500,7 @@ pub fn copy_or_move_workspace_item(
 ) -> Result<String, String> {
     let src = validate_workspace_rel_path(repo_root, src_rel)?;
     if !src.exists() {
-        return Err(format!("Source '{}' does not exist.", src_rel.trim()));
+        return Err(format!("源「{}」不存在。", src_rel.trim()));
     }
     let dest_dir = if dest_dir_rel.trim().trim_matches(['/', '\\']).is_empty() {
         repo_root.to_path_buf()
@@ -515,7 +515,7 @@ pub fn copy_or_move_workspace_item(
     let file_name = src
         .file_name()
         .and_then(|f| f.to_str())
-        .ok_or_else(|| "Invalid source filename.".to_string())?;
+        .ok_or_else(|| "源文件名无效。".to_string())?;
     let is_dir = src.is_dir();
 
     if is_cut {
@@ -524,7 +524,7 @@ pub fn copy_or_move_workspace_item(
             return Ok(src_rel.trim().trim_matches('/').to_string());
         }
         if dst.exists() {
-            return Err(format!("Destination '{}' already exists.", file_name));
+            return Err(format!("目标「{}」已存在。", file_name));
         }
         std::fs::rename(&src, &dst).map_err(|e| format!("无法移动：{e}"))?;
         let rel = dst
@@ -538,7 +538,7 @@ pub fn copy_or_move_workspace_item(
     let dst = dest_dir.join(&target_name);
     if is_dir {
         if dst.starts_with(&src) {
-            return Err("Cannot copy a folder into itself.".to_string());
+            return Err("不能把文件夹复制到自身内部。".to_string());
         }
         copy_dir_recursive(&src, &dst)?;
     } else {

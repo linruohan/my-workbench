@@ -250,9 +250,9 @@ impl RightRailTab {
     pub(super) fn label(self) -> &'static str {
         match self {
             RightRailTab::Terminal => "终端",
-            RightRailTab::FileTree => "文件",
+            RightRailTab::FileTree => "仓库",
             RightRailTab::Git => "Git",
-            RightRailTab::Mission => "任务区",
+            RightRailTab::Mission => "计划",
             RightRailTab::Visualizer => "可视化",
         }
     }
@@ -360,8 +360,8 @@ mod tests {
         assert_eq!(RightRailTab::ALL.len(), 5);
         assert_eq!(RightRailTab::from_index(3), RightRailTab::Mission);
         assert_eq!(RightRailTab::from_index(4), RightRailTab::Visualizer);
-        assert_eq!(RightRailTab::FileTree.label(), "文件");
-        assert_eq!(RightRailTab::Mission.label(), "任务区");
+        assert_eq!(RightRailTab::FileTree.label(), "仓库");
+        assert_eq!(RightRailTab::Mission.label(), "计划");
         assert_eq!(MissionSubtab::ALL.len(), 5);
         assert_eq!(MissionSubtab::default(), MissionSubtab::Plan);
         assert_eq!(MissionSubtab::from_index(0), MissionSubtab::Plan);

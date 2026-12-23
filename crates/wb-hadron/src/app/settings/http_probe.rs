@@ -72,7 +72,7 @@ impl super::Chamber {
     /// `probe_note`.
     fn http_probe_note(&self) -> Option<(String, bool)> {
         match self.http_model_probe.as_ref().map(|p| &p.state) {
-            Some(HttpModelState::Probing) => Some(("Detecting\u{2026}".into(), false)),
+            Some(HttpModelState::Probing) => Some(("正在探测…".into(), false)),
             Some(HttpModelState::Unavailable(msg)) => Some((msg.clone(), true)),
             _ => None,
         }

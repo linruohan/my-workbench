@@ -3212,11 +3212,17 @@ impl super::Chamber {
                             .overflow_y_scroll()
                             .children(if filtered_projects.is_empty() {
                                 vec![
-                                    div()
+                                    v_flex()
                                         .py_6()
-                                        .text_center()
-                                        .text_color(theme::text_muted())
-                                        .child("没有匹配的项目。")
+                                        .items_center()
+                                        .gap_1()
+                                        .child(div().text_sm().child("没有匹配的项目"))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme::text_muted())
+                                                .child("换个关键词，或添加一个工作区。"),
+                                        )
                                         .into_any_element(),
                                 ]
                             } else {

@@ -20,10 +20,7 @@ impl WorkbenchApp {
             // toast、应用菜单等）都存在会话 chamber 里，用壳 chamber 渲染会出现
             // "点击后状态变了但浮层不出现"——表现为按钮点了没反应。
             .child({
-                let overlay_chamber = self
-                    .active_session_chamber()
-                    .unwrap_or_else(|| self.chamber.clone());
-                overlay_chamber.update(cx, |chamber, cx| {
+                self.session_chamber().update(cx, |chamber, cx| {
                     chamber.render_overlays(window, cx).into_any_element()
                 })
             })
@@ -36,7 +33,7 @@ impl WorkbenchApp {
                     injected.page = Some(page);
                     injected
                 });
-                let settings_card = self.chamber.update(cx, |chamber, cx| {
+                let settings_card = self.host_chamber().update(cx, |chamber, cx| {
                     chamber
                         .render_settings_surface(window, cx, injected)
                         .into_any_element()

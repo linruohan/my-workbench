@@ -30,7 +30,7 @@ pub(super) fn notify_page(state: AppState, entity: WeakEntity<SettingsPane>) -> 
                         },
                     ),
                 )
-                .description("任务提醒和定时投递会尝试弹出系统 Toast。"),
+                .description("任务提醒和定时投递会尝试弹出系统通知。"),
             ),
         )
         .group(

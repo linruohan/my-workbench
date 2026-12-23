@@ -180,7 +180,7 @@ impl WorkbenchApp {
             WorkbenchNavIcon::Settings,
         )
         .active(nav == AppNav::Settings);
-        self.chamber.update(cx, |chamber, _| {
+        self.host_chamber().update(cx, |chamber, _| {
             chamber.set_workbench_nav(nav_groups, Some(nav_footer))
         });
     }

@@ -68,10 +68,10 @@ pub struct WorkbenchApp {
     tasks: Entity<TasksPane>,
     timed: Entity<TimedPane>,
     knowledge: Entity<KnowledgePane>,
-    /// Hadron 聊天区与右侧栏（替代原 AgentPane + InspectorPane）。
+    /// 工作区壳 Chamber：左栏、导航注入、设置浮层。
+    /// 默认会话打开后与该会话 Chamber 是同一实例，避免同一 field 投影两份。
     chamber: Entity<wb_hadron::app::Chamber>,
-    /// 首次启动时由本进程拉起的 gluon 守护进程句柄（已有守护进程时为 None）。
-    /// 仅用于持有子进程，避免提前回收。
+    /// 工作区级守护进程句柄。会话池接管后恒为 None，退出时按 field 停进程。
     _gluon: Option<std::process::Child>,
     settings: Entity<SettingsPane>,
     palette: Entity<CommandPalette>,
@@ -152,19 +152,16 @@ impl WorkbenchApp {
             .unwrap_or_else(empty_shell_root);
         let has_workspace = workspaces.iter().any(|entry| !entry.offline);
 
-        // Hadron 聊天区 + 右侧栏：初始化字体/快捷键并构建嵌入式 Chamber。
-        // field 落在当前工作区的 `.hadron/field.jsonl`。
+        // Hadron 聊天区 + 右侧栏：初始化字体/快捷键。
+        // 启动时只建空壳；有工作区时默认会话由后面的 open_session 投影一次，
+        // 再收成左栏/设置用的壳，避免同一 field 准备两遍。
         wb_hadron::config::set_host_owns_theme(true);
         wb_hadron::app::init_embedded(cx, &repo_root);
         wb_hadron::app::bind_embedded_keys(cx);
-        let chamber_init = wb_hadron::app::prepare_embedded(&repo_root);
+        let chamber_init = wb_hadron::app::prepare_embedded(&empty_shell_root());
         let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(chamber_init, window, cx));
-        // 确保守护进程在跑，否则聊天只写 field、收不到回复。
-        let gluon = if has_workspace {
-            wb_hadron::app::ensure_daemon_for_repo(&repo_root)
-        } else {
-            None
-        };
+        // 守护进程随默认会话在 open_session 里后台拉起，启动路径不再同步探测。
+        let gluon = None;
 
         // 设置页签与左侧栏点击回调统一注入；切换工作区重建 chamber 时会复用。
         configure_chamber(&chamber, &settings, window, cx);
@@ -306,6 +303,7 @@ impl WorkbenchApp {
             _tray: tray_icon,
         };
         // 有工作区时把默认会话打开在前台；启动阶段不切页，保留用户上次所在页面。
+        // open_session 会把默认会话 Chamber 收成工作区壳。
         if has_workspace && !app.workspaces[active_workspace].offline {
             app.open_session(active_workspace, "active", false, window, cx);
         }

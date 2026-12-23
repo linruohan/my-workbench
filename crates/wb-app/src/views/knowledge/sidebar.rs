@@ -33,7 +33,7 @@ impl KnowledgePane {
                         div()
                             .text_xs()
                             .text_color(muted)
-                            .child("知识库笔记"),
+                            .child("知识库笔记 · 本机目录"),
                     )
                     .child({
                         let lib = Button::new("kb-lib")

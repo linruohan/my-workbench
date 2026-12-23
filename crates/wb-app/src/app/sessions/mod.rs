@@ -26,9 +26,7 @@ impl WorkbenchApp {
 
     /// 把焦点交给前台会话的输入框（没有打开会话时用壳 chamber 兜底）。
     pub(super) fn focus_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chamber = self
-            .active_session_chamber()
-            .unwrap_or_else(|| self.chamber.clone());
+        let chamber = self.session_chamber();
         chamber.update(cx, |chamber, cx| chamber.focus_chat_input(window, cx));
     }
 
@@ -37,6 +35,29 @@ impl WorkbenchApp {
         self.active_session
             .and_then(|index| self.open_sessions.get(index))
             .map(|session| session.chamber.clone())
+    }
+
+    /// 左栏、导航和设置用的工作区壳。
+    pub(super) fn host_chamber(&self) -> Entity<wb_hadron::app::Chamber> {
+        self.chamber.clone()
+    }
+
+    /// 聊天、右栏和 Hadron 浮层用的前台会话；没有打开会话时回落到壳。
+    pub(super) fn session_chamber(&self) -> Entity<wb_hadron::app::Chamber> {
+        self.active_session_chamber()
+            .unwrap_or_else(|| self.host_chamber())
+    }
+
+    /// 默认会话打开后，把它收成工作区壳。
+    ///
+    /// 并行会话只替换聊天和右栏；设置与侧栏继续停在默认会话这份投影上。
+    pub(super) fn adopt_workspace_shell(&mut self) {
+        if let Some(session) = self.open_sessions.iter().find(|session| {
+            session.workspace == self.active_workspace && session.session_id == "active"
+        }) {
+            self.chamber = session.chamber.clone();
+            self._gluon = None;
+        }
     }
 
     /// 把当前可达的 Hadron 工作区与前台会话写进 `AppState`，供定时投递定位 field。
@@ -151,6 +172,9 @@ impl WorkbenchApp {
         {
             self.active_session = Some(index);
             self.touch_open_session(index);
+            if session_id == "active" {
+                self.adopt_workspace_shell();
+            }
             if focus {
                 self.set_nav(AppNav::Agent, cx);
             } else {
@@ -196,6 +220,9 @@ impl WorkbenchApp {
         });
         self.active_session = Some(self.open_sessions.len() - 1);
         self.refresh_workspace_sessions();
+        if session_id == "active" {
+            self.adopt_workspace_shell();
+        }
         if focus {
             self.set_nav(AppNav::Agent, cx);
         } else {
@@ -236,7 +263,9 @@ impl WorkbenchApp {
             .open_sessions
             .iter()
             .enumerate()
-            .filter(|(index, _)| Some(*index) != self.active_session)
+            .filter(|(index, session)| {
+                Some(*index) != self.active_session && session.session_id != "active"
+            })
             .min_by_key(|(_, session)| session.last_used)
             .map(|(index, _)| index)
         else {
@@ -252,6 +281,10 @@ impl WorkbenchApp {
     /// 关闭一个已打开的会话（只关界面，不动磁盘上的 field，下次还能再打开）。
     pub(crate) fn close_open_session(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.open_sessions.len() {
+            return;
+        }
+        // 默认会话同时是左栏/设置用的工作区壳，关掉会停掉壳还在用的守护进程。
+        if self.open_sessions[index].session_id == "active" {
             return;
         }
         let session = self.open_sessions.remove(index);

@@ -215,11 +215,15 @@ impl TimedPane {
                             .into_any_element(),
                         TimedDetailTab::History => {
                             if runs.is_empty() {
-                                div()
-                                    .pt_2()
-                                    .text_sm()
-                                    .text_color(muted)
-                                    .child("还没有执行记录")
+                                Empty::new()
+                                    .header(
+                                        EmptyHeader::new()
+                                            .title(EmptyTitle::new().child("还没有执行记录"))
+                                            .description(
+                                                EmptyDescription::new()
+                                                    .child("到期执行后，结果会出现在这里。"),
+                                            ),
+                                    )
                                     .into_any_element()
                             } else {
                                 v_flex()

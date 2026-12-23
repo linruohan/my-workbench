@@ -36,7 +36,7 @@ pub fn create_model_delegate(
 ) -> ModelSelectDelegate {
     let mut items = Vec::new();
     items.push(ModelItem {
-        label: format!("{default_label} (inherit)").into(),
+        label: default_label.to_string().into(),
         value: "".into(),
     });
     for m in models {

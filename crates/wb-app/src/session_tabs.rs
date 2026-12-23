@@ -13,9 +13,10 @@ use gpui_kit::*;
 
 /// 渲染会话标签栏。
 ///
-/// `tabs` 是 (标签文字, 是否前台)，下标即会话池下标；末尾固定一个「+」新建会话。
+/// `tabs` 是 (标签文字, 是否前台, 可否关闭)，下标即会话池下标；末尾固定一个「+」新建会话。
+/// 默认会话同时充当工作区壳，标签上不放关闭按钮。
 pub(crate) fn session_tab_bar(
-    tabs: &[(String, bool)],
+    tabs: &[(String, bool, bool)],
     cx: &mut Context<WorkbenchApp>,
 ) -> impl IntoElement + use<> {
     let mut row = h_flex()
@@ -29,8 +30,8 @@ pub(crate) fn session_tab_bar(
         .border_color(style::hairline(cx))
         .overflow_x_scrollbar();
 
-    for (index, (label, active)) in tabs.iter().enumerate() {
-        row = row.child(session_tab(index, label, *active, cx));
+    for (index, (label, active, closable)) in tabs.iter().enumerate() {
+        row = row.child(session_tab(index, label, *active, *closable, cx));
     }
 
     row.child(
@@ -50,6 +51,7 @@ fn session_tab(
     index: usize,
     label: &str,
     active: bool,
+    closable: bool,
     cx: &mut Context<WorkbenchApp>,
 ) -> impl IntoElement + use<> {
     let label = label.to_string();
@@ -102,26 +104,28 @@ fn session_tab(
                 .text_color(fg)
                 .child(label),
         )
-        .child(
-            div()
-                .id(SharedString::from(format!("session-tab-close-{index}")))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(16.))
-                .rounded_sm()
-                .cursor_pointer()
-                .hover(move |s| s.bg(hairline))
-                .child(
-                    Icon::new(gpui_kit::assets::IconName::X)
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    // 关闭按钮与标签切换互斥：阻止冒泡后再关。
-                    cx.stop_propagation();
-                    this.close_open_session(index, cx);
-                })),
-        )
+        .when(closable, |tab| {
+            tab.child(
+                div()
+                    .id(SharedString::from(format!("session-tab-close-{index}")))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(16.))
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hairline))
+                    .child(
+                        Icon::new(gpui_kit::assets::IconName::X)
+                            .xsmall()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // 关闭按钮与标签切换互斥：阻止冒泡后再关。
+                        cx.stop_propagation();
+                        this.close_open_session(index, cx);
+                    })),
+            )
+        })
 }

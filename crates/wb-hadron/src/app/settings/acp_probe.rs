@@ -325,7 +325,7 @@ impl super::Chamber {
     /// probe failed" mean the same thing regardless of which field is being rendered.
     fn probe_note(&self) -> Option<(String, bool)> {
         match self.acp_model_probe.as_ref().map(|p| &p.state) {
-            Some(AcpModelState::Probing) => Some(("Detecting…".into(), false)),
+            Some(AcpModelState::Probing) => Some(("正在探测…".into(), false)),
             Some(AcpModelState::Unavailable(msg)) => Some((msg.clone(), true)),
             _ => None,
         }

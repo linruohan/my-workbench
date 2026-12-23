@@ -282,7 +282,7 @@ impl super::Chamber {
                         SettingsTarget::Environment => "环境".to_string(),
                         SettingsTarget::Providers => "模型座位".to_string(),
                         SettingsTarget::Skills => "技能".to_string(),
-                        SettingsTarget::Schedules => "定时".to_string(),
+                        SettingsTarget::Schedules => "工作区定时".to_string(),
                         // 工作台页签直接用当前选中的页签名做标题。
                         SettingsTarget::Workbench => self
                             .workbench_tabs
@@ -993,7 +993,7 @@ impl super::Chamber {
                                 SettingsTarget::Environment => "环境".to_string(),
                                 SettingsTarget::Providers => "座位".to_string(),
                                 SettingsTarget::Skills => "技能".to_string(),
-                                SettingsTarget::Schedules => "定时".to_string(),
+                                SettingsTarget::Schedules => "工作区定时".to_string(),
                                 SettingsTarget::Workbench => "工作台".to_string(),
                                 SettingsTarget::Human => "用户".to_string(),
                                 _ => resolved.name.clone(),
@@ -1108,6 +1108,11 @@ impl super::Chamber {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let skills = self.loaded_skills();
+
+        let skills_scope = div()
+            .text_xs()
+            .text_color(theme::text_muted())
+            .child("这里是座位与仓库技能。工作台自己的技能目录在本页下方，两套开关互不影响。");
 
         // 1. Standard Skills Accordion Card
         let builtins = hadron_gluon::skills::builtins();
@@ -1432,6 +1437,7 @@ impl super::Chamber {
 
         v_flex()
             .gap_4()
+            .child(skills_scope)
             .child(standard_section)
             .child(skills_section)
             .child(create_section)
@@ -1454,7 +1460,7 @@ impl super::Chamber {
                 div()
                     .text_xs()
                     .text_color(theme::text_muted())
-                    .child("还没有定时任务。可在下面添加，或在聊天里运行 `/schedule add <id> <cron> <prompt>`。"),
+                    .child("还没有工作区定时。这里跑的是当前仓库的作业，和工作台侧栏的「定时任务」不是同一套。可在下面添加，或在聊天里运行 `/schedule add <id> <cron> <prompt>`。"),
             );
         } else {
             for (idx, job) in registry.jobs.iter().enumerate() {
@@ -1690,7 +1696,7 @@ impl super::Chamber {
         }
 
         let configured_section =
-            settings_card_section("已配置的定时任务", Some(IconName::CircleCheck), jobs_list);
+            settings_card_section("已配置的工作区定时", Some(IconName::CircleCheck), jobs_list);
 
         // 2. Add / Update Scheduled Task Card
         let presets = [
@@ -1975,7 +1981,7 @@ impl super::Chamber {
             );
 
         let create_section =
-            settings_card_section("添加或更新定时任务", Some(IconName::Plus), create_content);
+            settings_card_section("添加或更新工作区定时", Some(IconName::Plus), create_content);
 
         v_flex()
             .gap_4()

@@ -489,13 +489,13 @@ const PENDING_RELEASE_BUILD_POLL: Duration = Duration::from_secs(60);
 pub fn perform_update(target_version: &str) -> UpdateState {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
-        Err(e) => return UpdateState::Failed(format!("Cannot determine executable path: {e}")),
+        Err(e) => return UpdateState::Failed(format!("无法确定程序路径：{e}")),
     };
     match detect_install_method_from_path(&exe) {
         InstallMethod::Cargo => perform_cargo_install(target_version),
-        InstallMethod::Homebrew => UpdateState::Failed(
-            "Hadron was installed via Homebrew. Run `brew upgrade hadron` to update.".into(),
-        ),
+        InstallMethod::Homebrew => {
+            UpdateState::Failed("当前是 Homebrew 安装。请运行 `brew upgrade hadron` 更新。".into())
+        }
         InstallMethod::Binary => perform_binary_install(target_version, &exe),
     }
 }
@@ -509,7 +509,7 @@ pub fn perform_binary_install(target_version: &str, exe_path: &Path) -> UpdateSt
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
     {
-        return UpdateState::Failed(format!("Invalid version string format: '{target_version}'"));
+        return UpdateState::Failed(format!("版本号格式无效：「{target_version}」"));
     }
 
     let parent = match exe_path.parent() {
@@ -657,10 +657,7 @@ impl Chamber {
                                 is_release_build_ready,
                             )
                         }
-                        _ => (
-                            UpdateState::Failed("Could not query update repository".into()),
-                            false,
-                        ),
+                        _ => (UpdateState::Failed("无法查询更新仓库".into()), false),
                     }
                 })
                 .await;
@@ -1030,14 +1027,10 @@ mod tests {
     fn test_perform_binary_install_rejects_malicious_version() {
         let dummy_path = Path::new("/usr/local/bin/hadron");
         let result = perform_binary_install("0.31.1; echo injected", dummy_path);
-        assert!(
-            matches!(result, UpdateState::Failed(msg) if msg.contains("Invalid version string format"))
-        );
+        assert!(matches!(result, UpdateState::Failed(msg) if msg.contains("版本号格式无效")));
 
         let result2 = perform_binary_install("0.31.1`id`", dummy_path);
-        assert!(
-            matches!(result2, UpdateState::Failed(msg) if msg.contains("Invalid version string format"))
-        );
+        assert!(matches!(result2, UpdateState::Failed(msg) if msg.contains("版本号格式无效")));
     }
 
     #[test]

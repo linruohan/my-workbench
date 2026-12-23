@@ -2159,7 +2159,7 @@ impl Chamber {
                     Self::apply_theme_and_typography_for(cx, &self.prefs, !self.embedded);
                     self.show_toast(
                         toasts::ToastKind::Success,
-                        format!("Theme set to {}", preset.label()),
+                        format!("主题已设为 {}", preset.label()),
                         Some(3),
                         cx,
                     );
@@ -2179,7 +2179,7 @@ impl Chamber {
                         Self::apply_theme_and_typography_for(cx, &self.prefs, !self.embedded);
                         self.show_toast(
                             toasts::ToastKind::Success,
-                            format!("Custom theme set to {name}"),
+                            format!("自定义主题已设为 {name}"),
                             Some(3),
                             cx,
                         );
@@ -4234,7 +4234,7 @@ impl Chamber {
                         self.refresh_file_tree();
                         self.toast_manager.push(
                             ToastKind::Success,
-                            format!("Created file '{rel}'"),
+                            format!("已创建文件「{rel}」"),
                             Some(3),
                         );
                     }
@@ -4258,7 +4258,7 @@ impl Chamber {
                         self.refresh_file_tree();
                         self.toast_manager.push(
                             ToastKind::Success,
-                            format!("Created folder '{rel}'"),
+                            format!("已创建文件夹「{rel}」"),
                             Some(3),
                         );
                     }
@@ -4292,7 +4292,7 @@ impl Chamber {
                             self.refresh_file_tree();
                             self.toast_manager.push(
                                 ToastKind::Success,
-                                format!("Renamed '{clean_target}' to '{dst_rel}'"),
+                                format!("已将「{clean_target}」重命名为「{dst_rel}」"),
                                 Some(3),
                             );
                         }
@@ -4589,7 +4589,7 @@ impl Chamber {
             let _ = this.update(cx, |chamber, cx| {
                 chamber.toast_manager.push(
                     ToastKind::Info,
-                    format!("Terminated process {label} (PID {pid})"),
+                    format!("已结束进程 {label}（PID {pid}）"),
                     Some(3),
                 );
                 chamber.refresh_hadron_processes(cx);
@@ -5034,7 +5034,7 @@ impl Chamber {
             self.show_toast(
                 ToastKind::Success,
                 format!(
-                    "Adopted {} Quark(s) from global catalogue (first seat = @orchestrator).",
+                    "已从全局目录接入 {} 个座位（第一个座位为 @orchestrator）。",
                     self.global.quarks.len()
                 ),
                 Some(4),
@@ -5064,16 +5064,14 @@ impl Chamber {
         if added > 0 {
             self.show_toast(
                 ToastKind::Success,
-                format!(
-                    "Auto-detected and seated {added} Quark(s) (first Quark set as @orchestrator)."
-                ),
+                format!("已自动探测并入座 {added} 个座位（第一个座位设为 @orchestrator）。"),
                 Some(4),
                 cx,
             );
         } else {
             self.show_toast(
                 ToastKind::Info,
-                "No new local CLI agents found on PATH — opening Provider Wizard.".to_string(),
+                "PATH 上没有新的本地 CLI 座位，正在打开供应商向导。".to_string(),
                 Some(4),
                 cx,
             );

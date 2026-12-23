@@ -56,12 +56,16 @@ impl Render for WorkbenchApp {
                 } else if self.open_sessions.is_empty() {
                     no_session_state(cx).into_any_element()
                 } else {
-                    let tabs: Vec<(String, bool)> = self
+                    let tabs: Vec<(String, bool, bool)> = self
                         .open_sessions
                         .iter()
                         .enumerate()
                         .map(|(index, session)| {
-                            (session.label.clone(), Some(index) == self.active_session)
+                            (
+                                session.label.clone(),
+                                Some(index) == self.active_session,
+                                session.session_id != "active",
+                            )
                         })
                         .collect();
                     let tab_bar = crate::session_tabs::session_tab_bar(&tabs, cx);
@@ -139,7 +143,7 @@ impl Render for WorkbenchApp {
                     .child(div().h(px(1.)).w_full().bg(style::hairline(cx)))
                     .child(div().flex_1().min_h_0().p_1().child({
                         // 左栏由 hadron 渲染：同一套深色皮肤，内容由上面的 nav_groups 驱动。
-                        let sidebar = self.chamber.update(cx, |chamber, cx| {
+                        let sidebar = self.host_chamber().update(cx, |chamber, cx| {
                             chamber
                                 .render_sidebar_surface(collapsed, cx)
                                 .into_any_element()
@@ -223,10 +227,7 @@ impl Render for WorkbenchApp {
                                 .into_any_element()
                         } else {
                             // 右栏（终端/文件/Git/任务）跟着前台会话走，各会话互不干扰。
-                            let rail_chamber = self
-                                .active_session_chamber()
-                                .unwrap_or_else(|| self.chamber.clone());
-                            let rail = rail_chamber.update(cx, |chamber, cx| {
+                            let rail = self.session_chamber().update(cx, |chamber, cx| {
                                 chamber.render_rail_surface(cx).into_any_element()
                             });
                             div()

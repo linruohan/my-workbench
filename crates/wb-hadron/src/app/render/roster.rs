@@ -202,61 +202,70 @@ impl super::Chamber {
             .child(mode_tag(r.mode, !r.mode_is_override));
 
         // Header line: Halo + Avatar + Quark Name + Transport Badge + Model Tag
-        let header_row = h_flex().items_center().justify_between().w_full().child(
-            h_flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .relative()
-                        .child(identity_avatar_with_state(
-                            &identity,
-                            24.0,
-                            Some(effective_state),
-                            r.enabled,
-                        ))
-                        .child(div().absolute().bottom_0().right_0().child(halo_dot_el)),
-                )
-                .child(
-                    div()
-                        .font_weight(gpui_kit::FontWeight::BOLD)
-                        .text_sm()
-                        .text_color(if r.enabled {
-                            identity.color
-                        } else {
-                            theme::text_muted().into()
-                        })
-                        .truncate()
-                        .child(identity.name.clone()),
-                )
-                .when(
-                    r.adopted && r.flavor == Some(hadron_lattice::Flavor::Orchestrator),
-                    |this| this.child(widgets::orchestrator_badge(format!("orch-badge-{}", r.id))),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_md()
-                        .bg(theme::bg_surface())
-                        .text_color(theme::text_muted())
-                        .child(r.transport.code()),
-                )
-                .when(!r.model_label().is_empty(), |this| {
-                    this.child(
+        let header_row = h_flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .min_w_0()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .relative()
+                            .child(identity_avatar_with_state(
+                                &identity,
+                                24.0,
+                                Some(effective_state),
+                                r.enabled,
+                            ))
+                            .child(div().absolute().bottom_0().right_0().child(halo_dot_el)),
+                    )
+                    .child(
+                        div()
+                            .font_weight(gpui_kit::FontWeight::BOLD)
+                            .text_sm()
+                            .text_color(if r.enabled {
+                                identity.color
+                            } else {
+                                theme::text_muted().into()
+                            })
+                            .truncate()
+                            .child(identity.name.clone()),
+                    )
+                    .when(
+                        r.adopted && r.flavor == Some(hadron_lattice::Flavor::Orchestrator),
+                        |this| {
+                            this.child(widgets::orchestrator_badge(format!("orch-badge-{}", r.id)))
+                        },
+                    )
+                    .child(
                         div()
                             .text_xs()
                             .px_1p5()
                             .py_0p5()
                             .rounded_md()
                             .bg(theme::bg_surface())
-                            .text_color(theme::text_secondary())
-                            .truncate()
-                            .child(r.model_label().to_string()),
+                            .text_color(theme::text_muted())
+                            .child(r.transport.code()),
                     )
-                }),
-        );
+                    .when(!r.model_label().is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_xs()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_md()
+                                .bg(theme::bg_surface())
+                                .text_color(theme::text_secondary())
+                                .truncate()
+                                .child(r.model_label().to_string()),
+                        )
+                    }),
+            );
 
         // Telemetry line: excited_time (time_per_task)  (larger gap)  context/context_window (%)
         let now = chrono::Utc::now();

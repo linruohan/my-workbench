@@ -43,9 +43,9 @@ impl super::Chamber {
                     .tooltip(move |window, cx| {
                         Tooltip::new(match t {
                             RightRailTab::Terminal => "终端",
-                            RightRailTab::FileTree => "仓库文件",
+                            RightRailTab::FileTree => "工作区仓库文件，不是知识库笔记",
                             RightRailTab::Git => "Git",
-                            RightRailTab::Mission => "任务",
+                            RightRailTab::Mission => "实现计划与蜂群任务，不是工作台待办",
                             RightRailTab::Visualizer => "可视化",
                         })
                         .build(window, cx)
@@ -649,6 +649,8 @@ impl super::Chamber {
                             .child(
                                 h_flex()
                                     .w_full()
+                                    .min_w_0()
+                                    .flex_wrap()
                                     .gap_1p5()
                                     .items_center()
                                     .child(div().flex_1().min_w(px(100.0)).child(
@@ -1598,7 +1600,7 @@ impl super::Chamber {
                                                     .text_xs()
                                                     .font_weight(gpui_kit::FontWeight::BOLD)
                                                     .text_color(theme::text())
-                                                    .child("定时任务"),
+                                                    .child("工作区定时"),
                                             )
                                             .child(
                                                 div()
@@ -1623,7 +1625,7 @@ impl super::Chamber {
                                             .text_color(theme::accent())
                                             .cursor_pointer()
                                             .hover(|s| s.opacity(0.85))
-                                            .child(if total_schedules == 0 { "+ 添加定时任务" } else { "管理" })
+                                            .child(if total_schedules == 0 { "+ 添加工作区定时" } else { "管理" })
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.settings_open = true;
                                                 this.select_settings_target(
@@ -1638,7 +1640,7 @@ impl super::Chamber {
                         if schedule_reg.jobs.is_empty() {
                             schedules_card = schedules_card.child(
                                 div().text_xs().text_color(theme::text_muted()).child(
-                                    "还没有配置定时任务（.hadron/schedules/schedules.json）。",
+                                    "还没有工作区定时（.hadron/schedules/schedules.json）。工作台待办提醒在侧栏「定时任务」。",
                                 ),
                             );
                         } else {

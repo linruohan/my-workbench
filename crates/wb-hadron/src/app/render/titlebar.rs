@@ -32,7 +32,7 @@ impl super::Chamber {
             // left corner.
             .child(
                 h_flex()
-                    .flex_shrink_0()
+                    .min_w_0()
                     .items_center()
                     .pl(px(8.0))
                     .gap_2()

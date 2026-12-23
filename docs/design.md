@@ -30,7 +30,7 @@
 | **提醒 / 通知** | 计划与截止提醒、应用内通知中心、冷却与稍后提醒 | 系统 Toast 随 `systemNotifications` 开关 |
 | **外观** | 浅色 / 深色 / 跟随系统、系统字体扫描、界面字体 | 网页字体偏好字段保留，WebView 未单独套用 |
 
-设置是一棵中文树：工作台（常规、通知、语音输入、工具、关于）、外观、模型座位、会话扩展（执行、环境、技能、定时、插件、命令、个性化、记忆、子智能体、MCP、钩子）、数据。主聊天座位在「模型座位」页。旧 `providers.json` 编辑器不再挂进这条主路径。
+设置是一棵中文树：工作台（常规、通知、语音输入、工具、关于）、外观、模型座位、会话扩展（执行、环境、技能、工作区定时、插件、命令、个性化、记忆、子智能体、MCP、钩子）、数据。主聊天座位在「模型座位」页。旧 `providers.json` 编辑器不再挂进这条主路径。侧栏「定时任务」把指令投进当前会话；「工作区定时」跑的是仓库 `.hadron/schedules` 作业，两套入口分开。
 
 ## 3. 信息架构
 
@@ -189,6 +189,7 @@ wb-domain
 - 知识库不落 SQLite FTS；检索以文件名扫描与命令面板为主。个人规模继续用 JSON 快照，FTS / SQLite 仍按既有触发线，不提前换库。
 - JSON 快照字段保持 camelCase，兼容旧 Tauri 版本数据。
 - `wb-hadron` 继续当移植层：只收嵌入 API，不重写 Chamber。下次升 `hadron-*` git rev 时再看上游 `field_cache` 是否有界，并重验 `gpui-kit` / tree-sitter pin。
+- 启动与切工作区走同一条 Chamber 规则：先放数据目录下的空壳，默认会话只投影一次，再把它收成左栏/设置用的壳。并行会话只替换聊天和右栏；Hadron 浮层跟前台会话，设置跟工作区壳。默认会话留在会话池里，标签栏不提供关闭，避免壳还在用时把守护进程停掉。切工作区时停掉旧工作区已打开会话的守护进程。
 - 颜色与界面字体只写 `prefs.json`。`theme.json` 与 `chamber.json` 里的配色、强调色、界面字体只读兼容：嵌入后保存会丢掉 chamber 侧这些字段，代码字体仍由 chamber 写。
 
 ### 6.1 谁拥有什么数据
@@ -281,6 +282,7 @@ ACP 座位只把名字以 `hadron_forge_` 开头的 MCP 工具当成 forge 调�
 - 预设：每小时、每天、工作日、每周、每月；自定义支持 `every + unit`（分 / 时 / 日 / 周 / 月 / 年）、执行时刻与结束日期。
 - `schedule_*` Agent 工具与界面共用同一模型，接受 RRULE 子集（FREQ / INTERVAL / BYDAY / UNTIL）。
 - 到期后：写系统通知 → 构建提示词 → 写入当前 Hadron 工作区的前台会话并唤醒守护进程 → 把该会话切到前台。
+- 这与设置里的「工作区定时」（`.hadron/schedules`）不是同一套：前者是工作台待办节奏，后者是仓库作业。
 - 没有可用 Hadron 工作区时只发通知，不另开旧的 wb-agent 线程。
 - 应用关闭期间错过超过宽容期的触发会推进到下一次未来时点并记为跳过；面板仍提供「立即执行」和「跳过本次」。
 
@@ -323,7 +325,7 @@ ACP 座位只把名字以 `hadron_forge_` 开头的 MCP 工具当成 forge 调�
 - **Agent 台账**：`agent_events` / `timed_runs` 按线程 / 任务分桶 `VecDeque`，追加与裁剪都是 O(1)。
 - **后台轮询**：`wb-hadron` 连续空转后轮询从 400ms 退到 2s / 5s，工作区与进程树扫描同步降频；窗口隐藏 / 最小化时扫描全停、轮询降到 2s；任何 field 变化或 push 立刻恢复。
 - **定时页**：任务列表按 `data_revision` 缓存，排序只算下标（`timed_order_indices`）再借用缓存，不再每帧克隆整份任务；详情页已执行历史按（代次, 任务 id）缓存。
-- **工作区切换**：切换工作区只建一个 chamber——“active”会话的 field 就是工作区默认 field，它同时充当左栏/设置用的壳 chamber。以前先建壳再在 `open_session` 里建一次会话 chamber，同一工作区的 `prepare_embedded`（读事件 + 投影）、`list_workspace_files`（git 扫描）与守护进程探测都白做两遍；现只做一遍，切换不再双倍耗时。任务/会话级动作同理：壳 chamber 复用 `active_session_chamber()`，不再单独构建。
+- **工作区切换 / 冷启动**：启动与切换工作区都只建一个默认会话 chamber——“active”会话的 field 就是工作区默认 field，它同时充当左栏/设置用的壳 chamber。启动先放数据目录空壳，再 `open_session("active")` 投影一次并收回壳；不再先对真实工作区 `prepare_embedded`、再在 `open_session` 里做第二遍。首次加入工作区时即使下标仍是 0，只要会话池是空的也会绑定默认会话。
 - **文件树 / @ 补全**：chamber 构建不再同步跑 `git ls-files`（三条 git 子命令 + 每文件 `stat`，大仓库上是切换 / 开会话的卡顿源）；`file_tree_paths` / `completion_files` 先空，由后台 tick 的 `WorkspaceScan` 在 `background_executor` 填充，首帧约 400ms 后落地，扫描仍收录 gitignored 折叠项（供 `@` 提到 `target/`、`.hadron/` 这类整目录）。
 - **会话切换 / 打开会话**：`open_session` 把守护进程探测/拉起放到后台线程（Windows 上创建 `wb-gluon` 进程有开销），点击/切换立即返回；订阅线程带退避重连（`rpc_client::run_subscriber`），守护进程稍后就绪即可收 push，退出时按 field 统一收尾。chamber 构建时把 `has_commits`（一次 git 子进程）与 plan 的 landed commits（每个哈希一次 `git merge-base`）也交给后台扫描：`git_ready` 首帧按 `.git` 是否存在初判（`git_ready_verified=false`，扫描后校正），`plan_landed_commits` 先空、约 400ms 后随 `scan.plan_landed_commits` 就位。自动更新检查改为每进程一次（`UPDATE_CHECKED`），不再每次建 chamber 都 spawn `git ls-remote`。
 - **通知面板**：面板行按 `data_revision` 缓存，开着时每帧只克隆真正要显示的 20 行，筛选条直接读缓存。
@@ -331,7 +333,7 @@ ACP 座位只把名字以 `hadron_forge_` 开头的 MCP 工具当成 forge 调�
 - **多设备合并**：`wb-store::sync::merge_snapshot` 按 id + `updated_at` 合并，删除靠墓碑传播（`tombstones`，90 天 / 4000 条上限），用时与完成日志取大 / 并集，冲突保留本机并另存外部那份。启动合并 `workbench.peer.json`、设置页手动导出 / 合并；全程无网络与账号。
 - **工作区列表**：`workspaces.json` 原子写（临时文件 + rename），解析失败改名 `workspaces.corrupt-<stamp>.json`。目录「此刻可达」是 `WorkspaceEntry::offline` 现算的状态，**不进配置**：移动硬盘 / 网络盘没挂上时启动一次，条目保留、左栏灰显「（路径不可用）」且拒绝激活，而不是被过滤后回写掉；启动路径也不再重写该文件（只在用户显式增删 / 切换时落盘）。
 - **计时器**：`checkpoint_timer` 用 `wb_domain::clamp_timer_elapsed` 收敛间隔——超过 45 秒说明进程被挂起过（合盖睡眠 / 休眠），只补一个 tick（15 秒），与启动恢复的 20 秒上限同口径。
-- **会话名 / 投影缓存**：`read_session_name` 按 `(len, mtime)` 缓存（改名主动失效）；`prepare_embedded_at` 按「field `(len, mtime)` + team 文件戳」缓存最近两份 `ChamberView`，启动时壳 chamber 与 active 会话的两次投影只做一次。
+- **会话名 / 投影缓存**：`read_session_name` 按 `(len, mtime)` 缓存（改名主动失效）；`prepare_embedded_at` 按「field `(len, mtime)` + team 文件戳」缓存最近两份 `ChamberView`。冷启动不再为同一默认 field 准备两份 Chamber。
 - **`[[链接]]` 索引**：`wb_domain::WikilinkIndex` 在文件列表变化时建一次哈希表，编辑按键与反向链接扫描都走它；胜负规则与 `resolve_wikilink` 一致（完整相对路径 > 裸文件名、同级取先）。2000 篇 × 30 链接：线性 26.3ms → 建索引 1.88ms + 查询 1.89ms（`bench_wikilink_index_2000_files`，dev）。
 - **标签页计数**：`TasksPane::tag_count_cache` 按 `data_revision` 缓存 `(Tag, 计数)`，不再每帧为每个标签遍历 `task_tags`。
 - **文件上限**：知识库文件树 / 链接解析 / 反向链接 `KB_FILE_LIMIT = 10_000`，命令面板文件列表 2000；命令面板的正文搜索仍是 400 篇冷扫描，待索引化。

@@ -785,8 +785,10 @@ impl super::Chamber {
         let header = h_flex()
             .flex_none()
             .w_full()
+            .min_w_0()
             .items_center()
             .justify_between()
+            .flex_wrap()
             .gap_2()
             .px_3()
             .py_2()
@@ -1748,7 +1750,9 @@ impl super::Chamber {
             {
                 return v_flex()
                     .p_4()
-                    .child(empty_hint("没有匹配当前筛选的聊天消息。"))
+                    .gap_1()
+                    .child(div().text_sm().child("没有匹配的消息"))
+                    .child(empty_hint("换个筛选词，或清空查找后再看全部聊天。"))
                     .into_any_element();
             }
             return self.render_onboarding_card(cx).into_any_element();

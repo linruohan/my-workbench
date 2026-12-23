@@ -172,7 +172,7 @@ fn model_select_delegate_includes_default_and_custom_value() {
     );
     assert_eq!(
         delegate.item(IndexPath::default().row(0)).unwrap().title(),
-        "Inherit (inherit)"
+        "Inherit"
     );
     assert_eq!(
         delegate.item(IndexPath::default().row(1)).unwrap().value,

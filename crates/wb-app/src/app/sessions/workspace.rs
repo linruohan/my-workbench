@@ -62,10 +62,10 @@ impl WorkbenchApp {
         self.activate_workspace(index, session_id, window, cx);
     }
 
-    /// 切换活动工作区：换掉 field 根目录并重建嵌入式聊天区。
+    /// 切换活动工作区：换掉 field 根目录并打开默认会话。
     ///
-    /// 只重建壳 chamber（左栏/浮层/设置仍由它渲染），重建后重新注入设置页签
-    /// 与导航回调；`resume` 有值时在新工作区里打开指定会话。
+    /// 默认会话 Chamber 同时充当左栏/设置用的壳；`resume` 有值时再打开指定会话。
+    /// 首次加入工作区时下标可能仍是 0，只要会话池还是空的也要绑定。
     pub(super) fn activate_workspace(
         &mut self,
         index: usize,
@@ -94,13 +94,34 @@ impl WorkbenchApp {
             cx.notify();
             return;
         }
-        if index != self.active_workspace {
+        let workspace_ready = self
+            .open_sessions
+            .iter()
+            .any(|session| session.workspace == index);
+        let need_bind = index != self.active_workspace || !workspace_ready;
+        if need_bind {
             // 后续 `file://` 链接都相对新工作区解析。
             wb_hadron::app::set_embedded_workspace(&entry.root);
-            self.active_workspace = index;
-            // 切工作区时关掉旧工作区的会话池，避免多个仓库的守护进程同时常驻。
-            self.open_sessions.clear();
-            self.active_session = None;
+            if index != self.active_workspace {
+                self.active_workspace = index;
+                // 切工作区时关掉旧工作区的会话池，并停掉对应守护进程，避免多个仓库同时常驻。
+                let old_fields: Vec<_> = self
+                    .open_sessions
+                    .iter()
+                    .map(|session| session.field_path.clone())
+                    .collect();
+                self.open_sessions.clear();
+                self.active_session = None;
+                for field in old_fields {
+                    match wb_hadron::sys::stop_gluon_daemon(&field) {
+                        Ok(true) => log::info!("已停止会话守护进程: {}", field.display()),
+                        Ok(false) => {}
+                        Err(err) => {
+                            log::warn!("停止会话守护进程失败 {}: {err}", field.display())
+                        }
+                    }
+                }
+            }
             // 新工作区先补默认会话名，再刷新左栏。
             if let Some(entry) = self.workspaces.get_mut(index) {
                 entry.ensure_active_name();
@@ -108,16 +129,8 @@ impl WorkbenchApp {
             save_workspace_state(&self.workspaces, index);
             self.sync_hadron_workspace_root();
             // 只建一个 chamber：`active` 会话的 field 就是这个工作区的默认 field，
-            // 它同时充当左栏/设置用的壳 chamber。以前这里先建一个壳 chamber、
-            // 再由 open_session 建一次会话 chamber，同一工作区的 prepare（读事件 +
-            // 投影）、list_workspace_files（git 扫描）与守护进程探测都白做两遍，
-            // 大仓库/长会话上就是切换卡顿的主因。
+            // 它同时充当左栏/设置用的壳 chamber。
             self.open_session(index, "active", false, window, cx);
-            if let Some(chamber) = self.active_session_chamber() {
-                self.chamber = chamber;
-            }
-            // 守护进程句柄随会话存放在 open_sessions 里，工作区级不再单独持有。
-            self._gluon = None;
         }
 
         if let Some(session_id) = resume {
