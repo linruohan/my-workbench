@@ -35,7 +35,8 @@ pub fn timed_schedule_label(schedule: Option<&TimedSchedule>) -> String {
             let dt = Local
                 .timestamp_millis_opt(at)
                 .single()
-                .unwrap_or_else(Local::now);
+                .or_else(|| Local.timestamp_millis_opt(0).single())
+                .expect("unix epoch is a valid local timestamp");
             format!("一次性 · {}", dt.format("%Y/%m/%d %H:%M"))
         }
         TimedSchedule::Preset { preset, at_time } => {

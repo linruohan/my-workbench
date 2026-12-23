@@ -1,9 +1,9 @@
 //! 启动时载入仓库、偏好与会话现场。
 
-use super::{AppNav, AppState, AppStateInner, TIMER_RECOVER_CAP_MS};
+use super::{AppNav, AppState, AppStateInner, TIMER_RECOVER_CAP_MS, apply_host_runtime_prefs};
 use std::sync::{Arc, Mutex};
-use wb_domain::{format_local_day, now_ms, settle_timer_segment};
-use wb_store::{SaveStatus, load_prefs, load_store_detailed, save_prefs, save_store};
+use wb_domain::{format_local_day, settle_timer_segment};
+use wb_store::{SaveStatus, load_prefs, load_store_detailed, now_ms, save_prefs, save_store};
 
 impl AppState {
     pub fn load() -> Self {
@@ -109,6 +109,7 @@ impl AppState {
         if prefs_dirty && let Err(e) = save_prefs(&prefs) {
             log::warn!("启动时写回会话现场失败: {e}");
         }
+        apply_host_runtime_prefs(&prefs);
         Self {
             inner: Arc::new(Mutex::new(AppStateInner {
                 repo,

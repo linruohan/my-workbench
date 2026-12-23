@@ -240,8 +240,9 @@ pub(super) struct TerminalTab {
 
 /// 宿主（工作台）注入的设置内容。
 ///
-/// hadron 不知道宿主设置页的具体类型，只负责把它们摆到正确的位置：
-/// `page` 是左侧工作台条目对应的内容，`merged` 是按内置页标识附在原生页尾部的内容。
+/// 独立窗口仍走 hadron 自己的设置树；工作台嵌入时宿主自绘导航，
+/// 这里只在兼容旧的 [`Chamber::render_settings_surface`] 路径时使用。
+/// `page` 是工作台条目对应的内容，`merged` 是按内置页标识附在原生页尾部的内容。
 #[derive(Default)]
 pub struct InjectedWorkbenchSettings {
     /// 独立工作台页（左侧「常规/工具/…」条目）的内容。
@@ -1173,6 +1174,34 @@ impl Chamber {
         F: Fn(&str, &mut App) + 'static,
     {
         self.workbench_select = Some(Box::new(handler));
+    }
+
+    /// 从磁盘重读 chamber.json 与 team 文件。
+    ///
+    /// 并行会话各有一份内存副本；设置页改完偏好或座位后，其它已打开的
+    /// Chamber 要靠这一步跟上，不能只等各自 field 轮询（轮询不读 prefs）。
+    pub fn reload_shared_config_from_disk(&mut self, cx: &mut Context<Self>) {
+        let prefs = config::load();
+        let repo_path = self.repo_team_path();
+        let team = load_team(&repo_path);
+        let global_path = hadron_lattice::team_config_path()
+            .filter(|path| Some(path.as_path()) != Some(repo_path.as_path()));
+        let mut global = global_path.as_deref().map(load_team).unwrap_or_default();
+        hadron_lattice::merge_wsl_catalogue(&mut global, &self.path);
+        let prefs_changed = prefs != self.prefs;
+        let team_changed = team != self.team || global != self.global;
+        if !prefs_changed && !team_changed {
+            return;
+        }
+        self.prefs = prefs;
+        if team_changed {
+            self.team = team;
+            self.global = global;
+            self.providers = configured_providers(&resolve_team(&self.team, &self.global));
+            let events = self.events.clone();
+            self.sync_view(&events);
+        }
+        cx.notify();
     }
 }
 

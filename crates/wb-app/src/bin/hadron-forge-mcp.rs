@@ -1,6 +1,6 @@
 //! hadron 守护进程交给座位的 stdio MCP 启动壳。
 //!
-//! 在原有 forge 工具之外，再挂上工作台的 `task_*` / `project_*` / `note_*` 等
+//! 在原有 forge 工具之外，再挂上工作台的 `task_*` / `project_*` 等
 //! 宿主工具。ACP 座位直接拉起本进程；Claude / Copilot / Codex / OpenCode / Pi
 //! 的 CLI 座位经 PATH shim 读到同一份配置。
 //! 工作台工具经 `update_store` 改磁盘快照，界面在保存或 tick 时合并回来。
@@ -199,7 +199,7 @@ mod tests {
         dispatch_host_tool_enforcing_mode, mark_session_live, quark_replies, repo_root_of_workspace,
     };
     use std::fs;
-    use wb_domain::now_ms;
+    use wb_store::now_ms;
 
     fn temp_repo(tag: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("wb-subagent-{tag}-{}", now_ms()));

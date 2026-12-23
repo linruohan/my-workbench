@@ -21,11 +21,11 @@ pub(in crate::app) fn configure_chamber(
         );
     })
     .detach();
-    // 外观/技能/模型已合并进 hadron 内置页，不再单独出现在导航里。
+    // 模型页仍是旧 providers.json 编辑器，不进设置树。外观和技能由宿主自己的页签承担。
     let workbench_tabs: Vec<(String, String, String)> =
         crate::views::settings::WORKBENCH_SETTINGS_TABS
             .iter()
-            .filter(|(id, _, _)| !matches!(*id, "appearance" | "skills" | "model"))
+            .filter(|(id, _, _)| *id != "model")
             .map(|(id, label, group)| {
                 (
                     (*id).to_string(),
@@ -36,7 +36,7 @@ pub(in crate::app) fn configure_chamber(
             .collect();
     let settings = settings.clone();
     let nav_host = cx.weak_entity();
-    chamber.update(cx, |chamber, _| {
+    chamber.update(cx, |chamber, cx| {
         chamber.set_workbench_settings_tabs(workbench_tabs);
         chamber.set_workbench_settings_handler(move |tab_id: &str, app: &mut gpui_kit::App| {
             settings.update(app, |pane, cx| pane.select_settings_page(tab_id, cx));
@@ -47,5 +47,6 @@ pub(in crate::app) fn configure_chamber(
                 host.update(app, |this, cx| this.handle_workbench_nav(id, window, cx));
             }
         });
+        chamber.select_workbench_settings_tab("general".into(), window, cx);
     });
 }

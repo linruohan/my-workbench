@@ -1,5 +1,5 @@
 use super::super::*;
-use wb_domain::now_ms;
+use crate::now_ms;
 
 #[test]
 fn snapshot_round_trip() {
@@ -56,7 +56,7 @@ fn tasks_timed_and_agent_session_round_trip() {
     let mut repo = MemoryWorkbenchRepository::new();
     repo.create_task("买菜", None);
     let now = now_ms();
-    let timed = wb_domain::create_timed_task_draft(Some("晨报"), Some("总结今日"), None, Some(now));
+    let timed = wb_domain::create_timed_task_draft(Some("晨报"), Some("总结今日"), None, now);
     let timed_id = timed.id.clone();
     repo.upsert_timed_task(timed);
     let ws = repo.list_agent_workspaces()[0].id.clone();
@@ -129,7 +129,7 @@ fn tasks_timed_and_agent_session_round_trip() {
 fn timed_runs_follow_the_task() {
     let mut repo = MemoryWorkbenchRepository::new();
     let now = now_ms();
-    let task = wb_domain::create_timed_task_draft(Some("晨报"), None, None, Some(now));
+    let task = wb_domain::create_timed_task_draft(Some("晨报"), None, None, now);
     let id = task.id.clone();
     repo.upsert_timed_task(task);
     repo.append_timed_run(TimedRunRecord {
@@ -177,12 +177,12 @@ fn manual_order_round_trips_through_snapshot() {
 fn archivable_done_tasks_only_takes_whole_old_subtrees() {
     let mut repo = MemoryWorkbenchRepository::new();
     let cutoff = 10_000;
-    let mut done_tree = create_task_draft("旧的已完成", None, None, None);
+    let mut done_tree = create_task_draft("旧的已完成", None, None, 1);
     done_tree.is_done = true;
     done_tree.done_on = Some(1_000);
     done_tree.updated_at = 1_000;
     repo.upsert_task(done_tree.clone());
-    let mut old_child = create_task_draft("旧子任务", Some(&done_tree.id), None, None);
+    let mut old_child = create_task_draft("旧子任务", Some(&done_tree.id), None, 1);
     old_child.parent_id = Some(done_tree.id.clone());
     old_child.is_done = true;
     old_child.done_on = Some(2_000);
@@ -190,18 +190,18 @@ fn archivable_done_tasks_only_takes_whole_old_subtrees() {
     repo.upsert_task(old_child.clone());
 
     // 父任务旧、完成，但还有一个刚完成 / 没完成的子任务 → 两代都不收。
-    let mut fresh_tree = create_task_draft("父任务", None, None, None);
+    let mut fresh_tree = create_task_draft("父任务", None, None, 1);
     fresh_tree.is_done = true;
     fresh_tree.done_on = Some(1_000);
     fresh_tree.updated_at = 1_000;
     repo.upsert_task(fresh_tree.clone());
-    let mut open_child = create_task_draft("还没做的", None, None, None);
+    let mut open_child = create_task_draft("还没做的", None, None, 1);
     open_child.parent_id = Some(fresh_tree.id.clone());
     open_child.updated_at = 500;
     repo.upsert_task(open_child.clone());
 
     // 最近完成的不收。
-    let mut recent = create_task_draft("今天完成", None, None, None);
+    let mut recent = create_task_draft("今天完成", None, None, 1);
     recent.is_done = true;
     recent.done_on = Some(50_000);
     recent.updated_at = 50_000;
@@ -209,10 +209,10 @@ fn archivable_done_tasks_only_takes_whole_old_subtrees() {
 
     // 父任务还开着、子任务早就完成：子任务自己可以归档（不要求父任务达标），
     // 删的是子任务自己，父任务不受影响。
-    let mut open_parent = create_task_draft("还开着的父任务", None, None, None);
+    let mut open_parent = create_task_draft("还开着的父任务", None, None, 1);
     open_parent.updated_at = 500;
     repo.upsert_task(open_parent.clone());
-    let mut old_kid = create_task_draft("早就完成的子任务", None, None, None);
+    let mut old_kid = create_task_draft("早就完成的子任务", None, None, 1);
     old_kid.parent_id = Some(open_parent.id.clone());
     old_kid.is_done = true;
     old_kid.done_on = Some(2_000);

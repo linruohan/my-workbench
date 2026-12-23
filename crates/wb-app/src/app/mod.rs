@@ -15,9 +15,10 @@ use std::time::Duration;
 use wb_domain::{
     INBOX_PROJECT_ID, NotificationStatus, RIGHT_SIDEBAR_WIDTH_MAX, RIGHT_SIDEBAR_WIDTH_MIN,
     SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, clamp_right_sidebar_width, clamp_sidebar_width,
-    format_local_day, is_today_member, now_ms,
+    format_local_day, is_today_member,
 };
 use wb_hadron::app::{WorkbenchNavGroup, WorkbenchNavIcon, WorkbenchNavItem};
+use wb_store::now_ms;
 
 actions!(
     workbench,
@@ -33,6 +34,7 @@ mod notifications;
 mod overlays;
 mod render;
 mod sessions;
+mod settings_shell;
 mod tick;
 mod workspace;
 
@@ -168,9 +170,9 @@ impl WorkbenchApp {
         // 启动路径不写回 `workspaces.json`：之前为了记住首次添加的目录而每次启动
         // 都重写一份，一旦加载时过滤掉了不可达目录，就把它们永久留掉了。
         // 现在只在用户显式增删/切换工作区时落盘。
-        // 首次启动（空工作区）直接把主区切到 Agent 位，让「新建工作区」引导可见。
+        // 首次启动（空工作区）直接把主区切到会话页，让「新建工作区」引导可见。
         if !has_workspace {
-            state.with_mut(|s| s.nav = AppNav::Agent);
+            state.with_mut(|s| s.nav = AppNav::Session);
         }
 
         let host = cx.weak_entity();

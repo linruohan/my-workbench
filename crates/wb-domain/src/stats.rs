@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn counts_open_and_unscheduled() {
-        let t = create_task_draft("a", None, None, Some(1));
+        let t = create_task_draft("a", None, None, 1);
         let stats = compute_task_stats(&[t], "2026-01-01");
         assert_eq!(stats.open, 1);
         assert_eq!(stats.unscheduled, 1);

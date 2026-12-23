@@ -41,7 +41,7 @@ pub(in crate::app) fn load_workspace_state_at(
 /// 把损坏的 `workspaces.json` 改名留档（保留最近 5 份）。
 pub(in crate::app) fn quarantine_workspaces_file(path: &std::path::Path) {
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(wb_store::now_ms());
     let mut dest = dir.join(format!("workspaces.corrupt-{stamp}.json"));
     let mut n = 1usize;
     while dest.exists() {

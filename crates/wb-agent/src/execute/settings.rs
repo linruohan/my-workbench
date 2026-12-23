@@ -38,7 +38,7 @@ pub(super) fn dispatch(
                 "timed" | "定时" | "定时任务" => Some("timed"),
                 "projects" | "项目" => Some("projects"),
                 "knowledge" | "知识库" | "kb" => Some("knowledge"),
-                "agent" => Some("agent"),
+                "agent" | "session" | "会话" => Some("session"),
                 "settings" | "设置" => Some("settings"),
                 _ => None,
             };
@@ -49,7 +49,7 @@ pub(super) fn dispatch(
                     open_view: Some(v.into()),
                 }),
                 None => Ok(ToolResult::err_text(format!(
-                    "未知视图：{view}（可用 today/inbox/done/planner/timed/projects/knowledge/agent/settings）"
+                    "未知视图：{view}（可用 today/inbox/done/planner/timed/projects/knowledge/session/settings）"
                 ))),
             }
         }
@@ -72,11 +72,6 @@ pub(super) fn dispatch(
                         t.title,
                         if t.is_done { " [done]" } else { "" }
                     ));
-                }
-            }
-            for n in repo.list_notes() {
-                if n.title.to_lowercase().contains(&q) || n.body_md.to_lowercase().contains(&q) {
-                    hits.push(format!("note · {} · {}", n.id, n.title));
                 }
             }
             for p in repo.list_projects() {

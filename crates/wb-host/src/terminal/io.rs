@@ -1,13 +1,23 @@
 //! 终端输出泵、截断与 ANSI 剥离。
 
 use super::OUTPUT_LIMIT;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 
-pub(super) fn pump_term(id: String, reader: &mut dyn Read, buffer: Arc<Mutex<String>>) {
+// ConPTY 启动时发 ESC[6n 询问光标位置；宿主若不回答，shell 不会画出提示符。
+const CURSOR_QUERY: &str = "\u{1b}[6n";
+const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
+
+pub(super) fn pump_term(
+    id: String,
+    reader: &mut dyn Read,
+    buffer: Arc<Mutex<String>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+) {
     let _ = id;
     let mut buf = [0u8; 8 * 1024];
     let mut pending = Vec::new();
+    let mut cursor_replies = 0usize;
     loop {
         match reader.read(&mut buf) {
             Ok(0) => {
@@ -15,6 +25,7 @@ pub(super) fn pump_term(id: String, reader: &mut dyn Read, buffer: Arc<Mutex<Str
                 if !tail.is_empty() {
                     append_limited(&buffer, &tail);
                 }
+                reply_cursor_queries(&buffer, &writer, &mut cursor_replies);
                 break;
             }
             Ok(n) => {
@@ -23,15 +34,32 @@ pub(super) fn pump_term(id: String, reader: &mut dyn Read, buffer: Arc<Mutex<Str
                 if !chunk.is_empty() && !append_limited(&buffer, &chunk) {
                     break;
                 }
+                reply_cursor_queries(&buffer, &writer, &mut cursor_replies);
             }
             Err(_) => {
                 let tail = take_text(&mut pending, true);
                 if !tail.is_empty() {
                     append_limited(&buffer, &tail);
                 }
+                reply_cursor_queries(&buffer, &writer, &mut cursor_replies);
                 break;
             }
         }
+    }
+}
+
+fn reply_cursor_queries(
+    buffer: &Mutex<String>,
+    writer: &Mutex<Box<dyn Write + Send>>,
+    replied: &mut usize,
+) {
+    let seen = buffer.lock().unwrap().matches(CURSOR_QUERY).count();
+    while *replied < seen {
+        if let Ok(mut out) = writer.lock() {
+            let _ = out.write_all(CURSOR_REPLY);
+            let _ = out.flush();
+        }
+        *replied += 1;
     }
 }
 

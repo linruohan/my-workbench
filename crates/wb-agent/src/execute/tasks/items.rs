@@ -169,7 +169,8 @@ pub(super) fn dispatch(
                 Ok(t) => t,
                 Err(msg) => return Ok(ToolResult::err_text(msg)),
             };
-            let child = create_task_draft(title, Some(&parent.project_id), Some(&parent.id), None);
+            let child =
+                create_task_draft(title, Some(&parent.project_id), Some(&parent.id), now_ms());
             let id = child.id.clone();
             let label = child.title.clone();
             repo.upsert_task(child);

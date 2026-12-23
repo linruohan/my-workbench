@@ -2,9 +2,9 @@
 
 use super::super::hash::check_file;
 use super::*;
+use crate::ensure_data_dir;
 use anyhow::Result;
 use std::path::PathBuf;
-use wb_store::ensure_data_dir;
 
 pub fn speech_model_dir(engine: &str) -> Result<PathBuf> {
     Ok(ensure_data_dir()?

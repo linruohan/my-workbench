@@ -63,7 +63,7 @@ pub(in crate::turn) fn builtin_reply(user_text: &str, repo: &MemoryWorkbenchRepo
         )
     };
     format!(
-        "（内置通道）已收到：{}\n\n当前未完成任务 {open} 条。可用斜杠：/task_list /project_list /tag_list /note_list /schedule_list /notification_list /ui_open <view> /search <q> /host_tool_list{mem}",
+        "（内置通道）已收到：{}\n\n当前未完成任务 {open} 条。可用斜杠：/task_list /project_list /tag_list /schedule_list /notification_list /ui_open <view> /search <q> /host_tool_list{mem}",
         user_text.trim()
     )
 }

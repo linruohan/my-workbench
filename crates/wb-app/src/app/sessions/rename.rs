@@ -65,7 +65,7 @@ impl WorkbenchApp {
         if let Some(entry) = self.workspaces.get_mut(target.workspace) {
             entry.reload_sessions();
         }
-        // 若这个会话正开着，标签栏也跟着改名。
+        // 若这个会话正开着，左栏显示名也跟着改。
         for session in self.open_sessions.iter_mut() {
             if session.workspace == target.workspace && session.session_id == target.session_id {
                 session.label = name.clone();

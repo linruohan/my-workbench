@@ -1,4 +1,4 @@
-use crate::date::{format_local_day, now_ms};
+use crate::date::format_local_day;
 use crate::id::create_id;
 use crate::types::{INBOX_PROJECT_ID, Project, SchedulePatch, Task};
 use std::collections::HashMap;
@@ -19,9 +19,8 @@ pub fn create_task_draft(
     title: &str,
     project_id: Option<&str>,
     parent_id: Option<&str>,
-    now: Option<i64>,
+    now: i64,
 ) -> Task {
-    let now = now.unwrap_or_else(now_ms);
     Task {
         id: create_id(now),
         project_id: project_id.unwrap_or(INBOX_PROJECT_ID).to_string(),

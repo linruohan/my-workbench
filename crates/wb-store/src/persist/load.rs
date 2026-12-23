@@ -159,7 +159,7 @@ pub(in crate::persist) fn load_store_at(
 }
 
 fn quarantine_corrupt(path: &Path, dir: &Path) -> Result<PathBuf> {
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let mut dest = dir.join(format!("workbench.corrupt-{stamp}.json"));
     let mut n = 1usize;
     while dest.exists() {

@@ -28,13 +28,8 @@ pub fn merge_snapshot_from_file(
     repo: &mut MemoryWorkbenchRepository,
     path: &Path,
 ) -> Result<(crate::sync::MergeReport, Option<PathBuf>)> {
-    let text = fs::read_to_string(path).with_context(|| format!("读取 {} 失败", path.display()))?;
-    let remote: WorkbenchSnapshot = serde_json::from_str(&text)
-        .with_context(|| format!("{} 不是有效的工作台快照", path.display()))?;
-    let mut local = repo.export_snapshot();
-    let report = crate::sync::merge_snapshot(&mut local, remote.clone());
-    repo.import_snapshot(local);
-    repo.mark_agent_messages_dirty();
+    let remote = read_snapshot_file(path)?;
+    let report = merge_remote_snapshot(repo, remote.clone());
     let serial = repo.agent_messages_serial();
     let store = store_path()?;
     let dir = store.parent().unwrap_or_else(|| Path::new("."));
@@ -44,19 +39,41 @@ pub fn merge_snapshot_from_file(
     let conflict = if report.conflicts.is_empty() {
         None
     } else {
-        let dest = dir.join(format!(
-            "{PEER_CONFLICT_PREFIX}{}.json",
-            wb_domain::format_local_stamp(wb_domain::now_ms())
-        ));
-        if let Ok(json) = serde_json::to_string_pretty(&remote)
-            && write_text_atomic(&dest, &json).is_ok()
-        {
-            Some(dest)
-        } else {
-            None
-        }
+        write_peer_conflict_copy(&remote)
     };
     Ok((report, conflict))
+}
+
+/// 读入对端快照文件。界面路径在后台读盘，避免卡住设置页。
+pub fn read_snapshot_file(path: &Path) -> Result<WorkbenchSnapshot> {
+    let text = fs::read_to_string(path).with_context(|| format!("读取 {} 失败", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("{} 不是有效的工作台快照", path.display()))
+}
+
+/// 把对端快照合并进内存仓库，不落盘。调用方随后自行保存。
+pub fn merge_remote_snapshot(
+    repo: &mut MemoryWorkbenchRepository,
+    remote: WorkbenchSnapshot,
+) -> crate::sync::MergeReport {
+    let mut local = repo.export_snapshot();
+    let report = crate::sync::merge_snapshot(&mut local, remote);
+    repo.import_snapshot(local);
+    repo.mark_dirty();
+    repo.mark_agent_messages_dirty();
+    report
+}
+
+/// 冲突时把外部那份另存一份，方便用户自己比对。
+pub fn write_peer_conflict_copy(remote: &WorkbenchSnapshot) -> Option<PathBuf> {
+    let store = store_path().ok()?;
+    let dir = store.parent().unwrap_or_else(|| Path::new("."));
+    let dest = dir.join(format!(
+        "{PEER_CONFLICT_PREFIX}{}.json",
+        wb_domain::format_local_stamp(crate::now_ms())
+    ));
+    let json = serde_json::to_string_pretty(remote).ok()?;
+    write_text_atomic(&dest, &json).ok()?;
+    Some(dest)
 }
 
 /// 启动路径：数据目录里有 `workbench.peer.json` 就先合并，再把它改名成
@@ -69,7 +86,7 @@ pub(in crate::persist) fn apply_peer_file_on_load(
     if !peer.is_file() {
         return None;
     }
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let text = match fs::read_to_string(&peer) {
         Ok(text) => text,
         Err(e) => {

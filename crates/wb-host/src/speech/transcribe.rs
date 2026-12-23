@@ -33,9 +33,8 @@ pub fn speech_asr_release() {
 }
 
 fn preferred_language() -> String {
-    wb_store::load_prefs()
-        .ok()
-        .and_then(|prefs| prefs.voice.language)
+    crate::host_runtime_prefs()
+        .voice_language
         .map(|lang| lang.trim().to_string())
         .filter(|lang| !lang.is_empty())
         .unwrap_or_else(|| "auto".into())
@@ -162,7 +161,7 @@ pub fn speech_transcribe(engine: &str, wav_path: &str, language: Option<&str>) -
 /// Engine that should be used right now: the configured one, else whichever
 /// engine has its files on disk.
 pub fn speech_active_engine() -> String {
-    let configured = wb_store::load_prefs().ok().and_then(|p| p.voice.engine);
+    let configured = crate::host_runtime_prefs().voice_engine;
     if let Some(configured) = configured.as_deref().filter(|e| !e.trim().is_empty()) {
         let configured = normalize_engine(configured);
         if speech_status(&configured).is_ok_and(|s| s.ready) {

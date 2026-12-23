@@ -5,7 +5,7 @@ mod merge;
 mod tombstone;
 
 pub(super) fn task(title: &str, updated_at: i64) -> Task {
-    let mut task = create_task_draft(title, None, None, Some(updated_at));
+    let mut task = create_task_draft(title, None, None, updated_at);
     task.updated_at = updated_at;
     task
 }

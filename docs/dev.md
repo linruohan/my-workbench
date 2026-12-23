@@ -26,10 +26,11 @@ cargo clippy --workspace --exclude wb-hadron --all-targets -- -D warnings
 | Crate | 可依赖 | 禁止 |
 | --- | --- | --- |
 | `wb-domain` | 标准库 / serde / chrono | IO、gpui、网络 |
-| `wb-store` | `wb-domain`、文件系统 | gpui、UI |
-| `wb-host` | `wb-domain`、`wb-store`、系统 API | gpui UI 组件 |
+| `wb-paths` | 标准库 / dirs | 业务快照、gpui、网络 |
+| `wb-store` | `wb-domain`、`wb-paths`、文件系统 | gpui、UI |
+| `wb-host` | `wb-domain`、`wb-paths`、系统 API | gpui UI 组件、`wb-store` |
 | `wb-agent` | domain / store / host | gpui |
-| `wb-hadron` | hadron-* / gpui-kit | 工作台快照写入 |
+| `wb-hadron` | hadron-* / gpui-kit；`portable-pty`、`chrono`、`tokio` 走工作区版本 | 工作台快照写入 |
 | `wb-asr` | 本地 ASR 运行时 | 界面 |
 | `wb-app` | 以上全部 + `gpui-kit` | — |
 

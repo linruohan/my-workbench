@@ -1,6 +1,6 @@
 //! Interactive terminal sessions backed by portable-pty (Windows ConPTY / Unix PTY).
 
-use portable_pty::{Child, MasterPty};
+use portable_pty::{Child, MasterPty, SlavePty};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,9 +20,10 @@ struct TerminalSession {
     shell: String,
     cwd: PathBuf,
     buffer: Arc<Mutex<String>>,
-    writer: Option<Box<dyn Write + Send>>,
+    writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
     child: Option<Box<dyn Child + Send>>,
     master: Option<Box<dyn MasterPty + Send>>,
+    slave: Option<Box<dyn SlavePty + Send>>,
     closed: bool,
 }
 

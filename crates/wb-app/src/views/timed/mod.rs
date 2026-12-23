@@ -16,10 +16,11 @@ use wb_domain::{
     EndMode, TIMED_TASK_MISS_GRACE_MS, TimedIntervalUnit, TimedRunOutcome, TimedRunRecord,
     TimedRunState, TimedSchedule, TimedSchedulePreset, TimedTask, create_timed_task_draft,
     format_local_day, format_timed_instant, is_timed_task_auto_due, is_timed_task_missed,
-    local_hour_minute, make_custom_schedule_ending, make_once_on_day, make_preset_schedule, now_ms,
+    local_hour_minute, make_custom_schedule_ending, make_once_on_day, make_preset_schedule,
     patch_timed_task, set_timed_task_enabled, timed_order_indices, timed_preset_label,
     timed_run_outcome_label, timed_run_state, timed_run_state_label, timed_schedule_label,
 };
+use wb_store::now_ms;
 
 mod chrome;
 mod composer;
@@ -263,7 +264,7 @@ impl TimedPane {
         }
         self.editing_id = None;
         self.composer_open = false;
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -274,7 +275,7 @@ impl TimedPane {
     }
 
     fn insert_new(&self, title: &str, command: &str, schedule: TimedSchedule) {
-        let task = create_timed_task_draft(Some(title), Some(command), Some(schedule), None);
+        let task = create_timed_task_draft(Some(title), Some(command), Some(schedule), now_ms());
         self.state.with_mut(|s| s.repo.upsert_timed_task(task));
     }
 

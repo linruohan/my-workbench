@@ -70,7 +70,7 @@ impl WorkbenchApp {
                 WorkbenchNavIcon::Project,
             )
             // 切到会话页时，高亮留给当前会话那一行。
-            .active(is_active && nav != AppNav::Agent)
+            .active(is_active && nav != AppNav::Session)
             .muted(offline);
             // 不可达的工作区不提供「+」（会在这条路径上建目录/拉守护进程）。
             if !offline {
@@ -97,7 +97,8 @@ impl WorkbenchApp {
                         WorkbenchNavIcon::Session,
                     )
                     .indent(true)
-                    .menu(session_menu(index, "active", false)),
+                    .muted(true)
+                    .menu(session_menu(index, "active", false, false)),
                 );
             }
             // 已打开的会话：按会话池顺序排列，前台那个高亮。
@@ -112,12 +113,17 @@ impl WorkbenchApp {
                         WorkbenchNavIcon::Session,
                     )
                     .indent(true)
-                    .active(nav == AppNav::Agent && Some(open_index) == self.active_session)
-                    .menu(session_menu(index, &session.session_id, false)),
+                    .active(nav == AppNav::Session && Some(open_index) == self.active_session)
+                    .menu(session_menu(
+                        index,
+                        &session.session_id,
+                        false,
+                        true,
+                    )),
                 );
             }
             let archived_ids = entry.archived_snapshot();
-            // 没打开、也没归档的会话：作为普通会话行显示，点一下就能打开。
+            // 没打开、也没归档的会话：灰显，点一下就能打开。
             for session in &entry.sessions {
                 if open_ids.contains(&session.id) || archived_ids.contains(&session.id) {
                     continue;
@@ -129,11 +135,11 @@ impl WorkbenchApp {
                         WorkbenchNavIcon::Session,
                     )
                     .indent(true)
-                    .menu(session_menu(index, &session.id, false)),
+                    .muted(true)
+                    .menu(session_menu(index, &session.id, false, false)),
                 );
             }
-            // 归档会话也直接平铺成普通会话行，不再有「已归档 (N)」分组行。
-            // 行样式与上面的会话完全一致，仅「更多」菜单里显示「取消归档」。
+            // 归档会话也直接平铺，灰显；「更多」菜单里显示「取消归档」。
             // 组头归档按钮切换是否显示这一组行。
             if entry.archived_open {
                 for session in &entry.sessions {
@@ -147,7 +153,13 @@ impl WorkbenchApp {
                             WorkbenchNavIcon::Session,
                         )
                         .indent(true)
-                        .menu(session_menu(index, &session.id, true)),
+                        .muted(true)
+                        .menu(session_menu(
+                            index,
+                            &session.id,
+                            true,
+                            false,
+                        )),
                     );
                 }
             }

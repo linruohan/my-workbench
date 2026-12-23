@@ -36,7 +36,7 @@ impl TasksPane {
             .with_mut(|s| s.repo.rename_tag(&id, title.trim()));
         if saved {
             self.editing_tag_id = None;
-            self.state.persist_if_dirty();
+            crate::state::persist_in_background(self.state.clone(), cx);
         }
         cx.notify();
     }
@@ -55,7 +55,7 @@ impl TasksPane {
         self.state.with_mut(|s| {
             s.repo.delete_tag(id);
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 

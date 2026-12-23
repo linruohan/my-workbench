@@ -16,7 +16,7 @@ pub(in crate::views::settings) fn skills_page(
     entity: WeakEntity<SettingsPane>,
     skills_msg: String,
 ) -> SettingPage {
-    SettingPage::new("技能")
+    SettingPage::new("工作台技能")
         .icon(Icon::new(IconName::Star))
         .group(
             SettingGroup::new().item(
@@ -46,7 +46,7 @@ pub(in crate::views::settings) fn skills_page(
                         .w_full()
                         .child(
                             div().text_sm().text_color(muted).child(
-                                "这里是工作台技能目录，给工作台工具和旧兼容路径用。座位自己的蜂群技能在上方 Hadron 技能列表里开关。目录本身或子目录内含 SKILL.md 时会被发现。",
+                                "这里是工作台技能目录，给工作台工具和旧兼容路径用。座位自己的蜂群技能在设置树的「座位技能」页开关。目录本身或子目录内含 SKILL.md 时会被发现。",
                             ),
                         )
                         .child(

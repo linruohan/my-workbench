@@ -4,8 +4,9 @@ use crate::state::AppState;
 use gpui_kit::*;
 use wb_domain::{
     NotificationKind, TimedRunOutcome, TimedRunRecord, TimedTask, build_timed_task_prompt,
-    create_id, format_timed_instant, mark_timed_task_ran, now_ms,
+    create_id, format_timed_instant, mark_timed_task_ran,
 };
+use wb_store::now_ms;
 
 /// 标记已跑并通知，再把提示词写进当前 Hadron 会话。
 pub fn fire_timed_task<T: 'static>(
@@ -38,7 +39,7 @@ pub fn fire_timed_task<T: 'static>(
         &command_preview,
         Some(&task.id),
     );
-    state.persist_if_dirty();
+    crate::state::persist_in_background(state.clone(), cx);
 
     if task.command.trim().is_empty() {
         return;
@@ -60,7 +61,7 @@ pub fn fire_timed_task<T: 'static>(
             "还没有可用的工作区，这次定时投递没有交给会话；先打开一个工作区即可。",
             Some(&task.id),
         );
-        state.persist_if_dirty();
+        crate::state::persist_in_background(state.clone(), cx);
         return;
     };
 
@@ -91,7 +92,7 @@ pub fn fire_timed_task<T: 'static>(
                     &format!("投递到 Hadron 会话失败：{err:#}"),
                     Some(&task_id),
                 );
-                state2.persist_if_dirty();
+                crate::state::persist_in_background(state2.clone(), cx);
             }
             on_done(this, cx);
         })
@@ -104,7 +105,7 @@ pub fn fire_timed_task<T: 'static>(
 ///
 /// 手动「跳过」与启动/定时 tick 的「错过太久自动推进」共用：两者都只推进到
 /// 下一次未来时点、留一条 `Skipped` 记录，并说明下次什么时候跑。
-pub fn skip_timed_task(state: &AppState, task: &TimedTask) {
+pub fn skip_timed_task<T: 'static>(state: &AppState, task: &TimedTask, cx: &mut Context<T>) {
     let now = now_ms();
     let updated = mark_timed_task_ran(task, now);
     let body = match updated.next_run_at {
@@ -126,5 +127,5 @@ pub fn skip_timed_task(state: &AppState, task: &TimedTask) {
         &body,
         Some(&task.id),
     );
-    state.persist_if_dirty();
+    crate::state::persist_in_background(state.clone(), cx);
 }

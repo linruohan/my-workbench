@@ -41,7 +41,6 @@ impl TerminalRegistry {
             .slave
             .spawn_command(cmd)
             .map_err(|e| anyhow::anyhow!("无法在 PTY 中启动 shell：{e}"))?;
-        drop(pair.slave);
         let mut reader = pair
             .master
             .try_clone_reader()
@@ -50,11 +49,13 @@ impl TerminalRegistry {
             .master
             .take_writer()
             .map_err(|e| anyhow::anyhow!("无法写入 PTY：{e}"))?;
+        let writer = Arc::new(Mutex::new(writer));
         let id = Uuid::new_v4().to_string();
         let buffer = Arc::new(Mutex::new(String::new()));
         let pump_buf = buffer.clone();
+        let pump_writer = writer.clone();
         let pump_id = id.clone();
-        thread::spawn(move || pump_term(pump_id, &mut reader, pump_buf));
+        thread::spawn(move || pump_term(pump_id, &mut reader, pump_buf, pump_writer));
         thread::sleep(Duration::from_millis(120));
         let mut map = self.inner.lock().unwrap();
         map.insert(
@@ -66,6 +67,7 @@ impl TerminalRegistry {
                 writer: Some(writer),
                 child: Some(child),
                 master: Some(pair.master),
+                slave: Some(pair.slave),
                 closed: false,
             },
         );
@@ -93,6 +95,7 @@ impl TerminalRegistry {
                 writer: None,
                 child: None,
                 master: None,
+                slave: None,
                 closed: true,
             },
         );

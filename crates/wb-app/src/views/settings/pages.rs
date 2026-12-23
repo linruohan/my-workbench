@@ -1,4 +1,4 @@
-//! 设置页组装、工具目录引导与合并进 Hadron 的固定页。
+//! 设置页组装与工具目录引导。
 
 use super::about::about_page;
 use super::data_page::data_page;
@@ -137,7 +137,7 @@ impl SettingsPane {
         }
         cx.notify();
     }
-    /// 按页签 id 切换工作台设置页（供 hadron 设置导航调用）。
+    /// 按页签 id 切换工作台设置页（供宿主设置树调用）。
     pub(crate) fn select_settings_page(&mut self, tab_id: &str, cx: &mut Context<Self>) {
         let Some(page_ix) = WORKBENCH_SETTINGS_TABS
             .iter()
@@ -157,52 +157,6 @@ impl SettingsPane {
         cx.notify();
     }
 
-    /// 渲染工作台设置的某个固定页面（不影响当前选中页），用于合并进 hadron 内置页。
-    ///
-    /// 页面组件本身是「填满父容器」的布局，放进 hadron 的滚动区时必须给定高度，
-    /// 否则会被压成 0 高；页面内容超出时在块内滚动。
-    pub(super) fn render_fixed_page(
-        &self,
-        page: &'static str,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let (id, state, height) = match page {
-            "appearance" => (
-                "wb-settings-merged-appearance",
-                &self.appearance_state,
-                640.,
-            ),
-            "model" => ("wb-settings-merged-model", &self.model_state, 760.),
-            _ => ("wb-settings-merged-skills", &self.skills_state, 640.),
-        };
-        div()
-            .w_full()
-            .h(px(height))
-            .child(
-                Settings::new(id)
-                    .sidebar_width(px(0.))
-                    .sidebar_size_range(px(0.)..px(0.))
-                    .state(state)
-                    .with_group_variant(GroupBoxVariant::Fill)
-                    .pages(self.pages(cx)),
-            )
-            .into_any_element()
-    }
-
-    /// 生成注入给 hadron 设置的内容：外观、技能分别并进对应内置页。
-    pub(crate) fn merged_injected_settings(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> wb_hadron::app::InjectedWorkbenchSettings {
-        wb_hadron::app::InjectedWorkbenchSettings {
-            page: None,
-            merged: vec![
-                ("appearance", self.render_fixed_page("appearance", cx)),
-                ("skills", self.render_fixed_page("skills", cx)),
-            ],
-        }
-    }
-
     pub(super) fn pages(&self, cx: &mut Context<Self>) -> Vec<SettingPage> {
         let state = self.state.clone();
         let entity = cx.weak_entity();
@@ -214,10 +168,16 @@ impl SettingsPane {
             personality: self.personality.clone(),
             memory_input: self.memory_input.clone(),
             plugins_dirs: self.plugins_dirs.clone(),
-            mcp_json: self.mcp_json.clone(),
-            subagents_json: self.subagents_json.clone(),
-            hooks_json: self.hooks_json.clone(),
-            agent_json_msg: self.agent_json_msg.clone(),
+            mcp_name: self.mcp_name.clone(),
+            mcp_command: self.mcp_command.clone(),
+            mcp_url: self.mcp_url.clone(),
+            mcp_args: self.mcp_args.clone(),
+            sub_name: self.sub_name.clone(),
+            sub_desc: self.sub_desc.clone(),
+            sub_prompt: self.sub_prompt.clone(),
+            hook_event: self.hook_event.clone(),
+            hook_title: self.hook_title.clone(),
+            ext_msg: self.ext_msg.clone(),
             skills_msg: self.skills_msg.clone(),
         };
 

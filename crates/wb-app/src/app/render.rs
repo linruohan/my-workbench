@@ -48,42 +48,20 @@ impl Render for WorkbenchApp {
         let main_view = match content_nav {
             AppNav::Timed => self.timed.clone().into_any_element(),
             AppNav::Knowledge => self.knowledge.clone().into_any_element(),
-            // Agent 主区：有工作区时是 hadron 聊天区（上方一条会话标签栏，可并行切换）；
-            // 没有工作区时显示「新建工作区」空态。
-            AppNav::Agent => {
+            // 会话主区：有工作区时直接铺 hadron 聊天区，切换会话走左栏工作区列表。
+            AppNav::Session => {
                 if self.workspaces.iter().all(|entry| entry.offline) {
                     empty_workspace_state(cx).into_any_element()
                 } else if self.open_sessions.is_empty() {
                     no_session_state(cx).into_any_element()
                 } else {
-                    let tabs: Vec<(String, bool, bool)> = self
-                        .open_sessions
-                        .iter()
-                        .enumerate()
-                        .map(|(index, session)| {
-                            (
-                                session.label.clone(),
-                                Some(index) == self.active_session,
-                                session.session_id != "active",
-                            )
+                    self.active_session_chamber()
+                        .map(|chamber| {
+                            chamber.update(cx, |chamber, cx| {
+                                chamber.render_chat_surface(window, cx).into_any_element()
+                            })
                         })
-                        .collect();
-                    let tab_bar = crate::session_tabs::session_tab_bar(&tabs, cx);
-                    let chat = self.active_session_chamber().map(|chamber| {
-                        chamber.update(cx, |chamber, cx| {
-                            chamber.render_chat_surface(window, cx).into_any_element()
-                        })
-                    });
-                    v_flex()
-                        .size_full()
-                        .child(tab_bar)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_h_0()
-                                .when_some(chat, |col, chat| col.child(chat)),
-                        )
-                        .into_any_element()
+                        .unwrap_or_else(|| no_session_state(cx).into_any_element())
                 }
             }
             _ => self.tasks.clone().into_any_element(),
@@ -108,7 +86,7 @@ impl Render for WorkbenchApp {
             .on_action(cx.listener(|this, _: &FocusCapture, window, cx| {
                 let nav = this.state.with(|s| s.nav);
                 match nav {
-                    AppNav::Agent => {
+                    AppNav::Session => {
                         this.focus_chat(window, cx);
                     }
                     AppNav::Today
@@ -150,7 +128,7 @@ impl Render for WorkbenchApp {
                         });
                         // 设置浮层打开时，主区按“打开前的页面”决定页头。
                         let hide_page_bar =
-                            matches!(content_nav, AppNav::Knowledge | AppNav::Agent);
+                            matches!(content_nav, AppNav::Knowledge | AppNav::Session);
                         let page_header = if hide_page_bar {
                             None
                         } else if content_nav == AppNav::Timed {
@@ -188,7 +166,7 @@ impl Render for WorkbenchApp {
                                         }),
                                 )
                             })
-                            // 无页头的页面（Agent / 知识库）把录音提示浮在右上角：
+                            // 无页头的页面（会话 / 知识库）把录音提示浮在右上角：
                             // 绝对定位不参与布局，录音时不会把聊天区挤下去。
                             .when(hide_page_bar && ptt_held, |col| {
                                 col.child(
@@ -203,7 +181,7 @@ impl Render for WorkbenchApp {
 
                         let entity = entity.clone();
                         let right_collapsed = self.right_collapsed;
-                        let show_right = content_nav == AppNav::Agent;
+                        let show_right = content_nav == AppNav::Session;
                         // 右侧栏内容：展开态是 hadron 右栏（终端/文件/Git/Mission/可视化），
                         // 收起态只留一条窄条与展开按钮，保证随时能收放。
                         let rail_panel = if !show_right {

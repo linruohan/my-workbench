@@ -12,9 +12,10 @@
 //! - 删除靠墓碑传播：合并前先并两边墓碑，再剔除已删实体。
 //! - 顺序字段（今日顺序、看板列顺序）取并集，本地顺序优先，远端新增追加在后。
 
+use crate::now_ms;
 use crate::snapshot::WorkbenchSnapshot;
 use std::collections::{HashMap, HashSet};
-use wb_domain::{Project, now_ms};
+use wb_domain::Project;
 
 /// 一次合并做了什么。`conflicts` 是 `"task:<id>"` 这样的条目，供界面列清单。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

@@ -76,7 +76,7 @@ fn load_prefs_unlocked() -> Result<AppPrefs> {
 /// instead of trampling the (possibly recoverable) original.
 fn quarantine_prefs(path: &Path) -> Result<PathBuf> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let mut dest = dir.join(format!("prefs.corrupt-{stamp}.json"));
     let mut n = 1usize;
     while dest.exists() {

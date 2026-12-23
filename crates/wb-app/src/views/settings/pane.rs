@@ -20,77 +20,19 @@ impl SettingsPane {
                 .placeholder("插件目录，多个用 ; 分隔")
                 .default_value(plugins_val)
         });
-        let (mcp_val, sub_val, hooks_val) = state.with(|s| {
-            (
-                serde_json::to_string_pretty(&s.prefs.agent.mcp_servers)
-                    .unwrap_or_else(|_| "[]".into()),
-                serde_json::to_string_pretty(&s.prefs.agent.subagents)
-                    .unwrap_or_else(|_| "[]".into()),
-                serde_json::to_string_pretty(&s.prefs.agent.hooks).unwrap_or_else(|_| "[]".into()),
-            )
-        });
-        let mcp_json = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("MCP 服务器 JSON 数组")
-                .default_value(mcp_val)
-        });
-        let subagents_json = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("子智能体 JSON 数组")
-                .default_value(sub_val)
-        });
-        let hooks_json = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Hooks JSON 数组")
-                .default_value(hooks_val)
-        });
+        let mcp_name = cx.new(|cx| InputState::new(window, cx).placeholder("MCP 名称"));
+        let mcp_command =
+            cx.new(|cx| InputState::new(window, cx).placeholder("stdio command，例如 npx"));
+        let mcp_url =
+            cx.new(|cx| InputState::new(window, cx).placeholder("HTTP url，可与 command 二选一"));
+        let mcp_args = cx.new(|cx| InputState::new(window, cx).placeholder("参数，空格分隔"));
+        let sub_name = cx.new(|cx| InputState::new(window, cx).placeholder("子智能体名称"));
+        let sub_desc = cx.new(|cx| InputState::new(window, cx).placeholder("说明"));
+        let sub_prompt = cx.new(|cx| InputState::new(window, cx).placeholder("提示词"));
+        let hook_event =
+            cx.new(|cx| InputState::new(window, cx).placeholder("事件，例如 task_complete"));
+        let hook_title = cx.new(|cx| InputState::new(window, cx).placeholder("钩子标题"));
         let settings_state = cx.new(|cx| SettingsState::new(window, cx));
-        // 合并进 hadron 内置页的固定页状态：外观 / 技能 / 模型。
-        let appearance_ix = WORKBENCH_SETTINGS_TABS
-            .iter()
-            .position(|(id, _, _)| *id == "appearance")
-            .unwrap_or(1);
-        let skills_ix = WORKBENCH_SETTINGS_TABS
-            .iter()
-            .position(|(id, _, _)| *id == "skills")
-            .unwrap_or(7);
-        let model_ix = WORKBENCH_SETTINGS_TABS
-            .iter()
-            .position(|(id, _, _)| *id == "model")
-            .unwrap_or(6);
-        let appearance_state = cx.new(|cx| {
-            let mut state = SettingsState::new(window, cx);
-            state.set_selected_index(
-                SelectIndex {
-                    page_ix: appearance_ix,
-                    group_ix: None,
-                },
-                cx,
-            );
-            state
-        });
-        let skills_state = cx.new(|cx| {
-            let mut state = SettingsState::new(window, cx);
-            state.set_selected_index(
-                SelectIndex {
-                    page_ix: skills_ix,
-                    group_ix: None,
-                },
-                cx,
-            );
-            state
-        });
-        let model_state = cx.new(|cx| {
-            let mut state = SettingsState::new(window, cx);
-            state.set_selected_index(
-                SelectIndex {
-                    page_ix: model_ix,
-                    group_ix: None,
-                },
-                cx,
-            );
-            state
-        });
         let font_count = 0;
         // Speech models are scanned after the window is up: hashing a few
         // hundred megabytes here would delay every cold start.
@@ -106,13 +48,16 @@ impl SettingsPane {
             memory_input,
             plugins_dirs,
             personality,
-            mcp_json,
-            subagents_json,
-            hooks_json,
+            mcp_name,
+            mcp_command,
+            mcp_url,
+            mcp_args,
+            sub_name,
+            sub_desc,
+            sub_prompt,
+            hook_event,
+            hook_title,
             settings_state,
-            appearance_state,
-            skills_state,
-            model_state,
             font_count,
             fonts_ready: false,
             speech_msg,
@@ -127,7 +72,7 @@ impl SettingsPane {
             tool_filter: tools_ui::ToolListFilter::All,
             tools_busy: false,
             tools_started: false,
-            agent_json_msg: String::new(),
+            ext_msg: String::new(),
             data_msg: String::new(),
             sync_msg: String::new(),
             skills_msg: String::new(),

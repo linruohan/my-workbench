@@ -137,7 +137,7 @@ impl TasksPane {
                     s.active_project_id = Some(project.id);
                     s.active_tag_id = None;
                 });
-                self.state.persist_if_dirty();
+                crate::state::persist_in_background(self.state.clone(), cx);
                 cx.notify();
                 true
             }
@@ -220,7 +220,7 @@ impl TasksPane {
                 s.selected_task_id = None;
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 }

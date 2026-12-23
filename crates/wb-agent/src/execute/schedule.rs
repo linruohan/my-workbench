@@ -168,7 +168,8 @@ pub(super) fn dispatch(
                 };
                 make_preset_schedule(preset, at_time)
             };
-            let task = create_timed_task_draft(Some(title), Some(command), Some(schedule), None);
+            let task =
+                create_timed_task_draft(Some(title), Some(command), Some(schedule), now_ms());
             let id = task.id.clone();
             let label = task.title.clone();
             repo.upsert_timed_task(task);

@@ -88,7 +88,7 @@ impl TasksPane {
                 self.state.with_mut(|s| s.repo.set_board_order(lane, ids));
             }
         }
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 }

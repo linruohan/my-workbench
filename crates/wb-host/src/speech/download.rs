@@ -32,9 +32,8 @@ pub fn speech_ensure_models_with(
         return speech_status(&engine);
     }
 
-    let proxy = wb_store::load_prefs()
-        .ok()
-        .and_then(|p| p.http_proxy)
+    let proxy = crate::host_runtime_prefs()
+        .http_proxy
         .filter(|p| !p.trim().is_empty());
     let mut builder = reqwest::blocking::Client::builder()
         // No total deadline: a 240 MB model on a slow link legitimately takes

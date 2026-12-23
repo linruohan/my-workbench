@@ -1,0 +1,11 @@
+[package]
+name = "wb-paths"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Workbench data-directory resolution shared by store and host"
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true

@@ -4,11 +4,11 @@ use crate::TimedSchedulePreset;
 
 #[test]
 fn groups_planner_by_day() {
-    let mut a = create_task_draft("a", None, None, Some(1));
+    let mut a = create_task_draft("a", None, None, 1);
     a.due_day = Some("2026-01-02".into());
-    let mut b = create_task_draft("b", None, None, Some(2));
+    let mut b = create_task_draft("b", None, None, 2);
     b.due_day = Some("2026-01-01".into());
-    let mut c = create_task_draft("c", None, None, Some(3));
+    let mut c = create_task_draft("c", None, None, 3);
     c.due_day = Some("2026-01-01".into());
     let sorted: Vec<Task> = select_planner_tasks(&[a.clone(), b.clone(), c.clone()])
         .into_iter()
@@ -38,7 +38,7 @@ fn timer_sleep_gap_only_credits_one_tick() {
 
 #[test]
 fn today_member_overdue() {
-    let mut t = create_task_draft("x", None, None, Some(1));
+    let mut t = create_task_draft("x", None, None, 1);
     t.due_day = Some("2020-01-01".into());
     assert!(is_today_member(&t, "2026-01-01"));
     t.is_done = true;
@@ -47,7 +47,7 @@ fn today_member_overdue() {
 
 #[test]
 fn normalize_prefers_plan_time_over_day() {
-    let mut task = create_task_draft("x", None, None, Some(1));
+    let mut task = create_task_draft("x", None, None, 1);
     task.due_day = Some("2026-01-02".into());
     task.due_with_time = Some(1_700_000_000_000);
     task.deadline_day = Some("2026-01-03".into());
@@ -61,8 +61,8 @@ fn normalize_prefers_plan_time_over_day() {
 
 #[test]
 fn advance_daily_repeat_reopens() {
-    let mut t = create_task_draft("日报", None, None, Some(1_700_000_000_000));
-    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+    let mut t = create_task_draft("日报", None, None, 1_700_000_000_000);
+    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily), 1_700_000_000_000).unwrap();
     t.due_with_time = Some(1_700_000_000_000);
     t.remind_at = Some(1_700_000_000_000 - 10 * 60_000);
     assert!(try_advance_repeat(&mut t, 1_700_000_000_000));
@@ -78,8 +78,8 @@ fn late_completion_advances_past_today() {
     let day = 24 * 60 * 60 * 1000i64;
     let planned = 1_700_000_000_000i64;
     let now = planned + 7 * day;
-    let mut t = create_task_draft("日报", None, None, Some(planned));
-    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+    let mut t = create_task_draft("日报", None, None, planned);
+    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily), planned).unwrap();
     t.due_with_time = Some(planned);
     assert!(try_advance_repeat(&mut t, now));
     let next = t.due_with_time.expect("next occurrence");
@@ -98,8 +98,8 @@ fn midnight_repeat_stays_timed() {
     let day = 24 * 60 * 60 * 1000i64;
     let planned = crate::date::at_local_time("2026-01-02", 0, 0).expect("local midnight");
     let now = planned + 1;
-    let mut t = create_task_draft("零点任务", None, None, Some(planned));
-    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+    let mut t = create_task_draft("零点任务", None, None, planned);
+    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily), planned).unwrap();
     t.due_with_time = Some(planned);
     assert!(try_advance_repeat(&mut t, now));
     let next = t.due_with_time.expect("下一次仍应带时刻");
@@ -114,8 +114,8 @@ fn early_completion_keeps_schedule_anchor() {
     let day = 24 * 60 * 60 * 1000i64;
     let planned = 1_700_000_000_000i64;
     let now = planned - 6 * 60 * 60 * 1000;
-    let mut t = create_task_draft("日报", None, None, Some(planned));
-    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily)).unwrap();
+    let mut t = create_task_draft("日报", None, None, planned);
+    set_task_repeat_preset(&mut t, Some(TimedSchedulePreset::Daily), planned).unwrap();
     t.due_with_time = Some(planned);
     assert!(try_advance_repeat(&mut t, now));
     let next = t.due_with_time.expect("next occurrence");
@@ -129,13 +129,13 @@ fn calendar_buckets_overdue_and_columns() {
         "2026-11-22".into(),
         "2026-11-23".into(),
     ];
-    let mut overdue = create_task_draft("旧", None, None, Some(1));
+    let mut overdue = create_task_draft("旧", None, None, 1);
     overdue.due_day = Some("2026-11-20".into());
-    let mut today = create_task_draft("今", None, None, Some(2));
+    let mut today = create_task_draft("今", None, None, 2);
     today.due_day = Some("2026-11-21".into());
-    let mut later = create_task_draft("后", None, None, Some(3));
+    let mut later = create_task_draft("后", None, None, 3);
     later.due_day = Some("2026-11-23".into());
-    let mut far = create_task_draft("远", None, None, Some(4));
+    let mut far = create_task_draft("远", None, None, 4);
     far.due_day = Some("2026-12-01".into());
     let (ov, buckets) = bucket_tasks_for_calendar(&[overdue, today, later, far], &cols);
     assert_eq!(ov.len(), 1);
@@ -149,7 +149,7 @@ fn calendar_buckets_overdue_and_columns() {
 
 #[test]
 fn plan_chip_and_overdue_use_plan_day() {
-    let mut task = create_task_draft("写报告", None, None, Some(1));
+    let mut task = create_task_draft("写报告", None, None, 1);
     task.due_day = Some("2026-11-22".into());
     assert_eq!(
         format_plan_chip(&task, "2026-11-22").as_deref(),
@@ -175,10 +175,10 @@ fn plan_chip_and_overdue_use_plan_day() {
 
 #[test]
 fn child_counts_and_spent_label() {
-    let parent = create_task_draft("父", None, None, Some(1));
-    let mut done = create_task_draft("甲", None, Some(&parent.id), Some(2));
+    let parent = create_task_draft("父", None, None, 1);
+    let mut done = create_task_draft("甲", None, Some(&parent.id), 2);
     done.is_done = true;
-    let open = create_task_draft("乙", None, Some(&parent.id), Some(3));
+    let open = create_task_draft("乙", None, Some(&parent.id), 3);
     let open_id = open.id.clone();
     let tasks = [parent.clone(), done, open];
     assert_eq!(task_child_counts(&tasks, &parent.id), (1, 2));
@@ -191,11 +191,11 @@ fn child_counts_and_spent_label() {
 
 #[test]
 fn child_index_matches_per_row_counts() {
-    let parent = create_task_draft("父", None, None, Some(1));
-    let mut done = create_task_draft("甲", None, Some(&parent.id), Some(2));
+    let parent = create_task_draft("父", None, None, 1);
+    let mut done = create_task_draft("甲", None, Some(&parent.id), 2);
     done.is_done = true;
-    let later = create_task_draft("乙", None, Some(&parent.id), Some(3));
-    let orphan = create_task_draft("丙", None, None, Some(4));
+    let later = create_task_draft("乙", None, Some(&parent.id), 3);
+    let orphan = create_task_draft("丙", None, None, 4);
     let tasks = [parent.clone(), later, done, orphan];
 
     let index = child_index(&tasks);
@@ -216,11 +216,11 @@ fn child_index_matches_per_row_counts() {
 
 #[test]
 fn today_selection_follows_manual_order_then_created_at() {
-    let mut a = create_task_draft("a", None, None, Some(1));
+    let mut a = create_task_draft("a", None, None, 1);
     a.due_day = Some("2026-11-22".into());
-    let mut b = create_task_draft("b", None, None, Some(2));
+    let mut b = create_task_draft("b", None, None, 2);
     b.due_day = Some("2026-11-22".into());
-    let mut c = create_task_draft("c", None, None, Some(3));
+    let mut c = create_task_draft("c", None, None, 3);
     c.due_day = Some("2026-11-22".into());
     let tasks = vec![a.clone(), b.clone(), c.clone()];
     let order = vec![c.id.clone(), a.id.clone()];
@@ -234,9 +234,9 @@ fn today_selection_follows_manual_order_then_created_at() {
 
 #[test]
 fn repeat_preset_keeps_existing_clock() {
-    let mut task = create_task_draft("日报", None, None, Some(1));
+    let mut task = create_task_draft("日报", None, None, 1);
     task.due_with_time = crate::date::at_local_time("2026-11-22", 18, 30);
-    set_task_repeat_preset(&mut task, Some(TimedSchedulePreset::Daily)).unwrap();
+    set_task_repeat_preset(&mut task, Some(TimedSchedulePreset::Daily), 1).unwrap();
     let schedule = parse_repeat_schedule(task.repeat_cfg_id.as_deref().unwrap()).unwrap();
     match schedule {
         TimedSchedule::Preset { at_time, .. } => assert_eq!(at_time, "18:30"),
@@ -248,11 +248,11 @@ fn repeat_preset_keeps_existing_clock() {
 #[test]
 fn day_schedule_splits_all_day_and_hours() {
     let day = "2026-11-21";
-    let mut all = create_task_draft("整天", None, None, Some(1));
+    let mut all = create_task_draft("整天", None, None, 1);
     all.due_day = Some(day.into());
-    let mut timed = create_task_draft("开会", None, None, Some(2));
+    let mut timed = create_task_draft("开会", None, None, 2);
     timed.due_with_time = crate::date::at_local_time(day, 10, 30);
-    let mut early = create_task_draft("早", None, None, Some(3));
+    let mut early = create_task_draft("早", None, None, 3);
     early.due_with_time = crate::date::at_local_time(day, 3, 0);
     let (ad, hours) = bucket_tasks_for_day_schedule(&[all, timed, early], day);
     assert_eq!(ad.len(), 1);

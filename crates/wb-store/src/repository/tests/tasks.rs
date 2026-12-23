@@ -4,7 +4,7 @@ use wb_domain::{TimedSchedulePreset, create_task_draft, set_task_repeat_preset};
 #[test]
 fn upsert_clears_plan_day_when_time_is_set() {
     let mut repo = MemoryWorkbenchRepository::new();
-    let mut task = create_task_draft("互斥", None, None, Some(1));
+    let mut task = create_task_draft("互斥", None, None, 1);
     task.due_day = Some("2026-01-02".into());
     task.due_with_time = Some(1_700_000_000_000);
     task.deadline_day = Some("2026-01-03".into());
@@ -20,8 +20,13 @@ fn upsert_clears_plan_day_when_time_is_set() {
 #[test]
 fn complete_repeat_task_rolls_forward() {
     let mut repo = MemoryWorkbenchRepository::new();
-    let mut task = create_task_draft("日报", None, None, Some(1_700_000_000_000));
-    set_task_repeat_preset(&mut task, Some(TimedSchedulePreset::Daily)).unwrap();
+    let mut task = create_task_draft("日报", None, None, 1_700_000_000_000);
+    set_task_repeat_preset(
+        &mut task,
+        Some(TimedSchedulePreset::Daily),
+        1_700_000_000_000,
+    )
+    .unwrap();
     task.due_with_time = Some(1_700_000_000_000);
     let id = task.id.clone();
     repo.upsert_task(task);

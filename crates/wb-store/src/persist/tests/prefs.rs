@@ -1,7 +1,7 @@
 //! 偏好对端合并、主题文件与数据目录。
 
 use super::super::*;
-use crate::paths::ensure_data_dir;
+use crate::ensure_data_dir;
 use wb_domain::prefs::VoicePrefs;
 
 #[test]

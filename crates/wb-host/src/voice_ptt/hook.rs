@@ -45,9 +45,7 @@ fn run_capslock_hook() -> Result<()> {
                     let spawned = thread::Builder::new()
                         .name("wb-voice-open".into())
                         .spawn(|| {
-                            let device = wb_store::load_prefs()
-                                .ok()
-                                .and_then(|prefs| prefs.voice.input_device);
+                            let device = crate::host_runtime_prefs().voice_input_device;
                             open_input(device);
                         });
                     if spawned.is_err() {

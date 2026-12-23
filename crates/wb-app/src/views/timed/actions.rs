@@ -109,7 +109,7 @@ impl TimedPane {
         let Some(task) = task else {
             return;
         };
-        skip_timed_task(&self.state, &task);
+        skip_timed_task(&self.state, &task, cx);
         cx.notify();
     }
 
@@ -128,7 +128,7 @@ impl TimedPane {
             self.open_id = None;
         }
         self.state.with_mut(|s| s.repo.delete_timed_task(id));
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -140,7 +140,7 @@ impl TimedPane {
                 s.repo.upsert_timed_task(task);
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -158,7 +158,7 @@ impl TimedPane {
         });
         let skipped = !missed.is_empty();
         for task in missed {
-            skip_timed_task(&self.state, &task);
+            skip_timed_task(&self.state, &task, cx);
         }
         let due: Vec<_> = self.state.with(|s| {
             s.repo

@@ -1,5 +1,6 @@
 use super::*;
-use wb_domain::{TombstoneKind, now_ms};
+use crate::now_ms;
+use wb_domain::TombstoneKind;
 
 #[test]
 fn remote_stale_task_stays_deleted() {

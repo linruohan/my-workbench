@@ -24,7 +24,7 @@ impl MemoryWorkbenchRepository {
     }
 
     pub fn create_task(&mut self, title: &str, project_id: Option<&str>) -> Task {
-        let task = create_task_draft(title, project_id, None, None);
+        let task = create_task_draft(title, project_id, None, now_ms());
         self.upsert_task(task.clone());
         task
     }

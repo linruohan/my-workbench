@@ -23,7 +23,11 @@ impl WorkbenchApp {
                     .update(cx, |tasks, cx| tasks.open_project_dialog(window, cx));
             }
             crate::app::nav::WorkbenchNavAction::View(AppNav::Settings) => {
-                self.set_nav(AppNav::Settings, cx);
+                // 打开设置会把磁盘配置同步进所有 Chamber。点击来自 Chamber 自己的
+                // 导航回调时，必须等这次借用返回后再 `chamber.update`。
+                cx.defer_in(window, |this, _, cx| {
+                    this.set_nav(AppNav::Settings, cx);
+                });
             }
             crate::app::nav::WorkbenchNavAction::AddWorkspace => {
                 // 目录选择回调拿不到 window，先存下结果，等渲染时再延后激活。
@@ -124,6 +128,15 @@ impl WorkbenchApp {
                     entry.delete_session(&session_id);
                 }
                 cx.notify();
+            }
+            crate::app::nav::WorkbenchNavAction::CloseSession {
+                workspace,
+                session_id,
+            } => {
+                if workspace >= self.workspaces.len() || session_id == "active" {
+                    return;
+                }
+                self.close_session_if_open(workspace, &session_id, cx);
             }
             crate::app::nav::WorkbenchNavAction::Workspace(index) => {
                 self.activate_workspace(index, None, window, cx);

@@ -89,7 +89,7 @@ pub(in crate::persist) fn copy_core_with_manifest(src: &Path, dest: &Path) -> Re
     let copied = files.len();
     let manifest = BackupManifest {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        created_at: wb_domain::now_ms(),
+        created_at: crate::now_ms(),
         files,
     };
     let json = serde_json::to_string_pretty(&manifest).context("序列化备份清单失败")?;
@@ -142,7 +142,7 @@ pub(super) fn is_backup_entry_name(name: &str) -> bool {
 /// Returns the destination directory.
 pub fn backup_core_data() -> Result<PathBuf> {
     let src = ensure_data_dir()?;
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let dest = src
         .join(EXPORTS_DIR)
         .join(format!("my-workbench-backup-{stamp}"));
@@ -153,7 +153,7 @@ pub fn backup_core_data() -> Result<PathBuf> {
 /// Copy core JSON files into `dest_parent/my-workbench-backup-<stamp>/`.
 pub fn backup_core_data_to(dest_parent: &Path) -> Result<PathBuf> {
     let src = ensure_data_dir()?;
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let dest = dest_parent.join(format!("my-workbench-backup-{stamp}"));
     copy_core_with_manifest(&src, &dest)?;
     Ok(dest)
@@ -165,7 +165,7 @@ pub(in crate::persist) fn maybe_daily_backup(src: &Path, prefix: &str) -> Result
         return Ok(());
     }
     let dir = src.parent().unwrap_or_else(|| Path::new("."));
-    let stamp = wb_domain::format_local_day(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_day(crate::now_ms());
     let backup = dir.join(format!("{prefix}{stamp}.json"));
     if backup.exists() {
         return Ok(());

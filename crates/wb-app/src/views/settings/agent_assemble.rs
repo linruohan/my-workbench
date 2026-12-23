@@ -20,21 +20,38 @@ pub(super) fn agent_pages(
         personality,
         memory_input,
         plugins_dirs,
-        mcp_json,
-        subagents_json,
-        hooks_json,
-        agent_json_msg,
+        mcp_name,
+        mcp_command,
+        mcp_url,
+        mcp_args,
+        sub_name,
+        sub_desc,
+        sub_prompt,
+        hook_event,
+        hook_title,
+        ext_msg,
         skills_msg,
     } = form;
+    let drafts = super::ext_pages::ExtDrafts {
+        mcp_name,
+        mcp_command,
+        mcp_url,
+        mcp_args,
+        sub_name,
+        sub_desc,
+        sub_prompt,
+        hook_event,
+        hook_title,
+    };
     let model_entity = entity.clone();
     let persona_entity = entity.clone();
     let memory_entity = entity.clone();
     let memory_state = state.clone();
     let dirs_entity = entity.clone();
-    let json_entity = entity.clone();
+    let ext_entity = entity.clone();
+    let ext_state = state.clone();
     let skills_state = state.clone();
     let skills_entity = entity.clone();
-    let _ = state;
     vec![
         in_section(model_page(model_entity), "模型"),
         in_section(
@@ -140,23 +157,25 @@ pub(super) fn agent_pages(
             "会话扩展",
         ),
         in_section(
-            subagents_page(
-                subagents_json.clone(),
-                json_entity.clone(),
-                agent_json_msg.clone(),
+            super::ext_pages::subagents_page(
+                ext_state.clone(),
+                &drafts,
+                ext_entity.clone(),
+                ext_msg.clone(),
             ),
             "会话扩展",
         ),
         in_section(
-            mcp_page(
-                mcp_json.clone(),
-                json_entity.clone(),
-                agent_json_msg.clone(),
+            super::ext_pages::mcp_page(
+                ext_state.clone(),
+                &drafts,
+                ext_entity.clone(),
+                ext_msg.clone(),
             ),
             "会话扩展",
         ),
         in_section(
-            hooks_page(hooks_json.clone(), json_entity, agent_json_msg),
+            super::ext_pages::hooks_page(ext_state, &drafts, ext_entity, ext_msg),
             "会话扩展",
         ),
     ]

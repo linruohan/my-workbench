@@ -1,3 +1,5 @@
+//! Shared data-directory resolution for the workbench.
+
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};

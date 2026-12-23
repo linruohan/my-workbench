@@ -9,7 +9,7 @@ fn bench_snapshot_export_and_serialize_5000() {
     let mut created = 0i64;
     for i in 0..5000 {
         created += 1;
-        let mut task = create_task_draft(&format!("任务 {i}"), None, None, Some(created));
+        let mut task = create_task_draft(&format!("任务 {i}"), None, None, created);
         task.due_day = Some("2026-12-11".into());
         if i % 10 == 0 {
             task.is_done = true;
@@ -58,7 +58,7 @@ fn bench_tombstones_at_cap() {
     let mut created = 0i64;
     for i in 0..5000 {
         created += 1;
-        let mut task = create_task_draft(&format!("任务 {i}"), None, None, Some(created));
+        let mut task = create_task_draft(&format!("任务 {i}"), None, None, created);
         task.due_day = Some("2026-12-11".into());
         repo.upsert_task(task);
     }

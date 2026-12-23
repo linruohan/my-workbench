@@ -16,8 +16,9 @@ use gpui_kit::*;
 use wb_domain::{
     INBOX_PROJECT_ID, ReminderOptionId, SchedulePatch, Task, TimedSchedulePreset,
     apply_schedule_patch, at_local_time, create_task_draft, milliseconds_diff_to_remind_option,
-    now_ms, remind_option_label, set_task_repeat_preset, shift_remind_at, task_repeat_preset,
+    remind_option_label, set_task_repeat_preset, shift_remind_at, task_repeat_preset,
 };
+use wb_store::now_ms;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TaskStatus {

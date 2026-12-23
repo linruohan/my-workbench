@@ -6,28 +6,143 @@ use gpui_kit::*;
 use wb_host::{list_skills, path_is_within, paths_equal};
 
 impl SettingsPane {
-    pub(super) fn save_agent_json(&mut self, cx: &mut Context<Self>) {
-        let mcp_raw = self.mcp_json.read(cx).value().to_string();
-        let sub_raw = self.subagents_json.read(cx).value().to_string();
-        let hooks_raw = self.hooks_json.read(cx).value().to_string();
-        let mcp: Result<Vec<serde_json::Value>, _> = serde_json::from_str(mcp_raw.trim());
-        let subs: Result<Vec<serde_json::Value>, _> = serde_json::from_str(sub_raw.trim());
-        let hooks: Result<Vec<serde_json::Value>, _> = serde_json::from_str(hooks_raw.trim());
-        match (mcp, subs, hooks) {
-            (Ok(mcp), Ok(subs), Ok(hooks)) => {
-                self.state.with_mut(|s| {
-                    s.prefs.agent.mcp_servers = mcp;
-                    s.prefs.agent.subagents = subs;
-                    s.prefs.agent.hooks = hooks;
+    pub(super) fn add_mcp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.mcp_name.read(cx).value().to_string();
+        let command = self.mcp_command.read(cx).value().to_string();
+        let url = self.mcp_url.read(cx).value().to_string();
+        let args = self.mcp_args.read(cx).value().to_string();
+        match super::ext_config::mcp_entry(&name, &command, &url, &args) {
+            Ok(entry) => {
+                let duplicate = self.state.with(|s| {
+                    s.prefs
+                        .agent
+                        .mcp_servers
+                        .iter()
+                        .any(|item| super::ext_config::same_name(item, &name))
                 });
-                self.state.persist_prefs();
-                self.agent_json_msg = "已保存 MCP / 子智能体 / Hooks".into();
+                if duplicate {
+                    self.ext_msg = format!("已存在 MCP：{}", name.trim());
+                } else {
+                    self.state
+                        .with_mut(|s| s.prefs.agent.mcp_servers.push(entry));
+                    self.state.persist_prefs();
+                    self.clear_mcp_drafts(window, cx);
+                    self.ext_msg = format!("已添加 MCP {}", name.trim());
+                }
             }
-            (Err(e), _, _) => self.agent_json_msg = format!("MCP JSON 无效：{e}"),
-            (_, Err(e), _) => self.agent_json_msg = format!("子智能体 JSON 无效：{e}"),
-            (_, _, Err(e)) => self.agent_json_msg = format!("Hooks JSON 无效：{e}"),
+            Err(err) => self.ext_msg = err,
         }
         cx.notify();
+    }
+
+    pub(super) fn remove_mcp(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.state.with_mut(|s| {
+            if index < s.prefs.agent.mcp_servers.len() {
+                s.prefs.agent.mcp_servers.remove(index);
+            }
+        });
+        self.state.persist_prefs();
+        self.ext_msg = "已删除 MCP".into();
+        cx.notify();
+    }
+
+    pub(super) fn add_subagent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.sub_name.read(cx).value().to_string();
+        let description = self.sub_desc.read(cx).value().to_string();
+        let prompt = self.sub_prompt.read(cx).value().to_string();
+        match super::ext_config::subagent_entry(&name, &description, &prompt) {
+            Ok(entry) => {
+                let duplicate = self.state.with(|s| {
+                    s.prefs
+                        .agent
+                        .subagents
+                        .iter()
+                        .any(|item| super::ext_config::same_name(item, &name))
+                });
+                if duplicate {
+                    self.ext_msg = format!("已存在子智能体：{}", name.trim());
+                } else {
+                    self.state.with_mut(|s| s.prefs.agent.subagents.push(entry));
+                    self.state.persist_prefs();
+                    self.clear_subagent_drafts(window, cx);
+                    self.ext_msg = format!("已添加子智能体 {}", name.trim());
+                }
+            }
+            Err(err) => self.ext_msg = err,
+        }
+        cx.notify();
+    }
+
+    pub(super) fn remove_subagent(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.state.with_mut(|s| {
+            if index < s.prefs.agent.subagents.len() {
+                s.prefs.agent.subagents.remove(index);
+            }
+        });
+        self.state.persist_prefs();
+        self.ext_msg = "已删除子智能体".into();
+        cx.notify();
+    }
+
+    pub(super) fn add_hook(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let event = self.hook_event.read(cx).value().to_string();
+        let title = self.hook_title.read(cx).value().to_string();
+        match super::ext_config::hook_entry(&event, &title) {
+            Ok(entry) => {
+                self.state.with_mut(|s| s.prefs.agent.hooks.push(entry));
+                self.state.persist_prefs();
+                self.clear_hook_drafts(window, cx);
+                self.ext_msg = format!("已添加钩子 {}", title.trim());
+            }
+            Err(err) => self.ext_msg = err,
+        }
+        cx.notify();
+    }
+
+    pub(super) fn remove_hook(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.state.with_mut(|s| {
+            if index < s.prefs.agent.hooks.len() {
+                s.prefs.agent.hooks.remove(index);
+            }
+        });
+        self.state.persist_prefs();
+        self.ext_msg = "已删除钩子".into();
+        cx.notify();
+    }
+
+    pub(super) fn set_hook_enabled(&mut self, index: usize, enabled: bool, cx: &mut Context<Self>) {
+        self.state.with_mut(|s| {
+            if let Some(hook) = s.prefs.agent.hooks.get_mut(index)
+                && let Some(object) = hook.as_object_mut()
+            {
+                object.insert("enabled".into(), serde_json::Value::Bool(enabled));
+            }
+        });
+        self.state.persist_prefs();
+        cx.notify();
+    }
+
+    fn clear_mcp_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [
+            &self.mcp_name,
+            &self.mcp_command,
+            &self.mcp_url,
+            &self.mcp_args,
+        ] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+    }
+
+    fn clear_subagent_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [&self.sub_name, &self.sub_desc, &self.sub_prompt] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+    }
+
+    fn clear_hook_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [&self.hook_event, &self.hook_title] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
     }
 
     pub(super) fn save_personality(&mut self, cx: &mut Context<Self>) {
@@ -188,9 +303,15 @@ pub(super) struct AgentForm {
     pub(super) personality: Entity<InputState>,
     pub(super) memory_input: Entity<InputState>,
     pub(super) plugins_dirs: Entity<InputState>,
-    pub(super) mcp_json: Entity<InputState>,
-    pub(super) subagents_json: Entity<InputState>,
-    pub(super) hooks_json: Entity<InputState>,
-    pub(super) agent_json_msg: String,
+    pub(super) mcp_name: Entity<InputState>,
+    pub(super) mcp_command: Entity<InputState>,
+    pub(super) mcp_url: Entity<InputState>,
+    pub(super) mcp_args: Entity<InputState>,
+    pub(super) sub_name: Entity<InputState>,
+    pub(super) sub_desc: Entity<InputState>,
+    pub(super) sub_prompt: Entity<InputState>,
+    pub(super) hook_event: Entity<InputState>,
+    pub(super) hook_title: Entity<InputState>,
+    pub(super) ext_msg: String,
     pub(super) skills_msg: String,
 }

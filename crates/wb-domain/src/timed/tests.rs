@@ -126,7 +126,7 @@ fn enabling_stale_task_schedules_a_future_slot() {
         Some("日报"),
         Some("hi"),
         Some(make_preset_schedule(TimedSchedulePreset::Daily, "09:00")),
-        Some(now - 86_400_000),
+        now - 86_400_000,
     );
     task.enabled = false;
     task.next_run_at = Some(now - 3_600_000);
@@ -139,10 +139,10 @@ fn enabling_stale_task_schedules_a_future_slot() {
 #[test]
 fn display_order_puts_missed_before_disabled() {
     let now = 1_700_000_000_000;
-    let mut missed = create_timed_task_draft(Some("错过"), None, None, Some(1));
+    let mut missed = create_timed_task_draft(Some("错过"), None, None, 1);
     missed.enabled = true;
     missed.next_run_at = Some(now - 10 * 60 * 1000);
-    let mut disabled = create_timed_task_draft(Some("停用"), None, None, Some(2));
+    let mut disabled = create_timed_task_draft(Some("停用"), None, None, 2);
     disabled.enabled = false;
     disabled.next_run_at = Some(now - 10 * 60 * 1000);
     let ordered = timed_tasks_in_display_order(&[disabled, missed], now);
@@ -159,12 +159,8 @@ fn borrowed_display_order_matches_the_cloned_one() {
         .into_iter()
         .enumerate()
     {
-        let mut task = create_timed_task_draft(
-            Some(&format!("任务{index}")),
-            None,
-            None,
-            Some(index as i64 * 10),
-        );
+        let mut task =
+            create_timed_task_draft(Some(&format!("任务{index}")), None, None, index as i64 * 10);
         task.enabled = index != 3;
         task.next_run_at = (offset != 0).then_some(now + offset);
         tasks.push(task);

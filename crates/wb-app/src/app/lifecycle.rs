@@ -81,8 +81,12 @@ impl WorkbenchApp {
     }
 
     pub(super) fn checkpoint_timer(&mut self) {
-        self.state.absorb_disk_writes();
+        // 退出前仍要先吸收磁盘上的跑表；日常 tick 把吸收放到后台。
         self.state.absorb_timer_from_prefs();
+        self.settle_timer_checkpoint();
+    }
+
+    pub(super) fn settle_timer_checkpoint(&mut self) {
         let now = now_ms();
         let today = format_local_day(now);
         self.state.with_mut(|s| {
@@ -109,9 +113,11 @@ impl WorkbenchApp {
         self.knowledge.update(cx, |pane, cx| pane.flush_pending(cx));
         self.checkpoint_timer();
         self.state.remember_session();
+        self.state.persist_prefs_blocking();
         self.state.persist_blocking();
     }
     pub(super) fn set_nav(&mut self, nav: AppNav, cx: &mut Context<Self>) {
+        let previous = self.state.with(|s| s.nav);
         self.state.with_mut(|s| {
             if nav == AppNav::Settings && s.nav != AppNav::Settings {
                 s.nav_before_settings = s.nav;
@@ -127,8 +133,24 @@ impl WorkbenchApp {
             self.knowledge
                 .update(cx, |pane, cx| pane.rescan_if_stale(cx));
         }
+        if (nav == AppNav::Settings) != (previous == AppNav::Settings) {
+            self.sync_open_chambers_from_disk(cx);
+        }
         self.state.remember_session();
         cx.notify();
+    }
+
+    /// 打开或关闭设置时，把磁盘上的 prefs / team 同步进所有已打开的 Chamber。
+    fn sync_open_chambers_from_disk(&mut self, cx: &mut Context<Self>) {
+        let mut chambers = vec![self.host_chamber()];
+        for session in &self.open_sessions {
+            if !chambers.iter().any(|chamber| chamber == &session.chamber) {
+                chambers.push(session.chamber.clone());
+            }
+        }
+        for chamber in chambers {
+            chamber.update(cx, |chamber, cx| chamber.reload_shared_config_from_disk(cx));
+        }
     }
 
     pub(super) fn open_notification_task(
@@ -180,7 +202,7 @@ impl WorkbenchApp {
         cx.notify();
     }
 
-    /// Show or hide the Agent right rail. Hidden means the panel is gone, not a thin strip.
+    /// 显示或收起会话右栏。收起后整栏消失，不留窄条。
     pub(crate) fn set_right_collapsed(
         &mut self,
         collapsed: bool,

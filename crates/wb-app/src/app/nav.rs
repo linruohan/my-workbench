@@ -33,6 +33,10 @@ pub(super) enum WorkbenchNavAction {
         workspace: usize,
         session_id: String,
     },
+    CloseSession {
+        workspace: usize,
+        session_id: String,
+    },
 }
 
 impl WorkbenchNavAction {
@@ -89,6 +93,13 @@ impl WorkbenchNavAction {
                 session_id,
             });
         }
+        if let Some(rest) = id.strip_prefix("close-session:") {
+            let (workspace, session_id) = split_workspace_session(rest, active_workspace);
+            return Some(Self::CloseSession {
+                workspace,
+                session_id,
+            });
+        }
         if let Some(project_id) = id.strip_prefix("project:") {
             return Some(Self::Project(project_id.to_string()));
         }
@@ -96,10 +107,12 @@ impl WorkbenchNavAction {
     }
 
     /// 会话 / 工作区动作要碰 chamber，必须延后到点击回调返回之后。
+    /// 打开设置也会同步所有 Chamber，同样不能在 Chamber 点击回调里立刻执行。
     pub(super) fn needs_defer(&self) -> bool {
         matches!(
             self,
-            Self::NewSession
+            Self::View(AppNav::Settings)
+                | Self::NewSession
                 | Self::NewSessionIn(_)
                 | Self::Workspace(_)
                 | Self::Session { .. }
@@ -107,6 +120,7 @@ impl WorkbenchNavAction {
                 | Self::ArchiveSession { .. }
                 | Self::UnarchiveSession { .. }
                 | Self::DeleteSession { .. }
+                | Self::CloseSession { .. }
         )
     }
 }
@@ -132,6 +146,9 @@ mod tests {
             WorkbenchNavAction::parse("today", 0),
             Some(WorkbenchNavAction::View(AppNav::Today))
         );
+        assert_eq!(AppNav::from_view_id("agent"), Some(AppNav::Session));
+        assert_eq!(AppNav::from_view_id("session"), Some(AppNav::Session));
+        assert_eq!(AppNav::Session.id(), "session");
         assert_eq!(
             WorkbenchNavAction::parse("project:inbox", 1),
             Some(WorkbenchNavAction::Project("inbox".into()))
@@ -150,10 +167,25 @@ mod tests {
                 session_id: "abc".into(),
             })
         );
+        assert_eq!(
+            WorkbenchNavAction::parse("close-session:1:sess-a", 0),
+            Some(WorkbenchNavAction::CloseSession {
+                workspace: 1,
+                session_id: "sess-a".into(),
+            })
+        );
+        assert!(
+            WorkbenchNavAction::parse("close-session:1:sess-a", 0)
+                .is_some_and(|action| action.needs_defer())
+        );
         assert_eq!(WorkbenchNavAction::parse("workspace:x", 0), None);
         assert!(
             WorkbenchNavAction::parse("new-session:1", 0)
                 .is_some_and(|action| action.needs_defer())
         );
+        assert!(
+            WorkbenchNavAction::parse("settings", 0).is_some_and(|action| action.needs_defer())
+        );
+        assert!(!WorkbenchNavAction::parse("today", 0).is_some_and(|action| action.needs_defer()));
     }
 }

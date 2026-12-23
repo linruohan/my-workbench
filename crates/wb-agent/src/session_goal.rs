@@ -156,7 +156,8 @@ pub fn prepare_goal_idle_round(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wb_domain::{AgentThread, BUILTIN_MODEL_REF, now_ms};
+    use wb_domain::{AgentThread, BUILTIN_MODEL_REF};
+    use wb_store::now_ms;
 
     fn thread(repo: &mut MemoryWorkbenchRepository) -> String {
         let now = now_ms();

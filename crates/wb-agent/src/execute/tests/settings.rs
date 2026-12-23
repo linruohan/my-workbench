@@ -11,6 +11,10 @@ fn search_settings_and_host_tool_list() {
     let found = execute_tool(&mut repo, "search", &json!({ "query": "xyz" }), None).unwrap();
     assert!(found.ok);
     assert!(found.content.contains("xyz"));
+    assert!(!found.content.contains("note ·"));
+    let leftover =
+        execute_tool(&mut repo, "note_search", &json!({ "query": "xyz" }), None).unwrap();
+    assert!(leftover.content.contains("note"));
 
     let set = execute_tool(
         &mut repo,
@@ -32,6 +36,8 @@ fn search_settings_and_host_tool_list() {
     let tools = execute_tool(&mut repo, "host_tool_list", &json!({}), None).unwrap();
     assert!(tools.content.contains("search"));
     assert!(tools.content.contains("present"));
+    assert!(tools.content.contains("note_list"));
+    assert!(!tools.content.contains("note_create"));
 }
 
 #[test]

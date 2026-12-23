@@ -3,6 +3,7 @@
 //! The input device stays closed until a recording actually starts, and it is
 //! closed again as soon as that recording stops.
 
+use crate::ensure_data_dir;
 use anyhow::{Result, bail};
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::path::PathBuf;
@@ -10,7 +11,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use wb_store::ensure_data_dir;
 
 struct ActiveRec {
     stop: Arc<AtomicBool>,

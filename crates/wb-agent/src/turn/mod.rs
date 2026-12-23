@@ -1,3 +1,5 @@
+#![allow(dead_code, unused_imports)]
+
 use crate::execute::{ToolResult, all_tools, check_gate, execute_tool};
 use crate::providers::{load_credentials, load_providers};
 use anyhow::Result;
@@ -5,10 +7,11 @@ use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 use wb_domain::{
     AgentApproval, AgentEvent, AgentMessage, AgentPermissionMode, AgentRole, AgentThread,
-    ApprovalStatus, BUILTIN_MODEL_REF, PlannedCall, ToolGate, command_allow_key, create_id, now_ms,
+    ApprovalStatus, BUILTIN_MODEL_REF, PlannedCall, ToolGate, command_allow_key, create_id,
 };
 use wb_host::{active_skills, chat_completions_stream};
 use wb_store::MemoryWorkbenchRepository;
+use wb_store::now_ms;
 
 const MAX_TOOL_ROUNDS: usize = 4;
 

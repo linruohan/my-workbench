@@ -13,7 +13,7 @@ impl TasksPane {
             s.active_project_id = None;
             s.nav = AppNav::Inbox;
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -32,7 +32,7 @@ impl TasksPane {
         self.state.with_mut(|s| {
             s.repo.rename_project(&pid, title);
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 

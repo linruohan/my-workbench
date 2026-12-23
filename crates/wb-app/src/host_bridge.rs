@@ -8,7 +8,8 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use wb_domain::{NotificationKind, now_ms};
+use wb_domain::NotificationKind;
+use wb_store::now_ms;
 
 pub fn repo_root_of_workspace(start: &Path) -> PathBuf {
     for ancestor in start.ancestors() {

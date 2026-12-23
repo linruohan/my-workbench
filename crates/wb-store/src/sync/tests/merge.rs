@@ -1,5 +1,6 @@
 use super::*;
-use wb_domain::{TaskCompletion, now_ms};
+use crate::now_ms;
+use wb_domain::TaskCompletion;
 
 #[test]
 fn newer_remote_task_wins_but_work_time_accumulates() {

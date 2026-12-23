@@ -40,7 +40,7 @@ fn read_disk_messages(dir: &Path) -> Vec<AgentMessage> {
 /// Once per day, save the pre-write transcript state to
 /// `agent_messages.bak.<day>.json` so a corrupt shard can be recovered.
 fn maybe_daily_messages_backup(dir: &Path) -> Result<()> {
-    let day = wb_domain::format_local_day(wb_domain::now_ms());
+    let day = wb_domain::format_local_day(crate::now_ms());
     let backup = dir.join(format!("{AGENT_BACKUP_PREFIX}{day}.json"));
     if backup.exists() {
         return Ok(());
@@ -134,7 +134,7 @@ pub(in crate::persist) fn write_transcripts(
     // 旧单文件已迁移到分片：改名留档，避免下次启动又把旧内容合并回来。
     let legacy = dir.join(AGENT_MESSAGES_FILE);
     if legacy.is_file() {
-        let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+        let stamp = wb_domain::format_local_stamp(crate::now_ms());
         let dest = dir.join(format!("agent_messages.migrated-{stamp}.json"));
         fs::rename(&legacy, &dest)
             .with_context(|| format!("旧会话文件改名留档失败: {}", legacy.display()))?;

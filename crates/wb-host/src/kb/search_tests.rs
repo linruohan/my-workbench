@@ -4,7 +4,10 @@ use std::process::Command;
 
 #[test]
 fn capped_listing_reports_truncation_only_when_a_file_is_left_out() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-cap-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-cap-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("sub")).unwrap();
     for name in ["a.md", "b.md", "c.md"] {
@@ -24,7 +27,10 @@ fn capped_listing_reports_truncation_only_when_a_file_is_left_out() {
 
 #[test]
 fn finds_body_and_skips_when_empty_query() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-search-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-search-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("a.md"), "# Hello\nfindme unique-token\n").unwrap();
@@ -49,7 +55,10 @@ fn finds_body_and_skips_when_empty_query() {
 fn ascii_query_matches_inside_cjk_lines() {
     // 中文正文里夹着英文：ASCII 查询按字节比较，不能因为「整行不是 ASCII」
     // 就退回逐行小写化；片段仍然要取原文那行。
-    let dir = std::env::temp_dir().join(format!("wb-kb-mixed-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-mixed-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
@@ -71,7 +80,10 @@ fn ascii_query_matches_inside_cjk_lines() {
 
 #[test]
 fn cjk_query_returns_the_original_line_as_snippet() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-cjk-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-cjk-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
@@ -91,7 +103,10 @@ fn cjk_query_returns_the_original_line_as_snippet() {
 
 #[test]
 fn cached_bodies_follow_saves_and_external_edits() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-cache-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-cache-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let note = dir.join("note.md");
@@ -112,7 +127,10 @@ fn cached_bodies_follow_saves_and_external_edits() {
 
 #[test]
 fn listing_stamps_feed_the_indexed_search() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-stamp-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-stamp-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("a.md"), "alpha needle\n").unwrap();
@@ -169,7 +187,10 @@ fn listing_stamps_feed_the_indexed_search() {
 
 #[test]
 fn parallel_scan_keeps_file_order_and_hit_cap() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-par-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-par-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let mut entries: Vec<(String, String)> = Vec::new();

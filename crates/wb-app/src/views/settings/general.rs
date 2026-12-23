@@ -231,12 +231,18 @@ pub(super) fn general_page(state: AppState, entity: WeakEntity<SettingsPane>) ->
                                 ("planner".into(), "计划".into()),
                                 ("timed".into(), "定时任务".into()),
                                 ("knowledge".into(), "知识库".into()),
-                                ("agent".into(), "会话".into()),
+                                ("session".into(), "会话".into()),
                             ],
                             move |_| {
-                                startup_state
-                                    .with(|inner| inner.prefs.general.startup_view.clone())
-                                    .into()
+                                {
+                                    let view = startup_state
+                                        .with(|inner| inner.prefs.general.startup_view.clone());
+                                    if view == "agent" {
+                                        "session".into()
+                                    } else {
+                                        view.into()
+                                    }
+                                }
                             },
                             move |value: SharedString, cx: &mut App| {
                                 let value = value.to_string();

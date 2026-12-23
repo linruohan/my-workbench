@@ -8,7 +8,7 @@ pub(super) fn settings_tools() -> Vec<ToolSpec> {
         tool(
             "ui_open",
             ToolEffect::None,
-            "打开界面视图（today/inbox/done/planner/timed/projects/knowledge/agent/settings）",
+            "打开界面视图（today/inbox/done/planner/timed/projects/knowledge/session/settings）",
             serde_json::json!({
                 "view": { "type": "string" }
             }),
@@ -16,7 +16,7 @@ pub(super) fn settings_tools() -> Vec<ToolSpec> {
         tool(
             "search",
             ToolEffect::Read,
-            "在任务/笔记/项目/标签中全文搜索",
+            "在任务、项目、标签中搜索。日常笔记走知识库；快照里残留的应用内笔记用 note_search",
             serde_json::json!({
                 "query": { "type": "string" }
             }),

@@ -14,7 +14,7 @@ pub struct MigrateDataReport {
 /// location at `dest` via `data-redirect.txt` (unless `dest` is the default dir).
 /// Does not move/delete the source; does not copy `models/`.
 pub fn migrate_data_dir_to(dest: &Path) -> Result<MigrateDataReport> {
-    use crate::paths::{
+    use crate::{
         assert_safe_migrate_dest, clear_data_redirect, default_data_dir, paths_equal,
         write_data_redirect,
     };
@@ -82,7 +82,7 @@ pub fn migrate_data_dir_to(dest: &Path) -> Result<MigrateDataReport> {
 
 /// Copy data back into the default directory and remove the redirect pointer.
 pub fn migrate_data_dir_to_default() -> Result<MigrateDataReport> {
-    use crate::paths::default_data_dir;
+    use crate::default_data_dir;
     let dest = default_data_dir()?;
     migrate_data_dir_to(&dest)
 }

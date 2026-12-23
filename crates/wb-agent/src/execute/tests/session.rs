@@ -5,7 +5,8 @@ use serde_json::json;
 
 #[test]
 fn goal_and_session_trace() {
-    use wb_domain::{AgentMessage, AgentRole, AgentThread, now_ms};
+    use wb_domain::{AgentMessage, AgentRole, AgentThread};
+    use wb_store::now_ms;
     let mut repo = MemoryWorkbenchRepository::default();
     let now = now_ms();
     let thread = AgentThread {

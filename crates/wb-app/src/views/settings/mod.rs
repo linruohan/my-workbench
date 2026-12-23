@@ -14,6 +14,8 @@ mod agent_pages;
 mod appearance;
 mod data;
 mod data_page;
+mod ext_config;
+mod ext_pages;
 mod general;
 mod notify;
 mod pages;
@@ -41,17 +43,17 @@ pub struct SettingsPane {
     memory_input: Entity<InputState>,
     plugins_dirs: Entity<InputState>,
     personality: Entity<InputState>,
-    mcp_json: Entity<InputState>,
-    subagents_json: Entity<InputState>,
-    hooks_json: Entity<InputState>,
-    /// 设置页选中状态：由 hadron 设置左侧导航驱动，组件自身的侧栏已隐藏。
+    mcp_name: Entity<InputState>,
+    mcp_command: Entity<InputState>,
+    mcp_url: Entity<InputState>,
+    mcp_args: Entity<InputState>,
+    sub_name: Entity<InputState>,
+    sub_desc: Entity<InputState>,
+    sub_prompt: Entity<InputState>,
+    hook_event: Entity<InputState>,
+    hook_title: Entity<InputState>,
+    /// 设置页选中状态：由宿主设置树驱动，组件自身的侧栏已隐藏。
     settings_state: Entity<SettingsState>,
-    /// 固定停在工作台「外观」页的状态（用于合并进 hadron 的 Appearance 页）。
-    appearance_state: Entity<SettingsState>,
-    /// 固定停在工作台「技能」页的状态（用于合并进 hadron 的 Skills 页）。
-    skills_state: Entity<SettingsState>,
-    /// 固定停在工作台「模型」页的状态（用于合并进 hadron 的 Providers 页）。
-    model_state: Entity<SettingsState>,
     font_count: usize,
     /// System font enumeration stays off the startup path.
     fonts_ready: bool,
@@ -74,7 +76,7 @@ pub struct SettingsPane {
     tool_filter: tools_ui::ToolListFilter,
     tools_busy: bool,
     tools_started: bool,
-    agent_json_msg: String,
+    ext_msg: String,
     data_msg: String,
     sync_msg: String,
     skills_msg: String,
@@ -82,8 +84,8 @@ pub struct SettingsPane {
 
 /// 工作台设置页签（顺序必须与 `SettingsPane::pages()` 返回的 `SettingPage` 一致）。
 ///
-/// 外观、技能、模型会合并进 hadron 内置页，不再单独出现在导航里；其余条目
-/// 由 hadron 设置导航按分组渲染，点击某行时把 id 传回来切页。
+/// 宿主设置树按第三列分组渲染这些页签。`model` 仍留在页列表里对齐下标，
+/// 但不进导航：主聊天座位在 Hadron「座位」页。
 /// 第三列是中文树分组：工作台 / 外观 / 模型座位 / 会话扩展 / 数据。
 pub(crate) const WORKBENCH_SETTINGS_TABS: &[(&str, &str, &str)] = &[
     ("general", "常规", "工作台"),
@@ -93,7 +95,7 @@ pub(crate) const WORKBENCH_SETTINGS_TABS: &[(&str, &str, &str)] = &[
     ("voice", "语音输入", "工作台"),
     ("data", "数据", "数据"),
     ("model", "模型", "模型座位"),
-    ("skills", "技能", "会话扩展"),
+    ("skills", "工作台技能", "会话扩展"),
     ("plugins", "插件", "会话扩展"),
     ("commands", "命令", "会话扩展"),
     ("personality", "个性化", "会话扩展"),
@@ -139,7 +141,7 @@ impl Render for SettingsPane {
         div().size_full().child(
             Settings::new("wb-settings")
                 .search_placeholder("搜索设置")
-                // 侧栏由 hadron 设置的 WORKBENCH 分组承担，这里收起到 0 宽。
+                // 侧栏由宿主设置树承担，这里收起到 0 宽。
                 .sidebar_width(px(0.))
                 .sidebar_size_range(px(0.)..px(0.))
                 .state(&self.settings_state)

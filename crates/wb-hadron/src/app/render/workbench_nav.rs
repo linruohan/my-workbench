@@ -334,6 +334,7 @@ impl Chamber {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let nav_id = item.id.clone();
+        let tip = item.label.clone();
         let active = item.active;
         let muted = item.muted;
         let badge = item.badge.filter(|count| *count > 0);
@@ -362,6 +363,7 @@ impl Chamber {
             })
             .cursor_pointer()
             .hover(|s| s.bg(theme::bg_surface()))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .group(hover_group.clone())
             .child(
                 div()

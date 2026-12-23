@@ -1,5 +1,5 @@
 use super::super::*;
-use wb_domain::now_ms;
+use crate::now_ms;
 
 #[test]
 fn notifications_are_capped_and_counted_without_cloning() {

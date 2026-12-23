@@ -6,7 +6,7 @@ fn many_tasks(count: usize) -> Vec<Task> {
     let mut created = 0i64;
     while tasks.len() < count {
         created += 1;
-        let mut parent = create_task_draft("父任务", None, None, Some(created));
+        let mut parent = create_task_draft("父任务", None, None, created);
         parent.due_day = Some("2026-12-11".to_string());
         let parent_id = parent.id.clone();
         tasks.push(parent);
@@ -15,7 +15,7 @@ fn many_tasks(count: usize) -> Vec<Task> {
                 break;
             }
             created += 1;
-            let mut child = create_task_draft("子任务", None, None, Some(created));
+            let mut child = create_task_draft("子任务", None, None, created);
             child.parent_id = Some(parent_id.clone());
             tasks.push(child);
         }

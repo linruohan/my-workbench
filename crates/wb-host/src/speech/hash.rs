@@ -1,13 +1,13 @@
 //! 语音模型文件哈希与缓存。
 
 use super::*;
+use crate::ensure_data_dir;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use wb_store::ensure_data_dir;
 
 pub(super) fn sha256_file(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path)?;

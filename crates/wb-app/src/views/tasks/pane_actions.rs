@@ -4,7 +4,7 @@ use super::*;
 
 impl TasksPane {
     pub(in crate::views::tasks) fn submit_capture(&mut self, text: &str, cx: &mut Context<Self>) {
-        let now = wb_domain::now_ms();
+        let now = wb_store::now_ms();
         let mut parsed = parse_quick_capture(text, now, None);
         let state = self.state.clone();
         fill_capture_reminders(&mut parsed, |due| default_remind_at(&state, due));
@@ -39,7 +39,7 @@ impl TasksPane {
             );
             s.repo.upsert_task(task);
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -53,7 +53,7 @@ impl TasksPane {
                 }
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -83,7 +83,7 @@ impl TasksPane {
                 s.repo.upsert_task(task);
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -117,7 +117,7 @@ impl TasksPane {
                 s.repo.upsert_task(task);
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -140,7 +140,7 @@ impl TasksPane {
                 s.selected_task_id = None;
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
@@ -187,15 +187,31 @@ impl TasksPane {
                 }
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
     }
 
     pub(in crate::views::tasks) fn toggle_timer(&mut self, id: &str, cx: &mut Context<Self>) {
+        // 合并磁盘与吸收跑表可能等文件锁，先放到后台，再在界面上切换计时。
+        let state = self.state.clone();
+        let id = id.to_string();
+        cx.spawn(async move |this, cx| {
+            let absorb_state = state.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    absorb_state.absorb_disk_writes();
+                    absorb_state.absorb_timer_from_prefs();
+                })
+                .await;
+            this.update(cx, |this, cx| this.apply_timer_toggle(&id, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn apply_timer_toggle(&mut self, id: &str, cx: &mut Context<Self>) {
         let today = self.state.today();
         let now = now_ms();
-        self.state.absorb_disk_writes();
-        self.state.absorb_timer_from_prefs();
         self.ensure_task_cache();
         let blocked = self.state.with(|s| {
             let timing_this = s.active_timer.as_ref().is_some_and(|(tid, _)| tid == id);
@@ -219,7 +235,7 @@ impl TasksPane {
             s.selected_task_id = Some(id.to_string());
             s.timer_revision = s.timer_revision.saturating_add(1);
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         self.state.remember_session();
         cx.notify();
     }
@@ -232,14 +248,18 @@ impl TasksPane {
     ) {
         let child_id = self.state.with_mut(|s| {
             let parent = s.repo.get_task(parent_id).cloned()?;
-            let child =
-                create_task_draft("子任务", Some(&parent.project_id), Some(parent_id), None);
+            let child = create_task_draft(
+                "子任务",
+                Some(&parent.project_id),
+                Some(parent_id),
+                now_ms(),
+            );
             let id = child.id.clone();
             s.repo.upsert_task(child);
             s.selected_task_id = Some(id.clone());
             Some(id)
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         if let Some(id) = child_id {
             self.open_task_dialog(Some(id), window, cx);
         }

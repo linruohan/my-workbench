@@ -62,7 +62,7 @@ pub struct TaskArchiveReport {
 /// 先写一份留档到 `<数据>/archive/done-tasks-<stamp>.json`，再 `delete_task`
 /// （带删除墓碑，多设备同步时不会把旧任务又带回来）。
 ///
-/// 调用方必须是持有权威仓库的 UI 线程（`AppState`），随后自行落盘。
+/// 调用方持有权威仓库后自行落盘。界面路径应先在后台写留档，再删内存里的任务。
 pub fn archive_done_tasks(
     repo: &mut MemoryWorkbenchRepository,
     cutoff_ms: i64,
@@ -78,6 +78,24 @@ pub fn archive_done_tasks_into(
     cutoff_ms: i64,
 ) -> Result<TaskArchiveReport> {
     let tasks = repo.archivable_done_tasks(cutoff_ms);
+    let report = write_done_tasks_archive_into(data_dir, &tasks, cutoff_ms)?;
+    for task in &tasks {
+        repo.delete_task(&task.id);
+    }
+    Ok(report)
+}
+
+/// 把已选出的完成任务写成归档文件，不改仓库。没有任务时返回空报告。
+pub fn write_done_tasks_archive(tasks: &[Task], cutoff_ms: i64) -> Result<TaskArchiveReport> {
+    let dir = resolve_data_dir()?;
+    write_done_tasks_archive_into(&dir, tasks, cutoff_ms)
+}
+
+fn write_done_tasks_archive_into(
+    data_dir: &Path,
+    tasks: &[Task],
+    cutoff_ms: i64,
+) -> Result<TaskArchiveReport> {
     if tasks.is_empty() {
         return Ok(TaskArchiveReport {
             archived: 0,
@@ -87,19 +105,16 @@ pub fn archive_done_tasks_into(
     }
     let dir = data_dir.join(ARCHIVE_DIR);
     fs::create_dir_all(&dir).with_context(|| format!("创建归档目录失败: {}", dir.display()))?;
-    let now = wb_domain::now_ms();
+    let now = crate::now_ms();
     let stamp = wb_domain::format_local_stamp(now);
     let path = dir.join(format!("done-tasks-{stamp}.json"));
     let payload = DoneTasksArchive {
         archived_at: now,
         cutoff_ms,
-        tasks: &tasks,
+        tasks,
     };
     let json = serde_json::to_string_pretty(&payload).context("序列化归档任务失败")?;
     write_text_atomic(&path, &json)?;
-    for task in &tasks {
-        repo.delete_task(&task.id);
-    }
     Ok(TaskArchiveReport {
         archived: tasks.len(),
         path: Some(path),
@@ -168,7 +183,7 @@ pub(in crate::persist) fn reconcile_snapshot_with_disk(
 
 /// 把磁盘上的后台写入合并进内存仓库。有新增或更新时返回 `true`。
 ///
-/// UI 线程在保存前和定时 tick 调用：子智能体经 [`update_store`] 写盘后，
+/// 保存前和定时 tick 在后台调用：子智能体经 [`update_store`] 写盘后，
 /// 内存副本不会自动看见那些行，下一次整份保存就会把它们盖掉。
 pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool> {
     let _io = acquire_store_io_lock()?;
@@ -252,7 +267,7 @@ pub(crate) fn save_snapshot_into(
     Ok(SaveStatus {
         ok: true,
         message: None,
-        at: wb_domain::now_ms(),
+        at: crate::now_ms(),
         bytes: Some(bytes + messages_bytes),
         warning,
     })

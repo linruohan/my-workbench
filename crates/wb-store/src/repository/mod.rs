@@ -1,3 +1,4 @@
+use crate::now_ms;
 use crate::snapshot::WorkbenchSnapshot;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -6,7 +7,7 @@ use wb_domain::{
     DEFAULT_AGENT_WORKSPACE_TITLE, INBOX_PROJECT_ID, Note, NotificationKind, NotificationStatus,
     Project, ProjectBucket, Tag, Task, TimedRunRecord, TimedTask, Tombstone, TombstoneKind,
     create_id, create_inbox_project, create_task_draft, mark_task_complete, mark_task_incomplete,
-    normalize_task_schedule, now_ms, try_advance_repeat,
+    normalize_task_schedule, try_advance_repeat,
 };
 
 /// 会话正文搜索索引：把每条非空消息的小写正文预先算好，按 `agent_messages_serial`

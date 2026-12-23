@@ -28,9 +28,9 @@ impl TaskForm {
                 s.repo
                     .get_task(id)
                     .cloned()
-                    .unwrap_or_else(|| create_task_draft(&title, Some(&project_id), None, None))
+                    .unwrap_or_else(|| create_task_draft(&title, Some(&project_id), None, now_ms()))
             } else {
-                create_task_draft(&title, Some(&project_id), None, None)
+                create_task_draft(&title, Some(&project_id), None, now_ms())
             };
             task.title = title;
             task.notes = notes;
@@ -49,7 +49,7 @@ impl TaskForm {
                 },
             );
             let was_done = task.is_done;
-            let _ = set_task_repeat_preset(&mut task, repeat);
+            let _ = set_task_repeat_preset(&mut task, repeat, now_ms());
             let id = task.id.clone();
             s.repo.upsert_task(task);
             match status {
@@ -72,7 +72,8 @@ impl TaskForm {
             }
             if existing_id.is_none() {
                 for child_title in &pending {
-                    let child = create_task_draft(child_title, Some(&project_id), Some(&id), None);
+                    let child =
+                        create_task_draft(child_title, Some(&project_id), Some(&id), now_ms());
                     s.repo.upsert_task(child);
                 }
             }
@@ -80,7 +81,7 @@ impl TaskForm {
         });
         self.task_id = Some(saved_id);
         self.pending_subtasks.clear();
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
         true
     }
@@ -95,7 +96,7 @@ impl TaskForm {
                 s.selected_task_id = None;
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
         true
     }
@@ -116,7 +117,7 @@ impl TaskForm {
                 &format!("{} 副本", task.title.trim()),
                 Some(&task.project_id),
                 task.parent_id.as_deref(),
-                None,
+                now_ms(),
             );
             copy.notes = task.notes.clone();
             copy.due_day = task.due_day.clone();
@@ -133,7 +134,7 @@ impl TaskForm {
                 s.repo.add_tag_to_task(&copy_id, &tag.id);
             }
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         cx.notify();
         true
     }

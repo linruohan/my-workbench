@@ -11,7 +11,7 @@ fn temp_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "wb-app-{}-{}-{seq}",
         std::process::id(),
-        wb_domain::now_ms()
+        wb_store::now_ms()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
@@ -24,7 +24,7 @@ fn workspace_state_keeps_unreachable_roots() {
     let missing = path
         .parent()
         .unwrap()
-        .join(format!("missing-{}", wb_domain::now_ms()));
+        .join(format!("missing-{}", wb_store::now_ms()));
     let text = serde_json::to_string(&WorkspacesFile {
         active: 0,
         roots: vec![missing.to_string_lossy().to_string()],

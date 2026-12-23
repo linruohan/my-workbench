@@ -1,5 +1,5 @@
 use super::super::*;
-use wb_domain::now_ms;
+use crate::now_ms;
 
 pub(super) fn test_message(id: &str, thread: &str, content: &str) -> AgentMessage {
     AgentMessage {

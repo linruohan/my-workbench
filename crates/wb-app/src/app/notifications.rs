@@ -144,7 +144,10 @@ impl WorkbenchApp {
                                             this.state.with_mut(|s| {
                                                 s.repo.dismiss_all_notifications();
                                             });
-                                            this.state.persist_if_dirty();
+                                            crate::state::persist_in_background(
+                                                this.state.clone(),
+                                                cx,
+                                            );
                                             cx.notify();
                                         });
                                     }
@@ -242,7 +245,10 @@ impl WorkbenchApp {
                                                         this.state.with_mut(|s| {
                                                             s.repo.snooze_notification(&id, until);
                                                         });
-                                                        this.state.persist_if_dirty();
+                                                        crate::state::persist_in_background(
+                                                            this.state.clone(),
+                                                            cx,
+                                                        );
                                                         cx.notify();
                                                     });
                                                 }
@@ -260,7 +266,10 @@ impl WorkbenchApp {
                                                         this.state.with_mut(|s| {
                                                             s.repo.dismiss_notification(&id);
                                                         });
-                                                        this.state.persist_if_dirty();
+                                                        crate::state::persist_in_background(
+                                                            this.state.clone(),
+                                                            cx,
+                                                        );
                                                         cx.notify();
                                                     });
                                                 }

@@ -55,9 +55,8 @@ fn warm_model() {
 }
 
 fn configured_engine() -> String {
-    wb_store::load_prefs()
-        .ok()
-        .and_then(|prefs| prefs.voice.engine)
+    crate::host_runtime_prefs()
+        .voice_engine
         .filter(|engine| !engine.trim().is_empty())
         .map(|engine| crate::normalize_engine(&engine))
         .filter(|engine| crate::speech_status(engine).is_ok_and(|status| status.ready))

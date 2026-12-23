@@ -10,7 +10,7 @@ pub enum AppNav {
     Projects,
     Tags,
     Knowledge,
-    Agent,
+    Session,
     Settings,
 }
 
@@ -25,7 +25,7 @@ impl AppNav {
             Self::Projects => "项目",
             Self::Tags => "标签",
             Self::Knowledge => "知识库",
-            Self::Agent => "会话",
+            Self::Session => "会话",
             Self::Settings => "设置",
         }
     }
@@ -40,7 +40,7 @@ impl AppNav {
             "projects" => Some(Self::Projects),
             "tags" | "tag" => Some(Self::Tags),
             "knowledge" | "kb" => Some(Self::Knowledge),
-            "agent" | "session" | "sessions" => Some(Self::Agent),
+            "agent" | "session" | "sessions" => Some(Self::Session),
             "settings" => Some(Self::Settings),
             _ => None,
         }
@@ -56,7 +56,7 @@ impl AppNav {
             Self::Projects => "projects",
             Self::Tags => "tags",
             Self::Knowledge => "knowledge",
-            Self::Agent => "agent",
+            Self::Session => "session",
             Self::Settings => "settings",
         }
     }

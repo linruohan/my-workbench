@@ -22,7 +22,18 @@ pub fn workbench_title_bar(
 ) -> impl IntoElement {
     // 只取计数：以前这里每帧把全部通知（含正文）clone 一遍。
     let pending = state.with(|inner| inner.repo.unread_count());
-    let save_ok = state.with(|inner| inner.save_status.ok);
+    let (save_ok, save_label) = state.with(|inner| {
+        let label = if inner.save_status.ok {
+            "已保存".to_string()
+        } else {
+            inner
+                .save_status
+                .message
+                .clone()
+                .unwrap_or_else(|| "保存失败".into())
+        };
+        (inner.save_status.ok, label)
+    });
     let bell_state = state.clone();
     let bell_host = host.clone();
     let menu_state = state;
@@ -69,7 +80,7 @@ pub fn workbench_title_bar(
                         } else {
                             cx.theme().danger
                         })
-                        .child(if save_ok { "已保存" } else { "保存失败" }),
+                        .child(save_label),
                 )
                 .child(
                     Button::new("bell")

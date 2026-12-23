@@ -104,7 +104,7 @@ pub fn apply_prefs_peer_in(dir: &Path, local: AppPrefs) -> Option<String> {
     if !peer.is_file() {
         return None;
     }
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let set_aside = |reason: String| -> Option<String> {
         let dest = dir.join(format!("{PREFS_PEER_BAD_PREFIX}{stamp}.json"));
         let moved = fs::rename(&peer, &dest).is_ok();

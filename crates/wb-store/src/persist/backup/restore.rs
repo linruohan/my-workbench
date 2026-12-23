@@ -42,7 +42,7 @@ pub(in crate::persist) fn stage_restore_into(
             anyhow::bail!("备份文件 {} 校验失败，可能已损坏", entry.name);
         }
     }
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let mut staged = data.join(format!("restore-{stamp}"));
     let mut n = 1usize;
     while staged.exists() {
@@ -96,7 +96,7 @@ pub(in crate::persist) fn apply_pending_restore(dir: &Path) -> Option<String> {
     if !staged.is_dir() {
         return Some(format!("恢复包 {name} 不存在，已跳过恢复"));
     }
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let pre = dir.join(format!("pre-restore-{stamp}"));
     let mut moved = 0usize;
     let mut failures: Vec<String> = Vec::new();

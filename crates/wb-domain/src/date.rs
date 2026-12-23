@@ -1,23 +1,22 @@
-use chrono::{Datelike, Local, NaiveDate, TimeZone, Timelike, Weekday};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Timelike, Weekday};
 
-pub fn now_ms() -> i64 {
-    Local::now().timestamp_millis()
+/// 把毫秒时间戳落到本地时区。非法值按 Unix 纪元处理，避免领域层去读系统时钟。
+fn local_from_ms(ms: i64) -> DateTime<Local> {
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .or_else(|| Local.timestamp_millis_opt(0).single())
+        .expect("unix epoch is a valid local timestamp")
 }
 
 pub fn format_local_day(ms: i64) -> String {
-    let dt = Local
-        .timestamp_millis_opt(ms)
-        .single()
-        .unwrap_or_else(Local::now);
+    let dt = local_from_ms(ms);
     format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day())
 }
 
 /// Compact local stamp for backup folder names: `2026-11-21_164512`.
 pub fn format_local_stamp(ms: i64) -> String {
-    let dt = Local
-        .timestamp_millis_opt(ms)
-        .single()
-        .unwrap_or_else(Local::now);
+    let dt = local_from_ms(ms);
     format!(
         "{:04}-{:02}-{:02}_{:02}{:02}{:02}",
         dt.year(),
@@ -31,17 +30,14 @@ pub fn format_local_stamp(ms: i64) -> String {
 
 /// Chat clock label: `14:05`.
 pub fn format_local_clock(ms: i64) -> String {
-    let dt = Local
-        .timestamp_millis_opt(ms)
-        .single()
-        .unwrap_or_else(Local::now);
+    let dt = local_from_ms(ms);
     format!("{:02}:{:02}", dt.hour(), dt.minute())
 }
 
 /// Chat day divider relative to today: `今天` / `昨天` / `2026-11-20`.
-pub fn format_chat_day_label(ms: i64) -> String {
+pub fn format_chat_day_label(ms: i64, now: i64) -> String {
     let day = format_local_day(ms);
-    let today = format_local_day(now_ms());
+    let today = format_local_day(now);
     if day == today {
         return "今天".into();
     }
@@ -133,10 +129,7 @@ pub fn planner_day_columns(start: &str, count: usize, skip_weekends: bool) -> Ve
 }
 
 pub fn local_hour_minute(ms: i64) -> (u32, u32) {
-    let dt = Local
-        .timestamp_millis_opt(ms)
-        .single()
-        .unwrap_or_else(Local::now);
+    let dt = local_from_ms(ms);
     (dt.hour(), dt.minute())
 }
 
@@ -150,7 +143,10 @@ mod tests {
         assert_eq!(day.len(), 10);
         assert!(parse_local_day(&day).is_some());
         assert_eq!(format_local_clock(1_700_000_000_000).len(), 5);
-        assert_eq!(format_chat_day_label(now_ms()), "今天");
+        assert_eq!(
+            format_chat_day_label(1_700_000_000_000, 1_700_000_000_000),
+            "今天"
+        );
     }
 
     #[test]

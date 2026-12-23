@@ -150,7 +150,7 @@ pub(in crate::persist) fn load_agent_messages(dir: &Path) -> AgentMessagesLoad {
 
 /// Move a corrupt transcript file aside under `dir` (keeping the newest 5).
 fn quarantine_agent_file(dir: &Path, path: &Path, prefix: &str) -> String {
-    let stamp = wb_domain::format_local_stamp(wb_domain::now_ms());
+    let stamp = wb_domain::format_local_stamp(crate::now_ms());
     let mut dest = dir.join(format!("{prefix}{stamp}.json"));
     let mut n = 1usize;
     while dest.exists() {

@@ -50,7 +50,7 @@ impl WorkbenchApp {
 
     /// 默认会话打开后，把它收成工作区壳。
     ///
-    /// 并行会话只替换聊天和右栏；设置与侧栏继续停在默认会话这份投影上。
+    /// 并行会话只替换聊天、右栏和设置里的座位/执行页；侧栏继续停在默认会话这份投影上。
     pub(super) fn adopt_workspace_shell(&mut self) {
         if let Some(session) = self.open_sessions.iter().find(|session| {
             session.workspace == self.active_workspace && session.session_id == "active"
@@ -152,7 +152,7 @@ impl WorkbenchApp {
 
     /// 打开一个会话（已打开则直接前置）。
     ///
-    /// `focus` 为真时切到 Agent 页并持久化导航；启动恢复阶段传 false，
+    /// `focus` 为真时切到会话页并持久化导航；启动恢复阶段传 false，
     /// 避免覆盖用户上次停留的页面。
     pub(super) fn open_session(
         &mut self,
@@ -176,7 +176,7 @@ impl WorkbenchApp {
                 self.adopt_workspace_shell();
             }
             if focus {
-                self.set_nav(AppNav::Agent, cx);
+                self.set_nav(AppNav::Session, cx);
             } else {
                 cx.notify();
             }
@@ -189,7 +189,7 @@ impl WorkbenchApp {
         let root = entry.root.clone();
         let field = session_field_path(entry, session_id);
         self.evict_lru_session(cx);
-        // 先保证会话有名字（8 位随机串），标签栏与左栏立即能显示有意义的内容。
+        // 先保证会话有名字（8 位随机串），左栏立即能显示有意义的内容。
         let label = wb_hadron::session::ensure_session_name(&field)
             .unwrap_or_else(|| session_id.to_string());
         wb_hadron::app::set_embedded_workspace(&root);
@@ -224,21 +224,10 @@ impl WorkbenchApp {
             self.adopt_workspace_shell();
         }
         if focus {
-            self.set_nav(AppNav::Agent, cx);
+            self.set_nav(AppNav::Session, cx);
         } else {
             cx.notify();
         }
-        self.sync_hadron_workspace_root();
-    }
-
-    /// 把已打开的会话切到前台（点标签栏）。
-    pub(crate) fn activate_open_session(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.open_sessions.len() {
-            return;
-        }
-        self.active_session = Some(index);
-        self.touch_open_session(index);
-        self.set_nav(AppNav::Agent, cx);
         self.sync_hadron_workspace_root();
     }
 

@@ -7,8 +7,8 @@
 //!
 //! 只写数据文件，不改用户真实数据目录（路径由参数决定，内部设 `WB_DATA_DIR`）。
 
-use wb_domain::{NotificationKind, format_local_day, now_ms};
-use wb_store::MemoryWorkbenchRepository;
+use wb_domain::{NotificationKind, format_local_day};
+use wb_store::{MemoryWorkbenchRepository, now_ms};
 
 fn main() {
     let dir = std::env::args()

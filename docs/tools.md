@@ -345,7 +345,7 @@ DSH：统一协作式取消 + 超时错误映射。
 工作台产品工具仍在 `AGENT_TOOLS` 中，例如：
 
 - 任务 / 项目 / 标签 / 计时：`task_*`、`project_*`、`tag_*`、`timer_*`
-- 笔记 / 搜索 / 通知 / UI：`note_*`、`search`、`notification_*`、`ui_open`
+- 残留笔记 / 搜索 / 通知 / UI：`note_list` / `note_get` / `note_search`、`search`、`notification_*`、`ui_open`
 - 设置 / 记忆 / MCP / 插件 / 本机工具：`settings_*`、`memory_*`、`mcp_list`、`plugin_list`、`host_tool_*`
 
 这些不属于 DSH `dsh-tool-*` 对照范围，但与 Agent 共用同一套权限与回合管线。主聊天经 `hadron-forge-mcp` 调用它们：ACP 座位直接拉起该进程；Claude / Copilot / Codex / OpenCode / Pi 的 CLI 座位经 PATH shim 注入，绝对路径和按 vendor 识别的改名程序会先收成裸名。HTTP 与 HTTPS LocalQuark 都经 `wb-gluon` 代理补上同一份工具。MCP 列出时给这些工具加上 `hadron_forge_wb_` 前缀，好让 ACP 的 `Write` 档把它们当成 forge 调用放行；调用时两种名字都认。
@@ -360,7 +360,7 @@ DSH：统一协作式取消 + 超时错误映射。
 | `project_list` / `project_create` / `project_archive` | ✅ |
 | `tag_list` / `tag_create` / `tag_add` / `tag_assign` | ✅ |
 | `note_list` / `note_get` / `note_search` | 🟡 只读快照里残留的应用内笔记；日常笔记走知识库 Markdown |
-| `note_create` / `note_update` / `note_delete` | 🟡 已冻结，调用会失败并提示改写知识库 Markdown |
+| `note_create` / `note_update` / `note_delete` | 🟡 已从主工具面撤下；旧调用仍失败并提示改写知识库 Markdown |
 | `notification_list` / `notification_create` / `notification_dismiss` / `notification_snooze` | ✅ |
 | `schedule_list` / `schedule_view` / `schedule_create` / `schedule_edit` / `schedule_enable` / `schedule_delete` | ✅ |
 | `timer_status` / `timer_add` / `timer_start` / `timer_stop` | ✅（与界面跑表共用 `prefs.json` 里的会话计时） |
@@ -389,7 +389,7 @@ DSH：统一协作式取消 + 超时错误映射。
 | `skill_list` / `skill_load` / `plugin_list` / `mcp_list` / `mcp_add` / `mcp_remove` / `mcp_call` | ✅（stdio + HTTP JSON-RPC/SSE：initialize + tools/list 或 tools/call） |
 | `working_directory` | ✅ 会话 cwd |
 | `terminal_open/send/read/list/close/signal` | ✅ portable-pty / ConPTY；SIGINT 写 Ctrl+C，SIGTERM/KILL 结束进程 |
-| `search` | ✅ 任务/笔记/项目/标签 |
+| `search` | ✅ 任务/项目/标签；残留应用内笔记走 `note_search` |
 | `settings_get` / `settings_set` / `settings_patch` | ✅ 白名单安全项（patch 为别名） |
 | `host_tool_list` | ✅ |
 | `session_search` | ✅ 消息全文 |
@@ -401,7 +401,7 @@ DSH：统一协作式取消 + 超时错误映射。
 | FS 观察策略 | ✅ 写/删已存在文件前须 `read`/`read_image`/`view`（`FS_NOT_OBSERVED`） |
 | 真 PTY / MCP stdio / 子智能体控制 | ✅ `terminal_*` ConPTY；`mcp_call` stdio；主聊天 `subagent*` 走 Hadron 会话 |
 
-斜杠快捷：`/task_list` `/project_list` `/tag_list` `/note_list` `/schedule_list` `/notification_list` `/ui_open <view>` `/search <q>` `/host_tool_list` `/goal …`。
+斜杠快捷：`/task_list` `/project_list` `/tag_list` `/schedule_list` `/notification_list` `/ui_open <view>` `/search <q>` `/host_tool_list` `/goal …`。旧通道仍接受 `/note_list`，只读残留应用内笔记。
 
 另：`shell` 是本仓库的跨平台入口（对齐 DSH `dsh-shell` 抽象 + bash/pwsh 二选一），DSH 目录里没有名为 `dsh-tool-shell` 的包。
 

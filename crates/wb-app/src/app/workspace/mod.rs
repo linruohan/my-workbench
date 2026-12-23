@@ -26,18 +26,26 @@ pub(super) fn load_workspace_sessions(sessions_dir: &std::path::Path) -> Vec<Wor
     sessions
 }
 
-/// 会话行「更多」菜单：重命名；未归档的加「归档」，已归档的加「取消归档」；
-/// 再「删除」。工作区默认会话（`active`）不归档也不删除，只给重命名。
+/// 会话行「更多」菜单：重命名；已打开的并行会话可关闭（只卸会话池）；
+/// 未归档的加「归档」，已归档的加「取消归档」；再「删除」。
+/// 工作区默认会话（`active`）不关闭、不归档也不删除，只给重命名。
 pub(super) fn session_menu(
     index: usize,
     session_id: &str,
     archived: bool,
+    open: bool,
 ) -> Vec<(String, String)> {
     let mut items = vec![(
         format!("rename-session:{index}:{session_id}"),
         "重命名".to_string(),
     )];
     if session_id != "active" {
+        if open {
+            items.push((
+                format!("close-session:{index}:{session_id}"),
+                "关闭".to_string(),
+            ));
+        }
         items.push(if archived {
             (
                 format!("unarchive-session:{index}:{session_id}"),
@@ -95,9 +103,9 @@ pub(super) struct OpenSession {
     pub(super) workspace: usize,
     /// 会话 id；`active` 表示工作区默认会话。
     pub(super) session_id: String,
-    /// 标签栏与左栏显示的名字。
+    /// 左栏显示的名字。
     pub(super) label: String,
-    /// 该会话的 field 路径；退出或关闭标签时据此停止对应守护进程。
+    /// 该会话的 field 路径；退出或从会话池卸下时据此停止对应守护进程。
     pub(super) field_path: std::path::PathBuf,
     /// 该会话自己的聊天区实例。
     pub(super) chamber: Entity<wb_hadron::app::Chamber>,

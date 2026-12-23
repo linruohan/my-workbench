@@ -25,11 +25,11 @@ fn peer_file_merges_into_the_store_and_is_archived() {
         .clone();
     edited.title = "另一台的标题".into();
     edited.updated_at += 1_000;
-    let mut stale = wb_domain::create_task_draft("本机删掉的", None, None, Some(1));
+    let mut stale = wb_domain::create_task_draft("本机删掉的", None, None, 1);
     stale.id = gone.id.clone();
     stale.updated_at = 1;
-    let mut fresh = wb_domain::create_task_draft("远端新增", None, None, None);
-    fresh.updated_at = wb_domain::now_ms();
+    let mut fresh = wb_domain::create_task_draft("远端新增", None, None, 1);
+    fresh.updated_at = crate::now_ms();
     let remote = WorkbenchSnapshot {
         tasks: vec![edited, stale, fresh],
         ..Default::default()
@@ -108,7 +108,7 @@ fn merge_from_file_reports_conflicts_and_keeps_a_copy() {
 fn stale_ui_snapshot_keeps_disk_only_task() {
     let dir = tempfile::tempdir().unwrap();
     let mut disk = MemoryWorkbenchRepository::new();
-    let mut task = wb_domain::create_task_draft("磁盘上的新任务", None, None, None);
+    let mut task = wb_domain::create_task_draft("磁盘上的新任务", None, None, 1);
     task.id = "task-disk-1".into();
     disk.upsert_task(task);
     save_snapshot_into(

@@ -68,8 +68,31 @@ impl super::Chamber {
         window: &mut Window,
         cx: &mut Context<Self>,
         show_close: bool,
-        mut injected: InjectedWorkbenchSettings,
+        injected: InjectedWorkbenchSettings,
     ) -> gpui_kit::Div {
+        let sidebar = self.settings_sidebar(cx);
+        let panel = self.settings_panel(window, cx, show_close, injected);
+        h_flex()
+            .occlude()
+            .w_full()
+            .h_full()
+            .rounded(INNER_RADIUS)
+            .overflow_hidden()
+            // Opaque: a focused settings modal shouldn't let the bright field bleed through
+            // (it read as too transparent). `glass_card()` is ~95% alpha by design (see its
+            // `test_translucency_invariants`), which is exactly the readable-through-it bug
+            // this comment describes — `modal_surface()` is the token built for this: fully
+            // opaque, matching the quark-info/About panels, and previously unwired.
+            .bg(theme::modal_surface())
+            .border_1()
+            .border_color(theme::glass_highlight())
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, _| {}) // swallow inner clicks
+            .child(sidebar)
+            .child(panel)
+    }
+
+    /// 独立窗口用的左侧导航树。工作台嵌入时由宿主自己画这棵树。
+    fn settings_sidebar(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let target = self.settings_target.clone();
 
         // 一棵中文树：工作台 / 外观 / 模型座位 / 会话扩展 / 数据。
@@ -189,6 +212,57 @@ impl super::Chamber {
         nav = nav.child(settings_group_header("数据"));
         nav = self.append_workbench_group(nav, "数据", &target, cx);
 
+        // Left sidebar: a recessed, scrollable nav column of identities.
+        v_flex()
+            .flex_none()
+            .w(px(220.0))
+            .h_full()
+            .p_3()
+            .gap_2()
+            .bg(theme::bg_base())
+            .border_r(px(1.0))
+            .border_color(theme::border())
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .px_1()
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(theme::border())
+                    .child(
+                        Icon::new(IconName::Settings)
+                            .small()
+                            .text_color(theme::accent()),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui_kit::FontWeight::BOLD)
+                            .text_color(theme::text())
+                            .child("设置"),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-nav-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(nav),
+            )
+    }
+
+    /// 设置右侧编辑区：标题、当前页字段与页脚。
+    fn settings_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        show_close: bool,
+        mut injected: InjectedWorkbenchSettings,
+    ) -> gpui_kit::Div {
+        let target = self.settings_target.clone();
+
         // Live preview: the target resolved, but with the in-progress name/image
         // from the inputs so it tracks typing.
         let live_name = self.settings_name.read(cx).value().to_string();
@@ -226,46 +300,6 @@ impl super::Chamber {
         // re-emit Change and write the colour back on every target change.
         swatches = swatches.child(ColorPicker::new(&self.color_picker).label("自定义"));
 
-        // Left sidebar: a recessed, scrollable nav column of identities.
-        let sidebar = v_flex()
-            .flex_none()
-            .w(px(220.0))
-            .h_full()
-            .p_3()
-            .gap_2()
-            .bg(theme::bg_base())
-            .border_r(px(1.0))
-            .border_color(theme::border())
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .px_1()
-                    .pb_2()
-                    .border_b_1()
-                    .border_color(theme::border())
-                    .child(
-                        Icon::new(IconName::Settings)
-                            .small()
-                            .text_color(theme::accent()),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui_kit::FontWeight::BOLD)
-                            .text_color(theme::text())
-                            .child("设置"),
-                    ),
-            )
-            .child(
-                div()
-                    .id("settings-nav-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(nav),
-            );
-
         // Right panel: header (who + close), the scrollable editor fields, and a
         // pinned footer (Reset / Done).
         let header = h_flex()
@@ -281,7 +315,7 @@ impl super::Chamber {
                         SettingsTarget::Execution => "执行".to_string(),
                         SettingsTarget::Environment => "环境".to_string(),
                         SettingsTarget::Providers => "模型座位".to_string(),
-                        SettingsTarget::Skills => "技能".to_string(),
+                        SettingsTarget::Skills => "座位技能".to_string(),
                         SettingsTarget::Schedules => "工作区定时".to_string(),
                         // 工作台页签直接用当前选中的页签名做标题。
                         SettingsTarget::Workbench => self
@@ -734,7 +768,7 @@ impl super::Chamber {
                 ))
                 .into_any_element()
         };
-        let panel = v_flex()
+        v_flex()
             .flex_1()
             .h_full()
             .min_w_0()
@@ -749,25 +783,7 @@ impl super::Chamber {
                     .overflow_y_scroll()
                     .child(fields),
             )
-            .child(footer);
-
-        h_flex()
-            .occlude()
-            .w_full()
-            .h_full()
-            .rounded(INNER_RADIUS)
-            .overflow_hidden()
-            // Opaque: a focused settings modal shouldn't let the bright field bleed through
-            // (it read as too transparent). `glass_card()` is ~95% alpha by design (see its
-            // `test_translucency_invariants`), which is exactly the readable-through-it bug
-            // this comment describes — `modal_surface()` is the token built for this: fully
-            // opaque, matching the quark-info/About panels, and previously unwired.
-            .bg(theme::modal_surface())
-            .border_1()
-            .border_color(theme::glass_highlight())
-            .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, _| {}) // swallow inner clicks
-            .child(sidebar)
-            .child(panel)
+            .child(footer)
     }
 
     /// 独立窗口里的设置浮层：给设置卡片套上居中遮罩与最大尺寸。
@@ -811,6 +827,81 @@ impl super::Chamber {
         let mut surface = self.settings_card(window, cx, false, injected);
         surface.text_style().font_fallbacks = Some(crate::fonts::default_fallbacks());
         surface
+    }
+
+    /// 宿主自绘设置树时，只渲染 Hadron 右侧的座位 / 执行页。
+    pub fn render_hadron_settings_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut panel =
+            self.settings_panel(window, cx, false, InjectedWorkbenchSettings::default());
+        panel.text_style().font_fallbacks = Some(crate::fonts::default_fallbacks());
+        panel
+    }
+
+    /// 当前设置目标。座位用 `quark:<id>`，其余用内置页键。
+    pub fn hadron_settings_target_key(&self) -> String {
+        match &self.settings_target {
+            SettingsTarget::Quark(id) => format!("quark:{id}"),
+            other => other.key().to_string(),
+        }
+    }
+
+    /// 当前选中的工作台设置页签 id。
+    pub fn hadron_workbench_tab(&self) -> Option<String> {
+        self.workbench_tab.clone()
+    }
+
+    /// 设置树里的座位名单：启用中的座位、目录里的座位，各为 `(id, 显示名)`。
+    pub fn hadron_settings_roster(&self) -> (Vec<(String, String)>, Vec<(String, String)>) {
+        let (active, catalogue) = partition_and_sort_settings_roster(&self.view.roster, |id| {
+            self.resolve_identity(id).name
+        });
+        let named = |ids: Vec<String>| {
+            ids.into_iter()
+                .map(|id| {
+                    let name = self.resolve_identity(&id).name;
+                    (id, name)
+                })
+                .collect()
+        };
+        (named(active), named(catalogue))
+    }
+
+    /// 切到某个 Hadron 设置页。`key` 为内置页键或 `quark:<id>`。
+    pub fn select_hadron_settings_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = match key {
+            "appearance" => SettingsTarget::Appearance,
+            "execution" => SettingsTarget::Execution,
+            "environment" => SettingsTarget::Environment,
+            "providers" => SettingsTarget::Providers,
+            "skills" => SettingsTarget::Skills,
+            "schedules" => SettingsTarget::Schedules,
+            "human" => SettingsTarget::Human,
+            "workbench" => SettingsTarget::Workbench,
+            other => {
+                let id = other.strip_prefix("quark:").unwrap_or(other);
+                SettingsTarget::Quark(id.to_string())
+            }
+        };
+        self.select_settings_target(target, window, cx);
+    }
+
+    /// 切到某个工作台设置页，并通知宿主切换页面内容。
+    pub fn select_workbench_settings_tab(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_workbench_tab(id, window, cx);
     }
 
     /// One row in the Settings identity nav: avatar + name + optional status dot,
@@ -992,7 +1083,7 @@ impl super::Chamber {
                                 SettingsTarget::Execution => "执行".to_string(),
                                 SettingsTarget::Environment => "环境".to_string(),
                                 SettingsTarget::Providers => "座位".to_string(),
-                                SettingsTarget::Skills => "技能".to_string(),
+                                SettingsTarget::Skills => "座位技能".to_string(),
                                 SettingsTarget::Schedules => "工作区定时".to_string(),
                                 SettingsTarget::Workbench => "工作台".to_string(),
                                 SettingsTarget::Human => "用户".to_string(),
@@ -1109,10 +1200,9 @@ impl super::Chamber {
     ) -> impl IntoElement {
         let skills = self.loaded_skills();
 
-        let skills_scope = div()
-            .text_xs()
-            .text_color(theme::text_muted())
-            .child("这里是座位与仓库技能。工作台自己的技能目录在本页下方，两套开关互不影响。");
+        let skills_scope = div().text_xs().text_color(theme::text_muted()).child(
+            "这里是座位与仓库技能。工作台自己的技能目录在设置树的「工作台技能」页，两套开关互不影响。",
+        );
 
         // 1. Standard Skills Accordion Card
         let builtins = hadron_gluon::skills::builtins();

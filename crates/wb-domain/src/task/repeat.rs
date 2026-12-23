@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::DomainError;
-use crate::date::{local_hour_minute, now_ms};
+use crate::date::local_hour_minute;
 use crate::timed::{compute_next_run_at, make_preset_schedule, timed_schedule_label};
 use crate::types::{TaskCompletion, TimedSchedule, TimedSchedulePreset};
 
@@ -17,6 +17,7 @@ pub fn encode_repeat_schedule(schedule: &TimedSchedule) -> String {
 pub fn set_task_repeat_preset(
     task: &mut Task,
     preset: Option<TimedSchedulePreset>,
+    now: i64,
 ) -> Result<(), DomainError> {
     if preset.is_some() && task.parent_id.is_some() {
         return Err(DomainError::new("子任务不能设置重复"));
@@ -30,7 +31,7 @@ pub fn set_task_repeat_preset(
         .unwrap_or_else(|| "09:00".to_string());
     task.repeat_cfg_id =
         preset.map(|preset| encode_repeat_schedule(&make_preset_schedule(preset, &at_time)));
-    task.updated_at = now_ms();
+    task.updated_at = now;
     Ok(())
 }
 

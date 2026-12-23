@@ -8,7 +8,10 @@ use std::collections::HashMap;
 #[test]
 #[ignore]
 fn bench_palette_search_indexed_vs_scan_2000_files() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-palette-bench-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-palette-bench-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let filler = "笔记正文，包含一些常见的词与句子。".repeat(60);
@@ -66,7 +69,10 @@ fn bench_palette_search_indexed_vs_scan_2000_files() {
 #[test]
 #[ignore = "性能基线，用 --ignored 手动跑"]
 fn bench_search_2000_files() {
-    let dir = std::env::temp_dir().join(format!("wb-kb-bench-{}", wb_domain::now_ms()));
+    let dir = std::env::temp_dir().join(format!(
+        "wb-kb-bench-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     // 2000 篇 × 约 8KB ≈ 16MB，接近个人库的中位数。
@@ -138,8 +144,11 @@ fn bench_search_2000_files() {
 fn bench_search_vault_scaling() {
     let filler = "笔记正文，包含一些常见的词与句子。".repeat(60);
     for files in [2000usize, 5000, 10_000] {
-        let dir =
-            std::env::temp_dir().join(format!("wb-kb-scale-{}-{}", files, wb_domain::now_ms()));
+        let dir = std::env::temp_dir().join(format!(
+            "wb-kb-scale-{}-{}",
+            files,
+            chrono::Utc::now().timestamp_millis()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         for i in 0..files {

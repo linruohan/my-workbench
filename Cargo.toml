@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/wb-domain",
+    "crates/wb-paths",
     "crates/wb-store",
     "crates/wb-host",
     "crates/wb-agent",
@@ -20,6 +21,7 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 wb-domain = { path = "crates/wb-domain" }
+wb-paths = { path = "crates/wb-paths" }
 wb-store = { path = "crates/wb-store" }
 wb-host = { path = "crates/wb-host" }
 wb-agent = { path = "crates/wb-agent" }
@@ -61,7 +63,7 @@ font-kit = "0.14"
 url = "2"
 walkdir = "2"
 env_logger = "0.11"
-portable-pty = "0.8"
+portable-pty = "0.9"
 cpal = "0.15"
 hound = "3.5"
 # paddle-ocr-rs 0.6.1 与 ort >= rc.11 API 不兼容；用 load-dynamic 避开 copy-dylibs 在 Windows 上的路径坑

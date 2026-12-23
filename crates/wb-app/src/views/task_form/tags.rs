@@ -10,7 +10,7 @@ impl TaskForm {
         }
         let id = self.state.with_mut(|s| s.repo.create_tag(title).id);
         self.attach_tag(&id, cx);
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
     }
 
     /// 把标签挂到当前表单。已保存的任务会立刻写入绑定。
@@ -21,7 +21,7 @@ impl TaskForm {
         if let Some(task_id) = self.task_id.clone() {
             self.state
                 .with_mut(|s| s.repo.add_tag_to_task(&task_id, tag_id));
-            self.state.persist_if_dirty();
+            crate::state::persist_in_background(self.state.clone(), cx);
         }
         cx.notify();
     }
@@ -32,7 +32,7 @@ impl TaskForm {
         if let Some(task_id) = self.task_id.clone() {
             self.state
                 .with_mut(|s| s.repo.remove_tag_from_task(&task_id, tag_id));
-            self.state.persist_if_dirty();
+            crate::state::persist_in_background(self.state.clone(), cx);
         }
         cx.notify();
     }
@@ -55,10 +55,10 @@ impl TaskForm {
         if let Some(parent_id) = self.task_id.clone() {
             let project_id = self.project_id.clone();
             self.state.with_mut(|s| {
-                let child = create_task_draft(title, Some(&project_id), Some(&parent_id), None);
+                let child = create_task_draft(title, Some(&project_id), Some(&parent_id), now_ms());
                 s.repo.upsert_task(child);
             });
-            self.state.persist_if_dirty();
+            crate::state::persist_in_background(self.state.clone(), cx);
         } else {
             self.pending_subtasks.push(title.to_string());
         }

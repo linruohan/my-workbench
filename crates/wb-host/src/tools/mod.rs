@@ -90,7 +90,7 @@ impl ToolCatalog {
 }
 
 pub fn tools_directory() -> PathBuf {
-    wb_store::resolve_data_dir()
+    crate::resolve_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir())
         .join("tools")
 }

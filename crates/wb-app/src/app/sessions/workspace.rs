@@ -136,7 +136,7 @@ impl WorkbenchApp {
         if let Some(session_id) = resume {
             self.open_session(index, &session_id, true, window, cx);
         } else {
-            self.set_nav(AppNav::Agent, cx);
+            self.set_nav(AppNav::Session, cx);
         }
     }
 }

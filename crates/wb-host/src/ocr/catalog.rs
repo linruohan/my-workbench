@@ -1,11 +1,11 @@
 //! OCR 模型清单、状态与下载。
 
+use crate::ensure_data_dir;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use wb_store::ensure_data_dir;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

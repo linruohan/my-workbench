@@ -192,7 +192,7 @@ impl CommandPalette {
             }
             s.palette_open = false;
         });
-        self.state.persist_if_dirty();
+        crate::state::persist_in_background(self.state.clone(), cx);
         self.state.remember_session();
         if let Some(id) = opened_task {
             self.tasks

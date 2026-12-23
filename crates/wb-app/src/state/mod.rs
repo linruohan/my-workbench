@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
-use wb_domain::{AppPrefs, ThemeModePref, format_local_day, now_ms};
+use wb_domain::{AppPrefs, ThemeModePref, format_local_day};
 use wb_store::{
-    MemoryWorkbenchRepository, SaveStatus, load_prefs, merge_disk_into_repo, save_prefs,
+    MemoryWorkbenchRepository, SaveStatus, load_prefs, merge_disk_into_repo, now_ms, save_prefs,
 };
 
 /// Crash recovery only counts a short slice. A later relaunch must not add the
@@ -13,6 +13,7 @@ mod nav;
 mod save;
 
 pub use nav::AppNav;
+pub(crate) use save::{persist_in_background, persist_prefs_in_background};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -61,12 +62,36 @@ impl AppState {
     }
 
     /// 把磁盘上后台写入（子智能体等）合并进内存仓库。有变化时返回 `true`。
+    /// 合并失败会写进 `save_status`，标题栏据此提示，避免界面继续显示「已保存」。
     pub fn absorb_disk_writes(&self) -> bool {
+        self.try_absorb_disk_writes().unwrap_or(false)
+    }
+
+    /// 与 [`Self::absorb_disk_writes`] 相同，但把失败交给调用方，避免随后用内存旧副本盖盘。
+    pub fn try_absorb_disk_writes(&self) -> Result<bool, ()> {
         self.with_mut(|s| match merge_disk_into_repo(&mut s.repo) {
-            Ok(changed) => changed,
+            Ok(changed) => {
+                if !s.save_status.ok
+                    && s.save_status
+                        .message
+                        .as_deref()
+                        .is_some_and(|msg| msg.starts_with("合并磁盘快照失败"))
+                {
+                    s.save_status.ok = true;
+                    s.save_status.message = None;
+                }
+                Ok(changed)
+            }
             Err(err) => {
                 log::warn!("合并磁盘快照失败: {err:#}");
-                false
+                s.save_status = SaveStatus {
+                    ok: false,
+                    message: Some(format!("合并磁盘快照失败：{err:#}")),
+                    at: now_ms(),
+                    bytes: None,
+                    warning: None,
+                };
+                Err(())
             }
         })
     }
@@ -77,8 +102,28 @@ impl AppState {
         self.with(|s| s.prefs.general.terminal_shell.clone())
     }
 
+    /// 把语音引擎、语言、录音设备和 HTTP 代理交给宿主。宿主自己不读 `prefs.json`。
+    pub fn sync_host_runtime_prefs(&self) {
+        self.with(|s| apply_host_runtime_prefs(&s.prefs));
+    }
+
+    /// 排队把当前内存偏好写到磁盘。界面路径走这里，真正的文件锁在后台线程上等。
     pub fn persist_prefs(&self) {
+        self.sync_host_runtime_prefs();
+        persist_prefs_in_background(self);
+    }
+
+    /// 退出前同步写完偏好。会丢掉尚未落盘的后台排队任务，改写内存里的最新值。
+    pub fn persist_prefs_blocking(&self) {
+        save::take_queued_prefs();
+        save::invalidate_prefs_writes();
+        let _guard = save::lock_prefs_writes();
+        self.persist_prefs_now();
+    }
+
+    pub(super) fn persist_prefs_now(&self) {
         self.absorb_timer_from_prefs();
+        self.sync_host_runtime_prefs();
         self.with(|s| {
             if let Err(e) = save_prefs(&s.prefs) {
                 log::warn!("保存 prefs 失败: {e}");
@@ -112,7 +157,6 @@ impl AppState {
 
     /// Write the open page, task, and running timer into `prefs.json`.
     pub fn remember_session(&self) {
-        self.absorb_timer_from_prefs();
         let changed = self.with_mut(|s| {
             let next = wb_domain::UiSession {
                 nav: Some(s.nav.id().into()),
@@ -162,4 +206,13 @@ impl AppState {
             }
         }
     }
+}
+
+fn apply_host_runtime_prefs(prefs: &AppPrefs) {
+    wb_host::set_host_runtime_prefs(wb_host::HostRuntimePrefs {
+        http_proxy: prefs.http_proxy.clone(),
+        voice_engine: prefs.voice.engine.clone(),
+        voice_language: prefs.voice.language.clone(),
+        voice_input_device: prefs.voice.input_device.clone(),
+    });
 }

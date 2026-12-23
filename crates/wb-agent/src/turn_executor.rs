@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 //! 专属「模型回合」线程：长回合不再占 GPUI 后台线程池。
 //!
 //! GPUI 的 `background_executor` 是按核数配的固定池，同一批里还有知识库搜索、

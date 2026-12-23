@@ -28,7 +28,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         invoke: "/note_list",
         tool: "note_list",
-        hint: "列出笔记",
+        hint: "列出残留应用内笔记",
     },
     SlashCommand {
         invoke: "/schedule_list",

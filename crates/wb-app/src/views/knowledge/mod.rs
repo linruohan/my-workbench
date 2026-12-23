@@ -23,12 +23,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wb_domain::{
     FindFlags, WikilinkIndex, body_links_to_indexed, extract_wikilinks, find_spans,
-    format_local_stamp, is_image_extension, now_ms, resolve_wikilink, split_wikilink_target,
+    format_local_stamp, is_image_extension, resolve_wikilink, split_wikilink_target,
 };
 use wb_host::{
     KbFileStamp, create_markdown, list_files_recursive_capped, read_text,
     search_kb_content_cancellable, search_kb_indexed_cancellable, write_text,
 };
+use wb_store::now_ms;
 
 mod body;
 mod files;

@@ -1,4 +1,4 @@
-use crate::date::{add_local_days, format_local_day, local_hour_minute, now_ms};
+use crate::date::{add_local_days, format_local_day, local_hour_minute};
 use crate::id::create_id;
 use crate::types::{TimedRunOutcome, TimedSchedule, TimedTask};
 
@@ -24,9 +24,7 @@ pub fn normalize_at_time(raw: Option<&str>) -> String {
 
 pub fn normalize_timed_schedule(raw: TimedSchedule) -> TimedSchedule {
     match raw {
-        TimedSchedule::Once { at } => TimedSchedule::Once {
-            at: if at == 0 { now_ms() } else { at },
-        },
+        TimedSchedule::Once { at } => TimedSchedule::Once { at },
         TimedSchedule::Preset { preset, at_time } => TimedSchedule::Preset {
             preset,
             at_time: normalize_at_time(Some(&at_time)),
@@ -53,9 +51,8 @@ pub fn create_timed_task_draft(
     title: Option<&str>,
     command: Option<&str>,
     schedule: Option<TimedSchedule>,
-    now: Option<i64>,
+    now: i64,
 ) -> TimedTask {
-    let now = now.unwrap_or_else(now_ms);
     let schedule = schedule.map(normalize_timed_schedule);
     let next = schedule.as_ref().and_then(|s| compute_next_run_at(s, now));
     TimedTask {

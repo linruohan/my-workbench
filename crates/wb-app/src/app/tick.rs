@@ -5,7 +5,7 @@ use super::*;
 impl WorkbenchApp {
     pub(super) fn on_tick(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
-        self.checkpoint_timer();
+        self.settle_timer_checkpoint();
         self.state.remember_session();
         self.timed.update(cx, |timed, cx| timed.tick_due(cx));
         self.refresh_workspace_sessions();
@@ -72,10 +72,24 @@ impl WorkbenchApp {
             self.knowledge
                 .update(cx, |pane, cx| pane.rescan_if_stale(cx));
         }
-        let absorbed = self.state.persist_if_dirty();
-        if timing || has_due || pruned > 0 || absorbed {
+        if timing || has_due || pruned > 0 {
             cx.notify();
         }
+        // 合并磁盘、吸收跑表与导出快照可能等文件锁，放到后台，避免 tick 卡住界面。
+        let state = self.state.clone();
+        cx.spawn(async move |this, cx| {
+            let changed = cx
+                .background_executor()
+                .spawn(async move {
+                    let timer_changed = state.absorb_timer_from_prefs();
+                    timer_changed || state.persist_if_dirty()
+                })
+                .await;
+            if changed {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            }
+        })
+        .detach();
     }
 
     pub(super) fn on_ptt_poll(&mut self, cx: &mut Context<Self>) {

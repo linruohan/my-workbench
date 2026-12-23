@@ -4,8 +4,8 @@ use super::super::*;
 
 #[test]
 fn migrate_rejects_same_directory() {
-    use crate::paths::assert_safe_migrate_dest;
-    let dir = std::env::temp_dir().join(format!("wb-mig-same-{}", wb_domain::now_ms()));
+    use crate::assert_safe_migrate_dest;
+    let dir = std::env::temp_dir().join(format!("wb-mig-same-{}", crate::now_ms()));
     fs::create_dir_all(&dir).unwrap();
     assert!(assert_safe_migrate_dest(&dir, &dir).is_err());
     let _ = fs::remove_dir_all(&dir);
@@ -13,7 +13,7 @@ fn migrate_rejects_same_directory() {
 
 #[test]
 fn migrate_copies_core_files_into_dest() {
-    let stamp = wb_domain::now_ms();
+    let stamp = crate::now_ms();
     let src = std::env::temp_dir().join(format!("wb-mig-src-{stamp}"));
     let dest = std::env::temp_dir().join(format!("wb-mig-dest-{stamp}"));
     let _ = fs::remove_dir_all(&src);

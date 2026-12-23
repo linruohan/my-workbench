@@ -26,18 +26,8 @@ impl WorkbenchApp {
             })
             // 设置浮层：参考 hadron，居中卡片 + 遮罩 + 右上角关闭按钮，不占满主区。
             .when(nav == AppNav::Settings, |root| {
-                // 当前工作台页仍由完整设置面板渲染；外观/技能则合并进 hadron 内置页。
-                let page = self.settings.clone().into_any_element();
-                let injected = self.settings.update(cx, |pane, cx| {
-                    let mut injected = pane.merged_injected_settings(cx);
-                    injected.page = Some(page);
-                    injected
-                });
-                let settings_card = self.host_chamber().update(cx, |chamber, cx| {
-                    chamber
-                        .render_settings_surface(window, cx, injected)
-                        .into_any_element()
-                });
+                // 宿主自己画设置树；Hadron 只提供座位、用户与执行相关页。
+                let settings_card = self.render_settings_shell(window, cx).into_any_element();
                 root.child(
                     div()
                         .id("settings-modal-backdrop")

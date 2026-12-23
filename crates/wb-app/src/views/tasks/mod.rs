@@ -20,10 +20,11 @@ use wb_domain::{
     bucket_tasks_for_day_schedule, child_counts_by_parent, child_index, clear_plan_fields,
     compute_task_stats, create_task_draft, filter_tasks, format_deadline_chip, format_plan_chip,
     format_remind_chip, format_spent_label, group_tasks_by_plan_day, is_today_member,
-    milliseconds_diff_to_remind_option, now_ms, parse_quick_capture, planner_day_columns,
+    milliseconds_diff_to_remind_option, parse_quick_capture, planner_day_columns,
     select_planner_tasks, select_today_tasks, settle_timer_segment, shift_remind_at, start_of_week,
     task_has_children, task_is_overdue, task_repeat_label, weekday_cn_short,
 };
+use wb_store::now_ms;
 
 mod board;
 mod cache;
@@ -216,7 +217,7 @@ mod tests {
 
     #[test]
     fn moved_clock_keeps_the_previous_lead() {
-        let mut task = create_task_draft("写报告", None, None, Some(1));
+        let mut task = create_task_draft("写报告", None, None, 1);
         task.due_with_time = Some(1_000_000);
         task.remind_at = Some(1_000_000 - 5 * 60_000);
         assert_eq!(
@@ -260,10 +261,10 @@ mod tests {
     #[test]
     fn board_lanes_partition_roots_by_plan_and_done() {
         use super::lane_has_task;
-        let mut planned = create_task_draft("有日程", None, None, None);
+        let mut planned = create_task_draft("有日程", None, None, 1);
         planned.due_day = Some("2026-12-10".into());
-        let backlog = create_task_draft("待排期", None, None, None);
-        let mut done = create_task_draft("已完成", None, None, None);
+        let backlog = create_task_draft("待排期", None, None, 1);
+        let mut done = create_task_draft("已完成", None, None, 1);
         done.is_done = true;
         assert!(lane_has_task("active", &planned));
         assert!(lane_has_task("backlog", &backlog));

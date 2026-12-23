@@ -17,9 +17,9 @@ impl TerminalRegistry {
     }
 
     fn write_bytes(&self, id: &str, bytes: &[u8]) -> Result<()> {
-        let mut writer = {
-            let mut map = self.inner.lock().unwrap();
-            let Some(session) = map.get_mut(id) else {
+        let writer = {
+            let map = self.inner.lock().unwrap();
+            let Some(session) = map.get(id) else {
                 bail!("终端不存在");
             };
             if session.closed || session.child.is_none() {
@@ -27,23 +27,13 @@ impl TerminalRegistry {
             }
             session
                 .writer
-                .take()
+                .clone()
                 .ok_or_else(|| anyhow::anyhow!("终端已关闭"))?
         };
-        let write_result = (|| -> Result<()> {
-            writer.write_all(bytes)?;
-            writer.flush()?;
-            Ok(())
-        })();
-        {
-            let mut map = self.inner.lock().unwrap();
-            if let Some(session) = map.get_mut(id) {
-                if write_result.is_ok() {
-                    session.writer = Some(writer);
-                }
-            }
-        }
-        write_result
+        let mut writer = writer.lock().unwrap();
+        writer.write_all(bytes)?;
+        writer.flush()?;
+        Ok(())
     }
 
     pub fn send(&self, id: &str, command: &str) -> Result<String> {
@@ -118,6 +108,7 @@ impl TerminalRegistry {
             session.closed = true;
             session.writer.take();
             session.master.take();
+            session.slave.take();
             session.child.take()
         };
         if let Some(mut child) = taken {
@@ -141,6 +132,7 @@ impl TerminalRegistry {
                 session.closed = true;
                 session.writer.take();
                 session.master.take();
+                session.slave.take();
                 session.child.take()
             };
             if let Some(mut child) = child {
@@ -149,33 +141,7 @@ impl TerminalRegistry {
             }
             return Ok(format!("已结束终端进程 signal={kind}"));
         }
-        let mut writer = {
-            let mut map = self.inner.lock().unwrap();
-            let Some(session) = map.get_mut(id) else {
-                bail!("终端不存在");
-            };
-            if session.closed {
-                bail!("终端已关闭");
-            }
-            session
-                .writer
-                .take()
-                .ok_or_else(|| anyhow::anyhow!("终端已关闭"))?
-        };
-        let result = (|| -> Result<()> {
-            writer.write_all(&[0x03])?;
-            writer.flush()?;
-            Ok(())
-        })();
-        {
-            let mut map = self.inner.lock().unwrap();
-            if let Some(session) = map.get_mut(id) {
-                if result.is_ok() {
-                    session.writer = Some(writer);
-                }
-            }
-        }
-        result?;
+        self.write_bytes(id, &[0x03])?;
         Ok(format!("已发送 Ctrl+C（{kind}）"))
     }
 

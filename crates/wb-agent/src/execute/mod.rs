@@ -11,7 +11,7 @@ use wb_domain::{
     SchedulePatch, Task, TimedIntervalUnit, TimedSchedulePreset, ToolEffect, ToolGate, ToolSpec,
     apply_hunks, apply_schedule_patch, at_local_time, builtin_host_tools, clear_plan_fields,
     create_task_draft, create_timed_task_draft, format_local_day, gate_tool, is_today_member,
-    make_custom_schedule, make_preset_schedule, now_ms, parse_apply_patch, parse_quick_capture,
+    make_custom_schedule, make_preset_schedule, parse_apply_patch, parse_quick_capture,
     settle_timer_segment, shift_remind_at, workspace_tools,
 };
 use wb_host::{
@@ -23,6 +23,7 @@ use wb_host::{
     run_shell_in, run_shell_kind, set_agent_cwd, shell_command_block_reason, web_fetch, web_search,
     which_bin, write_text,
 };
+use wb_store::now_ms;
 use wb_store::{MemoryWorkbenchRepository, load_prefs, update_prefs};
 
 #[derive(Debug, Clone, Default)]
@@ -62,12 +63,23 @@ mod workspace;
 pub(in crate::execute) use helpers::*;
 pub use helpers::{all_tools, check_gate, find_tool};
 
+fn sync_host_runtime_from_disk() {
+    let prefs = load_prefs().unwrap_or_default();
+    wb_host::set_host_runtime_prefs(wb_host::HostRuntimePrefs {
+        http_proxy: prefs.http_proxy,
+        voice_engine: prefs.voice.engine,
+        voice_language: prefs.voice.language,
+        voice_input_device: prefs.voice.input_device,
+    });
+}
+
 pub fn execute_tool(
     repo: &mut MemoryWorkbenchRepository,
     name: &str,
     args: &Value,
     workspace_root: Option<&str>,
 ) -> Result<ToolResult> {
+    sync_host_runtime_from_disk();
     bind_persisted_cwd(repo, args);
     if tasks::handles(name) {
         return tasks::dispatch(repo, name, args, workspace_root);
