@@ -31,7 +31,7 @@ pub fn mcp_http_call(
         json!({
             "protocolVersion": "2024-11-05",
             "capabilities": {},
-            "clientInfo": { "name": "my-workbench", "version": "0.1.27" }
+            "clientInfo": { "name": "my-workbench", "version": "0.1.28" }
         }),
     )?;
     if let Some(err) = init.get("error") {

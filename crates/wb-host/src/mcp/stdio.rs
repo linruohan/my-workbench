@@ -54,7 +54,7 @@ pub fn mcp_stdio_call(
             "params": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": { "name": "my-workbench", "version": "0.1.27" }
+                "clientInfo": { "name": "my-workbench", "version": "0.1.28" }
             }
         }),
     )?;
