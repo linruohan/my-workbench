@@ -72,18 +72,68 @@ pub(in crate::app) fn quarantine_workspaces_file(path: &std::path::Path) {
     }
 }
 
+fn workspace_write_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(in crate::app) fn workspace_roots(workspaces: &[WorkspaceEntry]) -> Vec<String> {
+    workspaces
+        .iter()
+        .map(|entry| entry.root.to_string_lossy().to_string())
+        .collect()
+}
+
 /// 把工作区列表与活动下标写回数据目录。
 pub(in crate::app) fn save_workspace_state(workspaces: &[WorkspaceEntry], active: usize) {
     let Ok(path) = wb_store::data_file_path(WORKSPACES_FILE) else {
         return;
     };
-    let roots: Vec<String> = workspaces
-        .iter()
-        .map(|entry| entry.root.to_string_lossy().to_string())
-        .collect();
+    let roots = workspace_roots(workspaces);
+    let _guard = workspace_write_lock();
     if let Err(err) = write_workspace_state_at(&path, &roots, active) {
         log::warn!("写入工作区配置失败: {err}");
     }
+}
+
+/// 后台写盘：拿到锁后再看代次，丢掉已经被更新切换盖掉的旧结果。
+pub(in crate::app) fn save_workspace_state_if_current(
+    path: &std::path::Path,
+    roots: &[String],
+    active: usize,
+    watch: &std::sync::atomic::AtomicU64,
+    generation: u64,
+) {
+    let _guard = workspace_write_lock();
+    if watch.load(std::sync::atomic::Ordering::SeqCst) != generation {
+        return;
+    }
+    if let Err(err) = write_workspace_state_at(path, roots, active) {
+        log::warn!("写入工作区配置失败: {err}");
+    }
+}
+
+/// 探测仓库根是否可达；可达时顺手把旧 `.wb/` 迁到 `.hadron/`。
+pub(in crate::app) fn probe_root_online(root: &std::path::Path) -> bool {
+    let online = root.is_dir();
+    if online {
+        wb_hadron::app::migrate_repo_dir(root);
+    }
+    online
+}
+
+/// 同一秒连点「新会话」时补序号，保证目录名唯一。
+pub(in crate::app) fn next_parallel_session_id(
+    stamp: &str,
+    taken: &dyn Fn(&str) -> bool,
+) -> String {
+    let mut id = stamp.to_string();
+    let mut suffix = 1;
+    while taken(&id) {
+        id = format!("{stamp}_{suffix}");
+        suffix += 1;
+    }
+    id
 }
 
 /// 临时文件 + rename，与 `workbench.json` / `prefs.json` 一致：

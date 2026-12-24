@@ -181,11 +181,11 @@ pub(in crate::persist) fn reconcile_snapshot_with_disk(
     snap
 }
 
-/// 把磁盘上的后台写入合并进内存仓库。有新增或更新时返回 `true`。
+/// 读出磁盘仓库，供随后在不持文件锁的情况下合并。
 ///
-/// 保存前和定时 tick 在后台调用：子智能体经 [`update_store`] 写盘后，
-/// 内存副本不会自动看见那些行，下一次整份保存就会把它们盖掉。
-pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool> {
+/// 等 `workbench.lock` 和解析 `workbench.json` 都在这里做完；调用方不要
+/// 在握着界面状态锁时调用。
+pub fn load_store_for_merge() -> Result<MemoryWorkbenchRepository> {
     let _io = acquire_store_io_lock()?;
     let path = store_path()?;
     let (disk, notice, failed) = load_store_at(&path);
@@ -195,6 +195,14 @@ pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool
     if failed {
         anyhow::bail!("workbench.json 当前不可读，已跳过合并");
     }
+    Ok(disk)
+}
+
+/// 把已经读出的磁盘仓库合并进内存副本。有新增或更新时返回 `true`。
+pub fn merge_loaded_disk_into_repo(
+    repo: &mut MemoryWorkbenchRepository,
+    disk: &MemoryWorkbenchRepository,
+) -> bool {
     let before_ids: std::collections::HashSet<String> = repo
         .list_agent_messages()
         .into_iter()
@@ -210,7 +218,7 @@ pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool
     let changed =
         report.added + report.updated + report.removed > 0 || !report.conflicts.is_empty();
     if !changed {
-        return Ok(false);
+        return false;
     }
     let disk_ids: std::collections::HashSet<String> = disk
         .list_agent_messages()
@@ -225,7 +233,16 @@ pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool
     if was_dirty || messages_were_dirty || memory_has_unwritten {
         repo.mark_dirty();
     }
-    Ok(true)
+    true
+}
+
+/// 把磁盘上的后台写入合并进内存仓库。有新增或更新时返回 `true`。
+///
+/// 保存前和定时 tick 在后台调用：子智能体经 [`update_store`] 写盘后，
+/// 内存副本不会自动看见那些行，下一次整份保存就会把它们盖掉。
+pub fn merge_disk_into_repo(repo: &mut MemoryWorkbenchRepository) -> Result<bool> {
+    let disk = load_store_for_merge()?;
+    Ok(merge_loaded_disk_into_repo(repo, &disk))
 }
 
 /// Same as [`save_snapshot_unlocked`] but into an explicit data directory, so tests

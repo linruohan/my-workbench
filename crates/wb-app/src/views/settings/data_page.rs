@@ -13,8 +13,8 @@ pub(in crate::views::settings) fn data_page(
     entity: WeakEntity<SettingsPane>,
     data_msg: String,
     sync_msg: String,
+    status: Option<wb_store::DataDirStatus>,
 ) -> SettingPage {
-    let status = wb_store::data_dir_status().ok();
     let data_dir = status
         .as_ref()
         .map(|item| item.current.to_string_lossy().to_string())
@@ -48,7 +48,7 @@ pub(in crate::views::settings) fn data_page(
     let merge_snapshot = entity.clone();
     let cleanup_messages = entity.clone();
     let archive_done = entity.clone();
-    let restore = entity;
+    let restore = entity.clone();
     SettingPage::new("数据")
         .icon(Icon::new(IconName::HardDrive))
         .resettable(false)
@@ -114,9 +114,14 @@ pub(in crate::views::settings) fn data_page(
                                         Button::new("open-data-dir")
                                             .small()
                                             .label("打开数据目录")
-                                            .on_click(|_, _, cx| {
-                                                if let Ok(dir) = wb_store::resolve_data_dir() {
-                                                    cx.open_with_system(&dir);
+                                            .on_click({
+                                                let entity = entity.clone();
+                                                move |_, _, cx| {
+                                                    entity
+                                                        .update(cx, |this, cx| {
+                                                            this.open_data_dir(cx)
+                                                        })
+                                                        .ok();
                                                 }
                                             }),
                                     )

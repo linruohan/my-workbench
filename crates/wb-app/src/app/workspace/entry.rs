@@ -3,44 +3,32 @@
 use super::*;
 
 impl WorkspaceEntry {
-    /// 由目录路径构造条目，并顺带读出会话名与归档会话列表。
-    pub(in crate::app) fn new(root: std::path::PathBuf) -> Self {
+    /// 只记下路径，不探磁盘。启动时非活动工作区、以及新增工作区先走这里，
+    /// 可达性放到后台探测，避免网络路径的 `is_dir()` 卡住界面。
+    pub(in crate::app) fn listed(root: std::path::PathBuf) -> Self {
         let label = root
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| root.to_string_lossy().to_string());
-        let offline = !root.is_dir();
-        let mut entry = Self {
+        Self {
             root,
             label,
             active_label: String::new(),
             sessions: Vec::new(),
             archived_open: true,
             archived_ids: None,
-            offline,
-        };
-        if entry.offline {
-            return entry;
+            sessions_list_gen: 0,
+            sessions_loaded: false,
+            offline: false,
         }
-        // 兼容旧版本：旧工作区的 `.wb/` 先改名为 `.hadron/`，再读取会话数据。
-        wb_hadron::app::migrate_repo_dir(&entry.root);
-        entry.reload_sessions();
-        entry
     }
 
-    /// 重新探测目录是否可达；从不可达恢复时补上构造时跳过的迁移与会话读取。
-    ///
-    /// 只在用户显式点这个工作区时调用，不在渲染里做：网络路径的 `is_dir()`
-    /// 可能卡在协议超时上，不能每帧问一次。
-    pub(in crate::app) fn refresh_availability(&mut self) -> bool {
-        let offline = !self.root.is_dir();
+    /// 写入探测结果。返回可达性是否变化。
+    pub(in crate::app) fn apply_online(&mut self, online: bool) -> bool {
+        let offline = !online;
         let changed = offline != self.offline;
         self.offline = offline;
-        if changed && !offline {
-            wb_hadron::app::migrate_repo_dir(&self.root);
-            self.reload_sessions();
-        }
         changed
     }
 
@@ -54,17 +42,51 @@ impl WorkspaceEntry {
         self.root.join(".hadron").join("sessions")
     }
 
+    /// 丢掉尚未落地的后台会话列表，避免乐观更新被旧扫描盖掉。
+    pub(in crate::app) fn bump_sessions_list_gen(&mut self) {
+        self.sessions_list_gen = self.sessions_list_gen.wrapping_add(1);
+    }
+
     /// 重新读取该工作区的会话名与归档会话。
     pub(in crate::app) fn reload_sessions(&mut self) {
         if self.offline {
             return;
         }
-        self.sessions = load_workspace_sessions(&self.sessions_dir());
-        self.archived_ids = std::fs::read(self.archived_ids_path())
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok());
-        self.active_label = wb_hadron::session::read_session_name(&self.field_path())
-            .unwrap_or_else(|| "当前会话".to_string());
+        let snapshot = load_workspace_session_snapshot(
+            &self.sessions_dir(),
+            &self.archived_ids_path(),
+            &self.field_path(),
+        );
+        self.apply_session_snapshot(snapshot);
+        self.sessions_list_gen = self.sessions_list_gen.wrapping_add(1);
+        self.sessions_loaded = true;
+    }
+
+    /// 把后台读到的会话投影写回左栏。代数已变说明期间有过同步刷新，丢弃这份旧结果。
+    pub(in crate::app) fn apply_session_snapshot_if_current(
+        &mut self,
+        expected_gen: u64,
+        snapshot: WorkspaceSessionSnapshot,
+    ) -> bool {
+        if self.offline || self.sessions_list_gen != expected_gen {
+            return false;
+        }
+        let changed = self.sessions != snapshot.sessions
+            || self.archived_ids != snapshot.archived_ids
+            || self.active_label != snapshot.active_label;
+        if changed {
+            self.apply_session_snapshot(snapshot);
+            self.sessions_list_gen = self.sessions_list_gen.wrapping_add(1);
+        }
+        self.sessions_loaded = true;
+        changed
+    }
+
+    fn apply_session_snapshot(&mut self, snapshot: WorkspaceSessionSnapshot) {
+        self.sessions = snapshot.sessions;
+        self.archived_ids = snapshot.archived_ids;
+        self.active_label = snapshot.active_label;
+        self.sessions_loaded = true;
     }
 
     /// 归档标记文件：`<repo>/.hadron/sessions/archived.json`。
@@ -96,12 +118,12 @@ impl WorkspaceEntry {
         std::fs::rename(&tmp, &path)
     }
 
-    /// 归档 / 取消归档一个会话，并把左栏列表刷新到最新。
-    pub(in crate::app) fn set_session_archived(
-        &mut self,
+    /// 按当前内存列表算出归档后的 id 集合，不写盘。
+    pub(in crate::app) fn archived_ids_after(
+        &self,
         session_id: &str,
         archived: bool,
-    ) -> std::io::Result<()> {
+    ) -> Vec<String> {
         let mut ids = self.archived_snapshot();
         if archived {
             if !ids.iter().any(|id| id == session_id) {
@@ -110,35 +132,16 @@ impl WorkspaceEntry {
         } else {
             ids.retain(|id| id != session_id);
         }
-        self.save_archived_ids(&ids)?;
-        self.archived_ids = Some(ids);
-        self.reload_sessions();
-        Ok(())
+        ids
     }
 
-    /// 删除一个已关闭的会话目录，并把它从归档标记里抹掉。
-    pub(in crate::app) fn delete_session(&mut self, session_id: &str) {
-        // 只删 `sessions/<id>`；拒收路径片段，避免删到会话目录之外。
-        if session_id.is_empty()
+    /// 删除路径是否落在 `sessions/<id>` 内。
+    pub(in crate::app) fn deletable_session_id(session_id: &str) -> bool {
+        !(session_id.is_empty()
             || session_id == "active"
             || session_id == "."
             || session_id == ".."
-            || session_id.contains(['/', '\\'])
-        {
-            return;
-        }
-        let dir = self.sessions_dir().join(session_id);
-        if let Err(err) = std::fs::remove_dir_all(&dir) {
-            log::warn!("删除会话目录失败 {}: {err}", dir.display());
-        }
-        if let Some(mut ids) = self.archived_ids.clone() {
-            ids.retain(|id| id != session_id);
-            if let Err(err) = self.save_archived_ids(&ids) {
-                log::warn!("更新归档标记失败: {err}");
-            }
-            self.archived_ids = Some(ids);
-        }
-        self.reload_sessions();
+            || session_id.contains(['/', '\\']))
     }
 
     /// 保证活动 field 有会话名（没有就写入 8 位随机名），并刷新显示名。

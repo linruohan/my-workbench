@@ -105,6 +105,21 @@ fn merge_from_file_reports_conflicts_and_keeps_a_copy() {
 }
 
 #[test]
+fn loaded_disk_merge_keeps_disk_only_task() {
+    let mut disk = MemoryWorkbenchRepository::new();
+    let mut task = wb_domain::create_task_draft("磁盘上的新任务", None, None, 1);
+    task.id = "task-disk-1".into();
+    disk.upsert_task(task);
+
+    let mut memory = MemoryWorkbenchRepository::new();
+    assert!(
+        merge_loaded_disk_into_repo(&mut memory, &disk),
+        "读出的磁盘仓库并进内存后应出现磁盘独有任务"
+    );
+    assert!(memory.get_task("task-disk-1").is_some());
+}
+
+#[test]
 fn stale_ui_snapshot_keeps_disk_only_task() {
     let dir = tempfile::tempdir().unwrap();
     let mut disk = MemoryWorkbenchRepository::new();

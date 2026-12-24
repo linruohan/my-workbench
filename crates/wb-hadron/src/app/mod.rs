@@ -1181,27 +1181,61 @@ impl Chamber {
     /// 并行会话各有一份内存副本；设置页改完偏好或座位后，其它已打开的
     /// Chamber 要靠这一步跟上，不能只等各自 field 轮询（轮询不读 prefs）。
     pub fn reload_shared_config_from_disk(&mut self, cx: &mut Context<Self>) {
-        let prefs = config::load();
-        let repo_path = self.repo_team_path();
-        let team = load_team(&repo_path);
-        let global_path = hadron_lattice::team_config_path()
-            .filter(|path| Some(path.as_path()) != Some(repo_path.as_path()));
-        let mut global = global_path.as_deref().map(load_team).unwrap_or_default();
-        hadron_lattice::merge_wsl_catalogue(&mut global, &self.path);
-        let prefs_changed = prefs != self.prefs;
-        let team_changed = team != self.team || global != self.global;
+        let snapshot = load_shared_config_for_field(&self.path);
+        self.apply_shared_config(snapshot, cx);
+    }
+
+    /// 这个 Chamber 正在投影的 field 路径。宿主后台读配置时用它定位 team 文件。
+    pub fn field_path(&self) -> &Path {
+        &self.path
+    }
+
+    /// 把已经读好的 prefs / team 套进内存。读盘可以在后台做，套用必须回界面线程。
+    ///
+    /// 本地补丁：工作台打开设置时不再在界面线程读 `chamber.json`。
+    pub fn apply_shared_config(&mut self, snapshot: SharedConfigSnapshot, cx: &mut Context<Self>) {
+        let prefs_changed = snapshot.prefs != self.prefs;
+        let team_changed = snapshot.team != self.team || snapshot.global != self.global;
         if !prefs_changed && !team_changed {
             return;
         }
-        self.prefs = prefs;
+        self.prefs = snapshot.prefs;
         if team_changed {
-            self.team = team;
-            self.global = global;
+            self.team = snapshot.team;
+            self.global = snapshot.global;
             self.providers = configured_providers(&resolve_team(&self.team, &self.global));
             let events = self.events.clone();
             self.sync_view(&events);
         }
         cx.notify();
+    }
+}
+
+/// 一份 field 对应的 chamber.json 与 team 文件快照。
+///
+/// 本地补丁：宿主把读盘放到后台，Chamber 只在界面线程套用。
+#[derive(Clone)]
+pub struct SharedConfigSnapshot {
+    prefs: ChamberPrefs,
+    team: Team,
+    global: Team,
+}
+
+/// 读取 `chamber.json` 与该 field 的 repo / global team。可在后台线程调用。
+pub fn load_shared_config_for_field(field_path: &Path) -> SharedConfigSnapshot {
+    let prefs = config::load();
+    let repo_root = crate::vcs::repo_root_of(field_path).to_path_buf();
+    let repo_path = hadron_lattice::repo_team_for_field(field_path)
+        .unwrap_or_else(|| repo_root.join(".hadron").join("team.json"));
+    let team = load_team(&repo_path);
+    let global_path = hadron_lattice::team_config_path()
+        .filter(|path| Some(path.as_path()) != Some(repo_path.as_path()));
+    let mut global = global_path.as_deref().map(load_team).unwrap_or_default();
+    hadron_lattice::merge_wsl_catalogue(&mut global, field_path);
+    SharedConfigSnapshot {
+        prefs,
+        team,
+        global,
     }
 }
 

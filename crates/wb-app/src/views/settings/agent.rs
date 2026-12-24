@@ -3,7 +3,7 @@
 use super::SettingsPane;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use wb_host::{list_skills, path_is_within, paths_equal};
+use wb_host::{path_is_within, paths_equal};
 
 impl SettingsPane {
     pub(super) fn add_mcp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -204,39 +204,48 @@ impl SettingsPane {
             let Some(path) = picked else {
                 return;
             };
-            if !path.is_dir() {
-                this.skills_msg = "所选路径不是文件夹".into();
-                cx.notify();
-                return;
-            }
-            let text = path.display().to_string();
-            let duplicate = this.state.with(|s| {
-                s.prefs
-                    .agent
-                    .skills_dirs
-                    .iter()
-                    .any(|dir| paths_equal(dir, &text))
-            });
-            if duplicate {
-                this.skills_msg = "这个目录已经添加过了".into();
-                cx.notify();
-                return;
-            }
-            let found = list_skills(std::slice::from_ref(&text)).len();
-            this.state.with_mut(|s| {
-                s.prefs
-                    .agent
-                    .disabled_skill_dirs
-                    .retain(|dir| !paths_equal(dir, &text));
-                s.prefs.agent.skills_dirs.push(text);
-            });
-            this.state.persist_prefs();
-            this.skills_msg = if found == 0 {
-                "已添加，目录中没有发现 SKILL.md".into()
-            } else {
-                format!("已加载 {found} 个技能")
-            };
+            this.skills_msg = "正在检查目录…".into();
             cx.notify();
+            cx.spawn(async move |this, cx| {
+                let probe = path.clone();
+                let is_dir = cx
+                    .background_executor()
+                    .spawn(async move { probe.is_dir() })
+                    .await;
+                this.update(cx, |this, cx| {
+                    if !is_dir {
+                        this.skills_msg = "所选路径不是文件夹".into();
+                        cx.notify();
+                        return;
+                    }
+                    let text = path.display().to_string();
+                    let duplicate = this.state.with(|s| {
+                        s.prefs
+                            .agent
+                            .skills_dirs
+                            .iter()
+                            .any(|dir| paths_equal(dir, &text))
+                    });
+                    if duplicate {
+                        this.skills_msg = "这个目录已经添加过了".into();
+                        cx.notify();
+                        return;
+                    }
+                    this.state.with_mut(|s| {
+                        s.prefs
+                            .agent
+                            .disabled_skill_dirs
+                            .retain(|dir| !paths_equal(dir, &text));
+                        s.prefs.agent.skills_dirs.push(text.clone());
+                    });
+                    this.state.persist_prefs();
+                    this.skills_msg = "正在扫描技能目录…".into();
+                    this.refresh_skills_in_background(Some(text), cx);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
         });
     }
 
@@ -257,6 +266,7 @@ impl SettingsPane {
         });
         self.state.persist_prefs();
         self.skills_msg.clear();
+        self.refresh_skills_in_background(None, cx);
         cx.notify();
     }
 
@@ -314,4 +324,5 @@ pub(super) struct AgentForm {
     pub(super) hook_title: Entity<InputState>,
     pub(super) ext_msg: String,
     pub(super) skills_msg: String,
+    pub(super) skill_entries: Vec<wb_host::SkillEntry>,
 }

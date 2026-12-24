@@ -143,7 +143,10 @@ pub(in crate::views::knowledge) fn kb_toggle_task(
     };
     view.update(cx, |this, cx| {
         let source = this.editor.read(cx).value().to_string();
-        let preview = this.preview_source(&source);
+        if this.preview_markdown.is_empty() {
+            return;
+        }
+        let preview = this.preview_markdown.clone();
         let Some(next) =
             apply_preview_task_toggle(&source, &preview, event.marker_range(), event.checked())
         else {
@@ -153,7 +156,8 @@ pub(in crate::views::knowledge) fn kb_toggle_task(
             input.set_value(&next, window, cx);
         });
         this.save_current(&next, cx);
-        this.sync_preview(cx);
+        this.preview_dirty = true;
+        this.rebuild_preview_async(cx);
         cx.notify();
     });
 }

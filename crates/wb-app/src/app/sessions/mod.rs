@@ -144,10 +144,11 @@ impl WorkbenchApp {
             return;
         }
         if workspace != self.active_workspace {
+            self.pending_new_session_after_activate = false;
             self.activate_workspace(workspace, Some(session_id.to_string()), window, cx);
             return;
         }
-        self.open_session(workspace, session_id, true, window, cx);
+        self.open_session_in_background(workspace, session_id, true, cx);
     }
 
     /// 打开一个会话（已打开则直接前置）。
@@ -165,43 +166,156 @@ impl WorkbenchApp {
         let Some(entry) = self.workspaces.get(workspace) else {
             return;
         };
-        if let Some(index) = self
-            .open_sessions
-            .iter()
-            .position(|session| session.belongs_to(workspace) && session.session_id == session_id)
-        {
-            self.active_session = Some(index);
-            self.touch_open_session(index);
-            if session_id == "active" {
-                self.adopt_workspace_shell();
-            }
-            if focus {
-                self.set_nav(AppNav::Session, cx);
-            } else {
-                cx.notify();
-            }
-            self.sync_hadron_workspace_root();
+        let root = entry.root.clone();
+        let field = session_field_path(entry, session_id);
+        if self.activate_open_session(workspace, session_id, focus, cx) {
             return;
         }
         // 会话池有上限：每个打开的会话都占一份 chamber 投影、lattice 事件缓存
         // 和一个 wb-gluon 守护进程。满了先关掉最久未用的非前台会话（只关界面，
         // 磁盘上的 field 保留，下次点开还能恢复）。
-        let root = entry.root.clone();
-        let field = session_field_path(entry, session_id);
-        self.evict_lru_session(cx);
         // 先保证会话有名字（8 位随机串），左栏立即能显示有意义的内容。
         let label = wb_hadron::session::ensure_session_name(&field)
             .unwrap_or_else(|| session_id.to_string());
         wb_hadron::app::set_embedded_workspace(&root);
         let chamber_init = wb_hadron::app::prepare_embedded_at(&root, &field);
-        let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(chamber_init, window, cx));
+        self.finish_open_session(
+            PendingSessionReady {
+                generation: self.session_open_gen,
+                workspace,
+                session_id: session_id.to_string(),
+                focus,
+                label,
+                field,
+                init: chamber_init,
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// 打开尚未入池的会话：field 投影放到后台，当前聊天先保持不动。
+    pub(super) fn open_session_in_background(
+        &mut self,
+        workspace: usize,
+        session_id: &str,
+        focus: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self.workspaces.get(workspace) else {
+            return;
+        };
+        let root = entry.root.clone();
+        let field = session_field_path(entry, session_id);
+        if self.activate_open_session(workspace, session_id, focus, cx) {
+            return;
+        }
+        self.session_open_gen = self.session_open_gen.wrapping_add(1);
+        let generation = self.session_open_gen;
+        let session_id = session_id.to_string();
+        cx.spawn(async move |this, cx| {
+            let field_for_load = field.clone();
+            let session_for_load = session_id.clone();
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    let label = wb_hadron::session::ensure_session_name(&field_for_load)
+                        .unwrap_or(session_for_load);
+                    let chamber_init = wb_hadron::app::prepare_embedded_at(&root, &field_for_load);
+                    (label, chamber_init)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.session_open_gen != generation {
+                    return;
+                }
+                let (label, chamber_init) = prepared;
+                this.pending_session = Some(PendingSessionReady {
+                    generation,
+                    workspace,
+                    session_id,
+                    focus,
+                    label,
+                    field,
+                    init: chamber_init,
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 后台投影完成后，在有 Window 的这一帧创建 Chamber 并入池。
+    pub(super) fn apply_pending_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_session.take() else {
+            return;
+        };
+        if pending.generation != self.session_open_gen {
+            return;
+        }
+        if pending.workspace != self.active_workspace {
+            return;
+        }
+        if self.activate_open_session(pending.workspace, &pending.session_id, pending.focus, cx) {
+            return;
+        }
+        let Some(root) = self
+            .workspaces
+            .get(pending.workspace)
+            .map(|entry| entry.root.clone())
+        else {
+            return;
+        };
+        wb_hadron::app::set_embedded_workspace(&root);
+        self.finish_open_session(pending, window, cx);
+    }
+
+    fn activate_open_session(
+        &mut self,
+        workspace: usize,
+        session_id: &str,
+        focus: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self
+            .open_sessions
+            .iter()
+            .position(|session| session.belongs_to(workspace) && session.session_id == session_id)
+        else {
+            return false;
+        };
+        self.session_open_gen = self.session_open_gen.wrapping_add(1);
+        self.pending_session = None;
+        self.active_session = Some(index);
+        self.touch_open_session(index);
+        if session_id == "active" {
+            self.adopt_workspace_shell();
+        }
+        if focus {
+            self.set_nav(AppNav::Session, cx);
+        } else {
+            cx.notify();
+        }
+        self.sync_hadron_workspace_root();
+        true
+    }
+
+    fn finish_open_session(
+        &mut self,
+        ready: PendingSessionReady,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.evict_lru_session(cx);
+        let chamber = cx.new(|cx| wb_hadron::app::Chamber::embedded(ready.init, window, cx));
         configure_chamber(&chamber, &self.settings, window, cx);
         // 每个会话有独立运行目录，守护进程也按 field 单独拉起，互不干扰。
         // 探测/拉起放到后台线程：Windows 上创建 wb-gluon 进程有开销，放在点击回调里
         // 会卡住切换。订阅线程带退避重连（见 `rpc_client::run_subscriber`），守护
         // 进程稍后就绪即可收到 push；退出时按 field 统一收尾，不依赖这里的句柄。
         {
-            let field_for_daemon = field.clone();
+            let field_for_daemon = ready.field.clone();
             cx.background_executor()
                 .spawn(async move {
                     let _ = wb_hadron::app::ensure_daemon_for_field(&field_for_daemon);
@@ -209,21 +323,28 @@ impl WorkbenchApp {
                 .detach();
         }
         let last_used = self.next_session_use();
+        let is_default_session = ready.session_id == "active";
         self.open_sessions.push(OpenSession {
-            workspace,
-            session_id: session_id.to_string(),
-            label,
-            field_path: field,
+            workspace: ready.workspace,
+            session_id: ready.session_id,
+            label: ready.label,
+            field_path: ready.field,
             chamber,
             last_used,
             _gluon: None,
         });
         self.active_session = Some(self.open_sessions.len() - 1);
-        self.refresh_workspace_sessions();
-        if session_id == "active" {
+        self.refresh_workspace_sessions_in_background(cx);
+        if is_default_session {
             self.adopt_workspace_shell();
+            if let Some(session_id) = self.pending_workspace_resume.take() {
+                self.sync_hadron_workspace_root();
+                cx.notify();
+                self.open_session_in_background(ready.workspace, &session_id, true, cx);
+                return;
+            }
         }
-        if focus {
+        if ready.focus {
             self.set_nav(AppNav::Session, cx);
         } else {
             cx.notify();
@@ -278,13 +399,10 @@ impl WorkbenchApp {
         }
         let session = self.open_sessions.remove(index);
         let field = session.field_path.clone();
-        // 先释放 chamber，再停守护进程，避免 RPC 还在等待时被强杀。
+        // 先释放 chamber，再在后台停守护进程，避免 RPC 还在等待时被强杀，
+        // 也避免杀进程堵在点击回调里。
         drop(session);
-        match wb_hadron::sys::stop_gluon_daemon(&field) {
-            Ok(true) => log::info!("已停止会话守护进程: {}", field.display()),
-            Ok(false) => {}
-            Err(err) => log::warn!("停止会话守护进程失败 {}: {err}", field.display()),
-        }
+        self.stop_gluon_fields_in_background(vec![field], cx);
         self.active_session = match self.active_session {
             // 关掉的是前台：优先落到原位置的后一个，没有就退到最后一个。
             Some(active) if active == index => {

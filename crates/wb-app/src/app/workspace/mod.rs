@@ -3,10 +3,18 @@
 use gpui_kit::Entity;
 
 /// 左栏「工作区」里的一个归档会话。
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct WorkspaceSession {
     pub(super) id: String,
     pub(super) label: String,
+}
+
+/// 一次从磁盘读出的左栏会话投影。tick 在后台装填，界面只负责替换。
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct WorkspaceSessionSnapshot {
+    pub(super) sessions: Vec<WorkspaceSession>,
+    pub(super) archived_ids: Option<Vec<String>>,
+    pub(super) active_label: String,
 }
 
 /// 读取工作区的归档会话目录，返回「新 → 旧」排列的会话列表。
@@ -24,6 +32,22 @@ pub(super) fn load_workspace_sessions(sessions_dir: &std::path::Path) -> Vec<Wor
         .collect();
     sessions.sort_by(|a, b| b.id.cmp(&a.id));
     sessions
+}
+
+/// 读取左栏需要的会话名、归档标记和默认会话显示名。
+pub(super) fn load_workspace_session_snapshot(
+    sessions_dir: &std::path::Path,
+    archived_ids_path: &std::path::Path,
+    field_path: &std::path::Path,
+) -> WorkspaceSessionSnapshot {
+    WorkspaceSessionSnapshot {
+        sessions: load_workspace_sessions(sessions_dir),
+        archived_ids: std::fs::read(archived_ids_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok()),
+        active_label: wb_hadron::session::read_session_name(field_path)
+            .unwrap_or_else(|| "当前会话".to_string()),
+    }
 }
 
 /// 会话行「更多」菜单：重命名；已打开的并行会话可关闭（只卸会话池）；
@@ -82,6 +106,10 @@ pub(super) struct WorkspaceEntry {
     /// 显式归档标记（`sessions/archived.json`）。`None` 表示旧工作区：
     /// 文件还不存在，未打开的会话一律视为已归档。
     pub(super) archived_ids: Option<Vec<String>>,
+    /// 会话列表代数。同步刷新会加一；后台 tick 只在代数没变时落地。
+    pub(super) sessions_list_gen: u64,
+    /// 是否已经读过该工作区的会话目录。启动后台补齐或切过去同步读过之后为真。
+    pub(super) sessions_loaded: bool,
     /// 目录当前不可达（移动硬盘 / 网络盘没挂上、被临时改名）。
     ///
     /// 可达性只是「现在能不能打开」，不是配置的一部分：不可达时照样保留条目、
@@ -120,6 +148,17 @@ impl OpenSession {
     pub(super) fn belongs_to(&self, workspace: usize) -> bool {
         self.workspace == workspace
     }
+}
+
+/// 后台读完 field 后，等渲染帧创建 Chamber。
+pub(super) struct PendingSessionReady {
+    pub(super) generation: u64,
+    pub(super) workspace: usize,
+    pub(super) session_id: String,
+    pub(super) focus: bool,
+    pub(super) label: String,
+    pub(super) field: std::path::PathBuf,
+    pub(super) init: wb_hadron::app::EmbeddedChamberInit,
 }
 
 /// 会话的 field 路径：`active` 用工作区默认 field，其余用归档目录下的会话 field。

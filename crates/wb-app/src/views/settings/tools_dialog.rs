@@ -8,6 +8,37 @@ use gpui_kit::prelude::FluentBuilder as _;
 use std::path::{Path, PathBuf};
 use wb_host::{ToolAvailability, ToolRow};
 
+/// 文件就打开所在目录，目录则打开自身。探测放到后台，避免网络路径卡住点击。
+pub(super) fn tool_open_target(path: &Path) -> PathBuf {
+    if path.is_file() {
+        path.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    }
+}
+
+impl SettingsPane {
+    pub(in crate::views::settings) fn open_tool_location(
+        &mut self,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let target = cx
+                .background_executor()
+                .spawn(async move { tool_open_target(&path) })
+                .await;
+            this.update(cx, |_, cx| {
+                cx.open_with_system(&target);
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
 pub(super) fn tool_dialog(
     dialog: Dialog,
     row: Option<ToolRow>,
@@ -22,7 +53,7 @@ pub(super) fn tool_dialog(
     let id = row.id;
     let fetchable = row.fetchable && row.availability != ToolAvailability::Installed;
     let location = row.location.clone();
-    let open_location = location.clone().filter(|path| PathBuf::from(path).exists());
+    let open_location = location.clone().filter(|path| !path.is_empty());
     dialog
         .title(name)
         .child(
@@ -58,18 +89,16 @@ pub(super) fn tool_dialog(
                 .px_4()
                 .pb_2()
                 .when_some(open_location, |row, path| {
+                    let entity = entity.clone();
                     row.child(
                         Button::new("tool-open-location")
                             .small()
                             .label("打开位置")
                             .on_click(move |_, _, cx| {
                                 let path = PathBuf::from(&path);
-                                let target = if path.is_file() {
-                                    path.parent().map(Path::to_path_buf).unwrap_or(path)
-                                } else {
-                                    path
-                                };
-                                cx.open_with_system(&target);
+                                entity
+                                    .update(cx, |this, cx| this.open_tool_location(path, cx))
+                                    .ok();
                             }),
                     )
                 })
@@ -106,4 +135,26 @@ pub(super) fn detail_line(label: &'static str, value: impl Into<SharedString>) -
         .items_start()
         .child(div().min_w(px(56.)).flex_none().text_sm().child(label))
         .child(div().flex_1().text_sm().child(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tool_open_target;
+
+    #[test]
+    fn tool_open_target_uses_parent_for_files() {
+        let tmp = std::env::temp_dir().join(format!(
+            "wb-tool-open-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("tool.exe");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(tool_open_target(&file), tmp);
+        assert_eq!(tool_open_target(&tmp), tmp);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

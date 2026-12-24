@@ -162,17 +162,34 @@ impl CommandPalette {
         let root_for_list = root.clone();
         let root_for_index = root.clone();
         cx.spawn(async move |this, cx| {
-            let (files, truncated) = cx
+            let (kb_items, entries, stamps, truncated) = cx
                 .background_executor()
                 .spawn(async move {
                     // 快速打开的文件目录：以前上限 400 且静默截断，个人库稍微大一点
                     // 就「搜不到某个笔记」。这里提到 2000，正文搜索复用同一份索引；
                     // 撞到上限时把截断标记一起带上来，在面板底部说明。
-                    wb_host::list_files_recursive_capped(
+                    let (files, truncated) = wb_host::list_files_recursive_capped(
                         std::path::Path::new(&root_for_list),
                         KB_INDEX_LIMIT,
                     )
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                    let mut entries = Vec::with_capacity(files.len());
+                    let mut stamps = HashMap::with_capacity(files.len());
+                    let mut kb_items = Vec::new();
+                    for file in files.into_iter().filter(|entry| !entry.is_dir) {
+                        entries.push((file.path.clone(), file.relative.clone()));
+                        stamps.insert(file.path.clone(), (file.len, file.mtime));
+                        kb_items.push(PaletteItem {
+                            id: format!("kb-{}", file.path),
+                            label: file.relative,
+                            kind: "知识库",
+                            nav: Some(AppNav::Knowledge),
+                            task_id: None,
+                            session: None,
+                            kb_path: Some(file.path),
+                        });
+                    }
+                    (kb_items, entries, stamps, truncated)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -180,21 +197,7 @@ impl CommandPalette {
                     return;
                 }
                 this.catalog.retain(|item| item.kind != "知识库");
-                let mut entries = Vec::with_capacity(files.len());
-                let mut stamps = HashMap::with_capacity(files.len());
-                for file in files.into_iter().filter(|entry| !entry.is_dir) {
-                    entries.push((file.path.clone(), file.relative.clone()));
-                    stamps.insert(file.path.clone(), (file.len, file.mtime));
-                    this.catalog.push(PaletteItem {
-                        id: format!("kb-{}", file.path),
-                        label: file.relative,
-                        kind: "知识库",
-                        nav: Some(AppNav::Knowledge),
-                        task_id: None,
-                        session: None,
-                        kb_path: Some(file.path),
-                    });
-                }
+                this.catalog.extend(kb_items);
                 this.kb_index = Some(Arc::new(KbSearchIndex {
                     root: root_for_index,
                     entries,
@@ -206,5 +209,28 @@ impl CommandPalette {
             .ok();
         })
         .detach();
+    }
+
+    /// 只替换会话条目，不重扫知识库目录。
+    pub fn replace_session_hits(
+        &mut self,
+        sessions: Vec<(usize, String, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.session_hits = sessions
+            .into_iter()
+            .map(|(workspace, session_id, label)| PaletteItem {
+                id: format!("session:{workspace}:{session_id}"),
+                label,
+                kind: "会话",
+                nav: Some(AppNav::Session),
+                task_id: None,
+                session: Some((workspace, session_id)),
+                kb_path: None,
+            })
+            .collect();
+        self.catalog.retain(|item| item.kind != "会话");
+        self.catalog.extend(self.session_hits.iter().cloned());
+        cx.notify();
     }
 }

@@ -49,22 +49,34 @@ impl WorkbenchApp {
         name: String,
         cx: &mut Context<Self>,
     ) {
-        if let Some(entry) = self.workspaces.get(target.workspace) {
-            let field = if target.session_id == "active" {
-                entry.field_path()
-            } else {
-                entry
-                    .sessions_dir()
-                    .join(&target.session_id)
-                    .join("field.jsonl")
-            };
-            if let Err(err) = wb_hadron::session::rename_session(&field, &name) {
-                log::warn!("重命名会话失败: {err}");
-            }
+        let Some(entry) = self.workspaces.get_mut(target.workspace) else {
+            self.rename = None;
+            cx.notify();
+            return;
+        };
+        let field = if target.session_id == "active" {
+            entry.field_path()
+        } else {
+            entry
+                .sessions_dir()
+                .join(&target.session_id)
+                .join("field.jsonl")
+        };
+        if target.session_id == "active" {
+            entry.active_label = name.clone();
+        } else if let Some(session) = entry
+            .sessions
+            .iter_mut()
+            .find(|session| session.id == target.session_id)
+        {
+            session.label = name.clone();
         }
-        if let Some(entry) = self.workspaces.get_mut(target.workspace) {
-            entry.reload_sessions();
-        }
+        entry.bump_sessions_list_gen();
+        let expected_gen = entry.sessions_list_gen;
+        let root = entry.root.clone();
+        let sessions_dir = entry.sessions_dir();
+        let archived_ids_path = entry.archived_ids_path();
+        let field_path = entry.field_path();
         // 若这个会话正开着，左栏显示名也跟着改。
         for session in self.open_sessions.iter_mut() {
             if session.workspace == target.workspace && session.session_id == target.session_id {
@@ -73,5 +85,25 @@ impl WorkbenchApp {
         }
         self.rename = None;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let snapshot = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Err(err) = wb_hadron::session::rename_session(&field, &name) {
+                        log::warn!("重命名会话失败: {err}");
+                    }
+                    super::super::workspace::load_workspace_session_snapshot(
+                        &sessions_dir,
+                        &archived_ids_path,
+                        &field_path,
+                    )
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.apply_workspace_session_snapshot(root, expected_gen, snapshot, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 }

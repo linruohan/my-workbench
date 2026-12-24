@@ -19,7 +19,7 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wb_domain::{
     FindFlags, WikilinkIndex, body_links_to_indexed, extract_wikilinks, find_spans,
@@ -137,6 +137,10 @@ pub struct KnowledgePane {
     /// Bumps when the file list or content-search hits change.
     listing_rev: u64,
     tree_sig: String,
+    /// 正在后台组装的文件树签名。同一签名不重复排队。
+    tree_pending_sig: String,
+    /// 文件树组装代次。列目录或新筛选会丢掉过期结果。
+    tree_build_gen: u64,
     tree_nodes: Vec<KbTreeNode>,
     /// Slash-separated directory keys that are expanded in the file tree.
     expanded: HashSet<String>,
@@ -189,10 +193,23 @@ pub struct KnowledgePane {
     /// 预览预处理的代次：输入快于转换时，旧任务的结果直接丢掉，只落最新一版
     /// （winc 后台解析同样只保留最新版本）。
     preview_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// 最近一次后台转换好的预览 Markdown。切模式、勾选任务和标题定位复用它，
+    /// 避免再在界面线程读嵌入笔记。
+    preview_markdown: String,
     /// 切到预览后要把滚动对到光标所在位置，等预览排版完成再做。
     align_to_cursor: bool,
     /// 已有一个自动保存任务在等。
     save_pending: bool,
+    /// 保存代次。同步落盘会加一，过期的后台写入看到代次变了就放弃。
+    save_gen: Arc<std::sync::atomic::AtomicU64>,
+    /// 同一篇笔记的同步落盘与后台自动保存互斥，避免旧内容盖掉刚写下的新内容。
+    save_lock: Arc<Mutex<()>>,
+    /// 正在后台读取的笔记路径。读完之前左栏点同一篇不会再开一次。
+    opening_path: Option<String>,
+    /// 打开代次。连点多篇时只把最新一次读盘结果填进编辑器。
+    open_gen: u64,
+    /// 后台读完、等下一帧拿到 Window 再写入编辑器。
+    pending_open: Option<PendingOpen>,
     /// 上次触发外部文件重扫的时间（节流用）。
     last_rescan: Option<Instant>,
     /// 底栏保存状态：`已保存` / `未保存` / 冲突提示。
@@ -203,6 +220,13 @@ pub struct KnowledgePane {
     /// 各笔记上次的预览滚动位置（像素）。切走再切回不回到顶部（winc 同样按文档记）。
     scrolls: HashMap<String, f32>,
     _subs: Vec<Subscription>,
+}
+
+struct PendingOpen {
+    generation: u64,
+    path: String,
+    heading: Option<String>,
+    result: Result<String, String>,
 }
 
 struct KbTreeNode {

@@ -51,18 +51,53 @@ pub(in crate::views::knowledge) fn resolve_preview_image_path(
     if rel.is_empty() {
         return None;
     }
+    // 预览每帧都会解析图片。先查已经扫好的文件列表，避免在界面线程上对每张图 `is_file`。
     if !vault_abs {
-        if let Some(path) = note_dir.and_then(|dir| existing_file(&join_relative(dir, rel))) {
+        if let Some(path) = note_dir.and_then(|dir| listed_file(&join_relative(dir, rel), files)) {
             return Some(path);
         }
     }
     // `..` is relative to the note. Applying it to the library root walks out of the vault.
     if !rel.split('/').any(|part| part == "..") {
-        if let Some(path) = lib_root.and_then(|root| existing_file(&join_relative(root, rel))) {
+        if let Some(path) = lib_root.and_then(|root| listed_file(&join_relative(root, rel), files))
+        {
             return Some(path);
         }
     }
-    lookup_library_image(rel, files)
+    if let Some(path) = lookup_library_image(rel, files) {
+        return Some(path);
+    }
+    // 文件列表还没到时才探磁盘：测试和刚打开、尚未列完目录的预览走这条路。
+    // 列表已经就绪后，预览渲染不再 `is_file`。
+    if files.is_empty() {
+        if !vault_abs {
+            if let Some(path) = note_dir.and_then(|dir| existing_file(&join_relative(dir, rel))) {
+                return Some(path);
+            }
+        }
+        if !rel.split('/').any(|part| part == "..") {
+            if let Some(path) = lib_root.and_then(|root| existing_file(&join_relative(root, rel))) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn listed_file(path: &Path, files: &[(String, String)]) -> Option<PathBuf> {
+    let want = image_path_key(path);
+    files
+        .iter()
+        .find_map(|(abs, _)| (image_path_key(Path::new(abs)) == want).then(|| PathBuf::from(abs)))
+}
+
+fn image_path_key(path: &Path) -> String {
+    let mut key = path.to_string_lossy().replace('\\', "/");
+    #[cfg(windows)]
+    {
+        key = key.to_ascii_lowercase();
+    }
+    key
 }
 
 pub(in crate::views::knowledge) fn image_ref(uri: &str) -> Option<String> {

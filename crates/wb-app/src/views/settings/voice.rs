@@ -165,8 +165,10 @@ impl SettingsPane {
     }
 
     /// Load the active engine so the first dictation is not slowed down by it.
+    ///
+    /// 引擎从已经扫好的状态里取，避免点击时在界面线程哈希模型文件。
     pub(super) fn warm_speech(&mut self, cx: &mut Context<Self>) {
-        let engine = wb_host::speech_active_engine();
+        let engine = self.active_speech_engine();
         self.speech_msg = format!("正在预热 {}…", wb_host::speech_engine_label(&engine));
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -196,22 +198,26 @@ impl SettingsPane {
     }
 
     /// Record briefly and report the loudest level, so the device can be verified.
+    ///
+    /// 枚举输入设备和录音都放到后台，避免点「测试麦克风」时卡住设置页。
     pub(super) fn probe_speech_device(&mut self, cx: &mut Context<Self>) {
         let device = self.state.with(|s| s.prefs.voice.input_device.clone());
-        self.speech_devices = wb_host::voice_input_devices();
         self.speech_msg = "正在测试麦克风，请对着麦克风说话（2.5 秒）…".into();
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (devices, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    wb_host::voice_probe_level(
+                    let devices = wb_host::voice_input_devices();
+                    let result = wb_host::voice_probe_level(
                         device.as_deref(),
                         std::time::Duration::from_millis(2_500),
-                    )
+                    );
+                    (devices, result)
                 })
                 .await;
             this.update(cx, |this, cx| {
+                this.speech_devices = devices;
                 this.speech_msg = match result {
                     // A quiet room is a valid outcome, not a broken device.
                     Ok(level) if level < 0.01 => {

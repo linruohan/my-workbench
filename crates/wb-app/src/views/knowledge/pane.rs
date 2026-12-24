@@ -27,6 +27,8 @@ impl KnowledgePane {
             files_truncated: false,
             listing_rev: 0,
             tree_sig: String::new(),
+            tree_pending_sig: String::new(),
+            tree_build_gen: 0,
             tree_nodes: Vec::new(),
             expanded: HashSet::new(),
             tree_rows: Rc::new(Vec::new()),
@@ -65,8 +67,14 @@ impl KnowledgePane {
             preview_dirty: false,
             preview_pending: false,
             preview_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            preview_markdown: String::new(),
             align_to_cursor: false,
             save_pending: false,
+            save_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            save_lock: std::sync::Arc::new(Mutex::new(())),
+            opening_path: None,
+            open_gen: 0,
+            pending_open: None,
             last_rescan: None,
             save_status: String::new(),
             outline: ScrollOutline::default(),
@@ -97,7 +105,7 @@ impl KnowledgePane {
                 None
             }
         });
-        if let Some(path) = last_note.filter(|path| std::path::Path::new(path).is_file()) {
+        if let Some(path) = last_note {
             this.open_file(&path, window, cx);
         }
         this._subs
@@ -135,7 +143,7 @@ impl KnowledgePane {
             cx.subscribe_in(&editor, window, |this, input, event, _window, cx| {
                 if matches!(event, InputEvent::Blur) {
                     let text = input.read(cx).value().to_string();
-                    this.commit_text(&text, cx);
+                    this.commit_text_in_background(text, cx);
                 }
             }),
         );
@@ -257,11 +265,12 @@ impl KnowledgePane {
         self.backlink_hits.clear();
         let current = current_abs.to_string();
         let files = self.files.clone();
+        let index = self.wikilink_index.clone();
         let current_for_scan = current.clone();
         cx.spawn(async move |this, cx| {
             let hits = cx
                 .background_executor()
-                .spawn(async move { scan_backlinks(&current_for_scan, &files) })
+                .spawn(async move { scan_backlinks(&current_for_scan, &files, &index) })
                 .await;
             this.update(cx, |this, cx| {
                 if this.backlink_for.as_deref() != Some(current.as_str()) {

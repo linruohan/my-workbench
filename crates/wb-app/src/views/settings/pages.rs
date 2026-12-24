@@ -62,10 +62,58 @@ impl SettingsPane {
                 }
             }
             worker.await;
-            let catalog = wb_host::read_tool_catalog();
+            let catalog = cx
+                .background_executor()
+                .spawn(async { wb_host::read_tool_catalog() })
+                .await;
             this.update(cx, |this, cx| {
                 this.tool_catalog = catalog;
                 this.tools_busy = false;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn bootstrap_skills(&mut self, cx: &mut Context<Self>) {
+        if self.skills_started {
+            return;
+        }
+        self.skills_started = true;
+        self.refresh_skills_in_background(None, cx);
+    }
+
+    /// 在后台重扫工作台技能目录。`added_dir` 有值时，扫完后按该目录的发现数写提示。
+    pub(super) fn refresh_skills_in_background(
+        &mut self,
+        added_dir: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.skills_list_gen = self.skills_list_gen.wrapping_add(1);
+        let generation = self.skills_list_gen;
+        let dirs = self.state.with(|s| s.prefs.agent.skills_dirs.clone());
+        cx.spawn(async move |this, cx| {
+            let skills = cx
+                .background_executor()
+                .spawn(async move { wb_host::list_skills(&dirs) })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.skills_list_gen != generation {
+                    return;
+                }
+                if let Some(dir) = added_dir {
+                    let found = skills
+                        .iter()
+                        .filter(|skill| wb_host::paths_equal(&skill.root, &dir))
+                        .count();
+                    this.skills_msg = if found == 0 {
+                        "已添加，目录中没有发现 SKILL.md".into()
+                    } else {
+                        format!("已加载 {found} 个技能")
+                    };
+                }
+                this.skill_entries = skills;
                 cx.notify();
             })
             .ok();
@@ -109,12 +157,13 @@ impl SettingsPane {
         cx.notify();
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
+            let catalog = cx
+                .background_executor()
                 .spawn(async move {
                     wb_host::acquire_tools(&[id], false, || {});
+                    wb_host::read_tool_catalog()
                 })
                 .await;
-            let catalog = wb_host::read_tool_catalog();
             this.update(cx, |this, cx| {
                 this.tool_catalog = catalog;
                 this.tools_busy = false;
@@ -179,6 +228,7 @@ impl SettingsPane {
             hook_title: self.hook_title.clone(),
             ext_msg: self.ext_msg.clone(),
             skills_msg: self.skills_msg.clone(),
+            skill_entries: self.skill_entries.clone(),
         };
 
         // 侧栏对齐 Hadron：常规（含外观）→ 执行 → 环境 → 模型 → 技能，
@@ -208,7 +258,14 @@ impl SettingsPane {
                 },
             )
             .section("环境"),
-            data_page(state.clone(), entity.clone(), data_msg, sync_msg).section("环境"),
+            data_page(
+                state.clone(),
+                entity.clone(),
+                data_msg,
+                sync_msg,
+                self.data_dir_status.clone(),
+            )
+            .section("环境"),
         ];
         pages.extend(agent_pages(state, entity, agent));
         pages.push(about_page().section("关于"));

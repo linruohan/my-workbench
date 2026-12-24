@@ -5,6 +5,52 @@ use gpui_kit::*;
 use std::path::PathBuf;
 
 impl SettingsPane {
+    /// 在后台读取数据目录状态，渲染只套用这份缓存。
+    pub(in crate::views::settings) fn refresh_data_dir_status(&mut self, cx: &mut Context<Self>) {
+        self.data_dir_gen = self.data_dir_gen.wrapping_add(1);
+        let generation = self.data_dir_gen;
+        cx.spawn(async move |this, cx| {
+            let status = cx
+                .background_executor()
+                .spawn(async { wb_store::data_dir_status().ok() })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.data_dir_gen != generation {
+                    return;
+                }
+                this.data_dir_status = status;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 打开当前数据目录。缓存未就绪时先在后台解析路径。
+    pub(in crate::views::settings) fn open_data_dir(&mut self, cx: &mut Context<Self>) {
+        if let Some(dir) = self
+            .data_dir_status
+            .as_ref()
+            .map(|status| status.current.clone())
+        {
+            cx.open_with_system(&dir);
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let dir = cx
+                .background_executor()
+                .spawn(async { wb_store::resolve_data_dir().ok() })
+                .await;
+            this.update(cx, |_, cx| {
+                if let Some(dir) = dir {
+                    cx.open_with_system(&dir);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// 把 6 个月前完成的任务归档到 `<数据目录>/archive/done-tasks-<stamp>.json`；
     /// 仓库侧走 `delete_task`（带删除墓碑），多设备同步时不会把旧任务又带回来。
     pub(in crate::views::settings) fn archive_old_done_tasks_here(
@@ -192,6 +238,7 @@ impl SettingsPane {
                     }
                     Err(e) => format!("迁移失败：{e}"),
                 };
+                this.refresh_data_dir_status(cx);
                 cx.notify();
             })
             .ok();
@@ -258,8 +305,7 @@ impl SettingsPane {
                         anyhow::bail!("合并磁盘数据失败，已取消从文件合并");
                     }
                     let remote = wb_store::read_snapshot_file(&path_for_job)?;
-                    let report = state
-                        .with_mut(|s| wb_store::merge_remote_snapshot(&mut s.repo, remote.clone()));
+                    let report = merge_remote_without_holding_state(&state, remote.clone());
                     let conflict = if report.conflicts.is_empty() {
                         None
                     } else {
@@ -314,10 +360,37 @@ impl SettingsPane {
                     ),
                     Err(e) => format!("迁回默认失败：{e}"),
                 };
+                this.refresh_data_dir_status(cx);
                 cx.notify();
             })
             .ok();
         })
         .detach();
     }
+}
+
+/// 从文件合并时先在锁外算结果；界面若同时改了仓库，丢掉这份结果再试。
+fn merge_remote_without_holding_state(
+    state: &crate::state::AppState,
+    remote: wb_store::WorkbenchSnapshot,
+) -> wb_store::MergeReport {
+    const RETRY: usize = 8;
+    for _ in 0..RETRY {
+        let (revision, mut local) =
+            state.with(|s| (s.repo.data_revision(), s.repo.export_snapshot()));
+        let report = wb_store::merge_snapshot(&mut local, remote.clone());
+        let applied = state.with_mut(|s| {
+            if s.repo.data_revision() != revision {
+                return false;
+            }
+            s.repo.import_snapshot(local);
+            s.repo.mark_dirty();
+            s.repo.mark_agent_messages_dirty();
+            true
+        });
+        if applied {
+            return report;
+        }
+    }
+    state.with_mut(|s| wb_store::merge_remote_snapshot(&mut s.repo, remote))
 }

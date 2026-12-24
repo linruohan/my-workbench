@@ -3,8 +3,13 @@ use super::*;
 struct CachedScheduleRegistry {
     path: std::path::PathBuf,
     mtime_nanos: u128,
+    checked_at: std::time::Instant,
     registry: hadron_lattice::ScheduleRegistry,
 }
+
+/// 设置页和工作区任务卡每帧都会问一次定时表。短时间内复用上次探测，
+/// 避免渲染路径反复 `metadata`。
+const SCHEDULE_STAT_TTL: std::time::Duration = std::time::Duration::from_millis(500);
 
 thread_local! {
     static SCHEDULE_REGISTRY_CACHE: std::cell::RefCell<Option<CachedScheduleRegistry>> = const { std::cell::RefCell::new(None) };
@@ -24,18 +29,23 @@ fn settings_group_header(title: &'static str) -> gpui_kit::Div {
 pub(in crate::app) fn cached_schedule_registry(
     repo_root: &std::path::Path,
 ) -> hadron_lattice::ScheduleRegistry {
-    let schedules_path = repo_root.join(".hadron/schedules.json");
-    let mtime_nanos = std::fs::metadata(&schedules_path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-
     SCHEDULE_REGISTRY_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(ref c) = *cache {
+            if c.path == repo_root && c.checked_at.elapsed() < SCHEDULE_STAT_TTL {
+                return c.registry.clone();
+            }
+        }
+        let schedules_path = repo_root.join(".hadron/schedules.json");
+        let mtime_nanos = std::fs::metadata(&schedules_path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        if let Some(ref mut c) = *cache {
             if c.path == repo_root && c.mtime_nanos == mtime_nanos {
+                c.checked_at = std::time::Instant::now();
                 return c.registry.clone();
             }
         }
@@ -43,6 +53,7 @@ pub(in crate::app) fn cached_schedule_registry(
         *cache = Some(CachedScheduleRegistry {
             path: repo_root.to_path_buf(),
             mtime_nanos,
+            checked_at: std::time::Instant::now(),
             registry: reg.clone(),
         });
         reg

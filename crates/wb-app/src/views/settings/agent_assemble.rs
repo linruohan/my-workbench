@@ -31,6 +31,7 @@ pub(super) fn agent_pages(
         hook_title,
         ext_msg,
         skills_msg,
+        skill_entries,
     } = form;
     let drafts = super::ext_pages::ExtDrafts {
         mcp_name,
@@ -55,7 +56,7 @@ pub(super) fn agent_pages(
     vec![
         in_section(model_page(model_entity), "模型"),
         in_section(
-            super::skills::skills_page(skills_state, skills_entity, skills_msg),
+            super::skills::skills_page(skills_state, skills_entity, skills_msg, skill_entries),
             "技能",
         ),
         in_section(

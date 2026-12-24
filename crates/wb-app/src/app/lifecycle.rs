@@ -1,5 +1,6 @@
 //! 托盘、定时刷新、导航切换与退出落盘。
 
+use super::workspace::save_workspace_state;
 use super::*;
 
 impl WorkbenchApp {
@@ -115,6 +116,10 @@ impl WorkbenchApp {
         self.state.remember_session();
         self.state.persist_prefs_blocking();
         self.state.persist_blocking();
+        // 丢掉尚未落盘的后台写入，再同步写当前工作区列表。
+        self.workspace_save_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        save_workspace_state(&self.workspaces, self.active_workspace);
     }
     pub(super) fn set_nav(&mut self, nav: AppNav, cx: &mut Context<Self>) {
         let previous = self.state.with(|s| s.nav);
@@ -141,16 +146,56 @@ impl WorkbenchApp {
     }
 
     /// 打开或关闭设置时，把磁盘上的 prefs / team 同步进所有已打开的 Chamber。
+    ///
+    /// 读盘放到后台；套用时核对 field 路径和代次，避免切工作区后把旧快照写进新壳。
     fn sync_open_chambers_from_disk(&mut self, cx: &mut Context<Self>) {
+        self.chamber_config_gen = self.chamber_config_gen.wrapping_add(1);
+        let generation = self.chamber_config_gen;
         let mut chambers = vec![self.host_chamber()];
         for session in &self.open_sessions {
             if !chambers.iter().any(|chamber| chamber == &session.chamber) {
                 chambers.push(session.chamber.clone());
             }
         }
-        for chamber in chambers {
-            chamber.update(cx, |chamber, cx| chamber.reload_shared_config_from_disk(cx));
-        }
+        let jobs: Vec<_> = chambers
+            .into_iter()
+            .map(|chamber| {
+                let path = chamber.read(cx).field_path().to_path_buf();
+                (chamber, path)
+            })
+            .collect();
+        let paths: Vec<_> = jobs.iter().map(|(_, path)| path.clone()).collect();
+        cx.spawn(async move |this, cx| {
+            let snapshots = cx
+                .background_executor()
+                .spawn(async move {
+                    paths
+                        .into_iter()
+                        .map(|path| {
+                            let snapshot = wb_hadron::app::load_shared_config_for_field(&path);
+                            (path, snapshot)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.chamber_config_gen != generation {
+                    return;
+                }
+                for ((chamber, path), (loaded_path, snapshot)) in jobs.into_iter().zip(snapshots) {
+                    if path != loaded_path {
+                        continue;
+                    }
+                    chamber.update(cx, |chamber, cx| {
+                        if chamber.field_path() == path.as_path() {
+                            chamber.apply_shared_config(snapshot, cx);
+                        }
+                    });
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(super) fn open_notification_task(
@@ -254,6 +299,7 @@ impl WorkbenchApp {
 
     pub(super) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.with_mut(|s| s.palette_open = true);
+        self.refresh_workspace_sessions_in_background(cx);
         let sessions = self.palette_sessions();
         self.palette.update(cx, |p, cx| {
             p.refresh_catalog(sessions, cx);

@@ -8,7 +8,7 @@ impl WorkbenchApp {
         self.settle_timer_checkpoint();
         self.state.remember_session();
         self.timed.update(cx, |timed, cx| timed.tick_due(cx));
-        self.refresh_workspace_sessions();
+        self.refresh_workspace_sessions_in_background(cx);
         self.focus_pending_hadron_session(cx);
         // Keep timer UI fresh while a timer is running.
         let timing = self.state.with(|s| s.active_timer.is_some());

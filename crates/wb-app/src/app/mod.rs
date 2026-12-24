@@ -11,6 +11,7 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, *};
+use std::sync::Arc;
 use std::time::Duration;
 use wb_domain::{
     INBOX_PROJECT_ID, NotificationStatus, RIGHT_SIDEBAR_WIDTH_MAX, RIGHT_SIDEBAR_WIDTH_MIN,
@@ -38,7 +39,9 @@ mod settings_shell;
 mod tick;
 mod workspace;
 
-use workspace::{OpenSession, WorkspaceEntry, load_workspace_state};
+use workspace::{
+    OpenSession, PendingSessionReady, WorkspaceEntry, load_workspace_state, probe_root_online,
+};
 
 /// 导航缓存的键：仓库修订号 + 今天日期。
 struct NavCache {
@@ -103,6 +106,22 @@ pub struct WorkbenchApp {
     notification_rows: Vec<wb_domain::AppNotification>,
     /// Kept alive so the OS tray icon is not dropped.
     _tray: Option<tray_icon::TrayIcon>,
+    /// 设置开关触发的配置重载代次。连开连关时丢掉过期的后台结果。
+    chamber_config_gen: u64,
+    /// 打开未入池会话的代次。连点多个会话时只落地最新一次投影。
+    session_open_gen: u64,
+    /// 后台投影完成、等下一帧拿到 Window 再创建 Chamber。
+    pending_session: Option<PendingSessionReady>,
+    /// 切工作区时先投影默认会话；若还要恢复指定会话，等壳就绪后再打开。
+    pending_workspace_resume: Option<String>,
+    /// `workspaces.json` 后台写盘代次。连切工作区时丢掉过期写入。
+    workspace_save_gen: Arc<std::sync::atomic::AtomicU64>,
+    /// 已占住、尚未出现在会话列表里的并行会话 id。
+    reserved_session_ids: Vec<(usize, String)>,
+    /// 切工作区可达性探测代次。连点多个工作区时只落地最新一次。
+    workspace_activate_gen: u64,
+    /// 跨工作区点「新会话」时，等目标工作区探测完成后再建会话。
+    pending_new_session_after_activate: bool,
 }
 
 impl WorkbenchApp {
@@ -120,21 +139,32 @@ impl WorkbenchApp {
         // 左栏「工作区」：一个目录即 hadron 的一个 workspace，配置持久化到
         // `<data>/workspaces.json`；首次启动保持空列表，由主区空态引导用户选择目录。
         let (saved_roots, saved_active) = load_workspace_state();
-        let mut workspaces: Vec<WorkspaceEntry> =
-            saved_roots.into_iter().map(WorkspaceEntry::new).collect();
+        let mut workspaces: Vec<WorkspaceEntry> = saved_roots
+            .into_iter()
+            .map(WorkspaceEntry::listed)
+            .collect();
         // 上次活动的工作区可能此刻不可达（移动硬盘 / 网络盘没挂上）：
         // 条目保留，但先切到一个可达的；都不在就留给空态。这里不回写文件。
+        // 启动只同步探测活动工作区；其余工作区的 `is_dir` 放到后台，避免网络路径堵住首帧。
         let active_workspace = if workspaces.is_empty() {
             0
         } else {
             let saved = saved_active.min(workspaces.len() - 1);
-            if workspaces[saved].offline {
+            let saved_online = probe_root_online(&workspaces[saved].root);
+            workspaces[saved].apply_online(saved_online);
+            if saved_online {
+                saved
+            } else {
+                for (index, entry) in workspaces.iter_mut().enumerate() {
+                    if index == saved {
+                        continue;
+                    }
+                    entry.apply_online(probe_root_online(&entry.root));
+                }
                 workspaces
                     .iter()
                     .position(|entry| !entry.offline)
                     .unwrap_or(saved)
-            } else {
-                saved
             }
         };
         // 活动工作区：保证会话有默认名（8 位随机串），再刷新左栏显示。
@@ -303,6 +333,14 @@ impl WorkbenchApp {
             notification_rows_rev: u64::MAX,
             notification_rows: Vec::new(),
             _tray: tray_icon,
+            chamber_config_gen: 0,
+            session_open_gen: 0,
+            pending_session: None,
+            pending_workspace_resume: None,
+            workspace_save_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            reserved_session_ids: Vec::new(),
+            workspace_activate_gen: 0,
+            pending_new_session_after_activate: false,
         };
         // 有工作区时把默认会话打开在前台；启动阶段不切页，保留用户上次所在页面。
         // open_session 会把默认会话 Chamber 收成工作区壳。
@@ -314,6 +352,9 @@ impl WorkbenchApp {
         app.palette.update(cx, |palette, cx| {
             palette.refresh_catalog(sessions, cx);
         });
+        // 非活动工作区的可达性与会话列表留给后台，不挡首帧。
+        app.probe_inactive_workspaces_in_background(cx);
+        app.refresh_workspace_sessions_in_background(cx);
         app
     }
 }

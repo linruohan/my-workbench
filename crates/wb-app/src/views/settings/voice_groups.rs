@@ -234,10 +234,10 @@ pub(super) fn recording_group(
                                     .small()
                                     .label("准备目录")
                                     .on_click(move |_, _, cx| {
-                                        let engine = prepare
-                                            .upgrade()
-                                            .map(|pane| pane.read(cx).active_speech_engine())
-                                            .unwrap_or_else(wb_host::speech_active_engine);
+                                        let Some(pane) = prepare.upgrade() else {
+                                            return;
+                                        };
+                                        let engine = pane.read(cx).active_speech_engine();
                                         prepare
                                             .update(cx, |this, cx| this.prepare_speech(engine, cx))
                                             .ok();

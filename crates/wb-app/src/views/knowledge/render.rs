@@ -5,9 +5,12 @@ use super::*;
 impl Render for KnowledgePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_trace::frame_tick("knowledge");
+        self.apply_pending_open(window, cx);
         let pending = self.state.with(|s| s.kb_current_file.clone());
         if let Some(path) = pending {
-            if self.current.as_deref() != Some(path.as_str()) {
+            if self.current.as_deref() != Some(path.as_str())
+                && self.opening_path.as_deref() != Some(path.as_str())
+            {
                 self.open_file(&path, window, cx);
             }
         }
@@ -21,7 +24,7 @@ impl Render for KnowledgePane {
         let filter_raw = self.filter.read(cx).value().to_string();
         let filter = filter_raw.trim().to_lowercase();
         let filtering = !filter.is_empty();
-        ensure_file_tree(self, &filter_raw, &filter, filtering);
+        ensure_file_tree(self, &filter_raw, &filter, filtering, cx);
         let entity = cx.weak_entity();
         let current = self.current.clone();
         let find_query = filtering

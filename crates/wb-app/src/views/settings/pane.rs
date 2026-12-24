@@ -76,6 +76,12 @@ impl SettingsPane {
             data_msg: String::new(),
             sync_msg: String::new(),
             skills_msg: String::new(),
+            skill_entries: Vec::new(),
+            skills_started: false,
+            skills_list_gen: 0,
+            data_dir_status: None,
+            data_dir_started: false,
+            data_dir_gen: 0,
         }
     }
 }

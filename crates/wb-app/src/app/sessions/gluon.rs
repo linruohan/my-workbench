@@ -40,4 +40,49 @@ impl WorkbenchApp {
             .for_each(|session| session._gluon = None);
         self._gluon = None;
     }
+
+    /// 在后台停掉指定 field 的守护进程。停完后若该会话又被打开，再拉起一次，
+    /// 避免切走再切回时旧的停止任务把新进程杀掉。
+    pub(in crate::app) fn stop_gluon_fields_in_background(
+        &mut self,
+        fields: Vec<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        if fields.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let stopped = cx
+                .background_executor()
+                .spawn(async move {
+                    for field in &fields {
+                        match wb_hadron::sys::stop_gluon_daemon(field) {
+                            Ok(true) => {
+                                log::info!("已停止会话守护进程: {}", field.display())
+                            }
+                            Ok(false) => {}
+                            Err(err) => {
+                                log::warn!("停止会话守护进程失败 {}: {err}", field.display())
+                            }
+                        }
+                    }
+                    fields
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                for session in &this.open_sessions {
+                    if stopped.iter().any(|field| field == &session.field_path) {
+                        let field = session.field_path.clone();
+                        cx.background_executor()
+                            .spawn(async move {
+                                let _ = wb_hadron::app::ensure_daemon_for_field(&field);
+                            })
+                            .detach();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
 }

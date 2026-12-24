@@ -46,15 +46,35 @@ impl KnowledgePane {
             self.file_meta = Arc::new(HashMap::new());
             self.files_truncated = false;
             self.listing_rev = self.listing_rev.wrapping_add(1);
+            self.tree_nodes.clear();
+            self.tree_sig = format!("{}\n", self.listing_rev);
+            self.tree_pending_sig.clear();
+            self.tree_build_gen = self.tree_build_gen.wrapping_add(1);
             self.outgoing_dirty = true;
             return;
         };
         let root = PathBuf::from(&root_key);
         cx.spawn(async move |this, cx| {
-            let entries = cx
+            let listed = cx
                 .background_executor()
                 .spawn(async move {
-                    list_files_recursive_capped(&root, KB_FILE_LIMIT).unwrap_or_default()
+                    let (entries, truncated) =
+                        list_files_recursive_capped(&root, KB_FILE_LIMIT).unwrap_or_default();
+                    let files: Vec<(String, String)> = entries
+                        .iter()
+                        .map(|e| (e.path.clone(), e.relative.clone()))
+                        .collect();
+                    let meta: HashMap<String, KbFileStamp> = entries
+                        .into_iter()
+                        .map(|e| (e.path, (e.len, e.mtime)))
+                        .collect();
+                    let wikilink_index = WikilinkIndex::build(&files);
+                    let tree_entries: Vec<(String, String, Option<String>)> = files
+                        .iter()
+                        .map(|(path, relative)| (path.clone(), relative.clone(), None))
+                        .collect();
+                    let tree_nodes = build_kb_tree(&tree_entries);
+                    (files, meta, truncated, wikilink_index, tree_nodes)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -62,15 +82,7 @@ impl KnowledgePane {
                 if current.as_deref() != Some(root_key.as_str()) {
                     return;
                 }
-                let (entries, truncated) = entries;
-                let files: Vec<(String, String)> = entries
-                    .iter()
-                    .map(|e| (e.path.clone(), e.relative.clone()))
-                    .collect();
-                let meta: HashMap<String, KbFileStamp> = entries
-                    .into_iter()
-                    .map(|e| (e.path, (e.len, e.mtime)))
-                    .collect();
+                let (files, meta, truncated, wikilink_index, tree_nodes) = listed;
                 // 定时重扫常见情况是外部没改动：内容完全一致时不重建索引、
                 // 不 bump listing_rev，免得无谓地重算文件树与搜索。
                 if this.files == files && *this.file_meta == meta {
@@ -82,9 +94,13 @@ impl KnowledgePane {
                 }
                 this.files_truncated = truncated;
                 this.files = files;
-                this.wikilink_index = WikilinkIndex::build(&this.files);
+                this.wikilink_index = wikilink_index;
                 this.file_meta = Arc::new(meta);
                 this.listing_rev = this.listing_rev.wrapping_add(1);
+                this.tree_nodes = tree_nodes;
+                this.tree_sig = format!("{}\n", this.listing_rev);
+                this.tree_pending_sig.clear();
+                this.tree_build_gen = this.tree_build_gen.wrapping_add(1);
                 this.outgoing_dirty = true;
                 cx.notify();
             })
@@ -141,19 +157,15 @@ impl KnowledgePane {
         });
     }
 
-    pub(super) fn preview_source(&self, body: &str) -> String {
-        preview_markdown_in(body, &self.files)
-    }
-
-    pub(super) fn open_file(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_file_at(path, None, window, cx);
+    pub(super) fn open_file(&mut self, path: &str, _window: &mut Window, cx: &mut Context<Self>) {
+        self.open_file_at(path, None, cx);
     }
 
     pub(super) fn open_wiki_target(
         &mut self,
         note: &str,
         heading: Option<&str>,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if note.is_empty() {
@@ -168,7 +180,7 @@ impl KnowledgePane {
         };
         let already_open = self.current.as_deref() == Some(path.as_str());
         if !already_open {
-            self.open_file_at(&path, heading, window, cx);
+            self.open_file_at(&path, heading, cx);
         } else if let Some(heading) = heading {
             self.reveal_preview_heading(heading, cx);
         }
@@ -178,7 +190,6 @@ impl KnowledgePane {
         &mut self,
         path: &str,
         heading: Option<&str>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // 切文件前先把上一篇没落盘的修改写掉，否则直接丢失；顺手记住它的预览位置。
@@ -189,14 +200,58 @@ impl KnowledgePane {
                 self.scrolls.insert(prev, px);
             }
         }
-        match read_text(std::path::Path::new(path)) {
+        self.open_gen = self.open_gen.wrapping_add(1);
+        let generation = self.open_gen;
+        self.opening_path = Some(path.to_string());
+        self.save_status = "正在打开…".into();
+        cx.notify();
+        let path = path.to_string();
+        let heading = heading.map(str::to_string);
+        cx.spawn(async move |this, cx| {
+            let read_path = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    read_text(std::path::Path::new(&read_path)).map_err(|e| e.to_string())
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.open_gen != generation {
+                    return;
+                }
+                this.pending_open = Some(PendingOpen {
+                    generation,
+                    path,
+                    heading,
+                    result,
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 后台读盘完成后，在有 Window 的这一帧把正文填进编辑器。
+    pub(super) fn apply_pending_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_open.take() else {
+            return;
+        };
+        if pending.generation != self.open_gen {
+            return;
+        }
+        self.opening_path = None;
+        // 读盘期间用户仍可能改上一篇，填入新正文前先把未保存内容写掉。
+        self.flush_pending(cx);
+        match pending.result {
             Ok(text) => {
-                self.current = Some(path.to_string());
+                let path = pending.path;
+                self.current = Some(path.clone());
                 let remember = self.state.with(|s| s.prefs.general.remember_last_note);
                 self.state.with_mut(|s| {
-                    s.kb_current_file = Some(path.to_string());
+                    s.kb_current_file = Some(path.clone());
                     if remember {
-                        s.prefs.general.last_note_path = Some(path.to_string());
+                        s.prefs.general.last_note_path = Some(path.clone());
                     }
                 });
                 if remember {
@@ -209,15 +264,16 @@ impl KnowledgePane {
                 self.saved_text = text.clone();
                 self.save_status = "已保存".into();
                 self.refresh_doc_cache(&text);
-                self.preview.update(cx, |state, cx| {
-                    state.set_text(&self.preview_source(&text), cx);
-                });
+                self.preview_dirty = true;
+                self.preview_markdown.clear();
+                self.rebuild_preview_async(cx);
                 self.replace_status.clear();
-                if let Some(heading) = heading {
+                if let Some(heading) = pending.heading.as_deref() {
                     self.reveal_preview_heading(heading, cx);
-                } else if let Some(px_down) = self.scrolls.get(path).copied().filter(|p| *p > 1.0) {
+                } else if let Some(px_down) = self.scrolls.get(&path).copied().filter(|p| *p > 1.0)
+                {
                     // 回到这篇上次看到的位置；块高要等一帧量完，稍等再滚。
-                    let target = path.to_string();
+                    let target = path.clone();
                     cx.spawn(async move |this, cx| {
                         cx.background_executor()
                             .timer(Duration::from_millis(80))
@@ -233,7 +289,15 @@ impl KnowledgePane {
                 }
                 cx.notify();
             }
-            Err(e) => log::warn!("打开文件失败: {e}"),
+            Err(e) => {
+                log::warn!("打开文件失败: {e}");
+                if self.current.is_some() {
+                    self.save_status = "已保存".into();
+                } else {
+                    self.save_status.clear();
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -246,8 +310,11 @@ impl KnowledgePane {
                     .await;
                 let shown = this
                     .update(cx, |this, cx| {
-                        let text = this.preview_source(&this.editor.read(cx).value());
-                        let Some(range) = markdown_heading_range(&text, &heading) else {
+                        if this.preview_dirty || this.preview_markdown.is_empty() {
+                            return false;
+                        }
+                        let Some(range) = markdown_heading_range(&this.preview_markdown, &heading)
+                        else {
                             return true;
                         };
                         this.preview
@@ -267,16 +334,30 @@ impl KnowledgePane {
         self.commit_text(text, cx);
     }
 
-    pub(super) fn new_md(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_md(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.root() else {
             return;
         };
-        match create_markdown(&root, "未命名") {
-            Ok(path) => {
-                self.reload_files(cx);
-                self.open_file(&path.to_string_lossy(), window, cx);
-            }
-            Err(e) => log::warn!("{e}"),
-        }
+        self.save_status = "正在新建…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { create_markdown(&root, "未命名").map_err(|e| e.to_string()) })
+                .await;
+            this.update(cx, |this, cx| match result {
+                Ok(path) => {
+                    this.reload_files(cx);
+                    this.open_file_at(&path.to_string_lossy(), None, cx);
+                }
+                Err(e) => {
+                    log::warn!("{e}");
+                    this.save_status.clear();
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 }

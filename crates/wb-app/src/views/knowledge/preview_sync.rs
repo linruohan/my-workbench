@@ -3,17 +3,6 @@
 use super::*;
 
 impl KnowledgePane {
-    /// 立即按当前编辑器内容重建预览。切模式、打开文件时用，保证同一个版本。
-    pub(super) fn sync_preview(&mut self, cx: &mut Context<Self>) {
-        let source = self.editor.read(cx).value();
-        let rendered = self.preview_source(source.as_str());
-        self.preview.update(cx, |state, cx| {
-            state.set_text(&rendered, cx);
-        });
-        self.preview_dirty = false;
-        self.outline_dirty = true;
-    }
-
     /// 在后台重建预览，只保留最新一版。
     ///
     /// 参考 winc：解析与排版不在界面线程，输入快于解析时旧任务的结果直接丢掉。
@@ -37,6 +26,7 @@ impl KnowledgePane {
             this.update(cx, |this, cx| {
                 this.preview
                     .update(cx, |state, cx| state.set_text(&rendered, cx));
+                this.preview_markdown = rendered;
                 this.preview_dirty = false;
                 this.outline_dirty = true;
                 cx.notify();
@@ -58,9 +48,11 @@ impl KnowledgePane {
         if self.dirty {
             self.commit_text(&text, cx);
         }
-        // 进分栏或预览前先刷新一次，避免看到上一版内容；切回源码则不必。
-        if mode != KbMode::Source {
-            self.sync_preview(cx);
+        // 进分栏或预览前，若预览已经过期再后台刷新；切回源码则不必。
+        // 最近一版还有效时直接复用，长笔记里的嵌入摘录不再卡住切模式。
+        if mode != KbMode::Source && (self.preview_dirty || self.preview_markdown.is_empty()) {
+            self.preview_dirty = true;
+            self.rebuild_preview_async(cx);
         }
         self.mode = mode;
         self.state.with_mut(|s| {
@@ -193,8 +185,7 @@ impl KnowledgePane {
                     this.save_pending = false;
                     if this.dirty {
                         let text = this.editor.read(cx).value().to_string();
-                        this.commit_text(&text, cx);
-                        cx.notify();
+                        this.commit_text_in_background(text, cx);
                     }
                 })
                 .ok();
@@ -206,51 +197,118 @@ impl KnowledgePane {
     /// 把编辑器内容写入当前笔记。磁盘内容被外部改过时不覆盖，而是把手上的
     /// 这版另存为 `*.conflict-<时间戳>.md` 并切过去继续编辑。
     ///
+    /// 切文件、切模式和退出前走这里，保证返回时磁盘已经是最新内容。
     /// 返回是否真的发生了写入。
     pub(super) fn commit_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let Some(path) = self.current.clone() else {
             self.dirty = false;
             return false;
         };
+        self.save_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let saved_text = self.saved_text.clone();
+        let outcome = {
+            let _guard = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
+            save_note_to_disk(&path, text, &saved_text)
+        };
+        self.apply_save_outcome(outcome, cx)
+    }
+
+    /// 自动保存与失焦保存：读盘和写盘放到后台，避免大笔记卡住输入。
+    pub(super) fn commit_text_in_background(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(path) = self.current.clone() else {
+            self.dirty = false;
+            return;
+        };
         if text == self.saved_text {
             self.dirty = false;
             self.save_status = "已保存".into();
-            return false;
-        }
-        if let Ok(on_disk) = read_text(std::path::Path::new(&path))
-            && on_disk != self.saved_text
-            && on_disk != text
-        {
-            let conflict = conflict_path(std::path::Path::new(&path));
-            if let Err(e) = write_text(&conflict, text) {
-                log::warn!("写冲突副本失败: {e}");
-                self.save_status = format!("保存失败：{e}");
-                return false;
-            }
-            let name = conflict
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "冲突副本".into());
-            let target = conflict.to_string_lossy().to_string();
-            self.current = Some(target.clone());
-            self.saved_text = text.to_string();
-            self.dirty = false;
-            self.save_status = format!("文件被外部修改，本版已另存为 {name}");
-            self.state.with_mut(|s| s.kb_current_file = Some(target));
-            self.reload_files(cx);
             cx.notify();
-            return true;
+            return;
         }
-        match write_text(std::path::Path::new(&path), text) {
-            Ok(()) => {
-                self.saved_text = text.to_string();
+        let saved_text = self.saved_text.clone();
+        let generation = self
+            .save_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        let watch = self.save_gen.clone();
+        let lock = self.save_lock.clone();
+        self.save_status = "正在保存…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    if watch.load(std::sync::atomic::Ordering::SeqCst) != generation {
+                        return None;
+                    }
+                    Some(save_note_to_disk(&path, &text, &saved_text))
+                })
+                .await;
+            let Some(outcome) = outcome else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.save_gen.load(std::sync::atomic::Ordering::SeqCst) != generation {
+                    return;
+                }
+                this.apply_save_outcome(outcome, cx);
+                if this.editor.read(cx).value().as_ref() != this.saved_text {
+                    this.mark_edited(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn apply_save_outcome(&mut self, outcome: NoteSaveOutcome, cx: &mut Context<Self>) -> bool {
+        match outcome {
+            NoteSaveOutcome::Unchanged { path } => {
+                if self.current.as_deref() != Some(path.as_str()) {
+                    return false;
+                }
+                self.dirty = false;
+                self.save_status = "已保存".into();
+                false
+            }
+            NoteSaveOutcome::Saved { path, text: saved } => {
+                if self.current.as_deref() != Some(path.as_str()) {
+                    return true;
+                }
+                self.saved_text = saved;
                 self.dirty = false;
                 self.save_status = "已保存".into();
                 true
             }
-            Err(e) => {
-                log::warn!("保存失败: {e}");
-                self.save_status = format!("保存失败：{e}");
+            NoteSaveOutcome::Conflict {
+                original,
+                conflict,
+                text: saved,
+                name,
+            } => {
+                if self.current.as_deref() != Some(original.as_str()) {
+                    self.reload_files(cx);
+                    return true;
+                }
+                self.current = Some(conflict.clone());
+                self.saved_text = saved;
+                self.dirty = false;
+                self.save_status = format!("文件被外部修改，本版已另存为 {name}");
+                self.state.with_mut(|s| s.kb_current_file = Some(conflict));
+                self.reload_files(cx);
+                cx.notify();
+                true
+            }
+            NoteSaveOutcome::Failed { path, error } => {
+                if self.current.as_deref() != Some(path.as_str()) {
+                    log::warn!("保存失败: {error}");
+                    return false;
+                }
+                log::warn!("保存失败: {error}");
+                self.save_status = format!("保存失败：{error}");
                 false
             }
         }
@@ -265,5 +323,67 @@ impl KnowledgePane {
         if self.dirty || text != self.saved_text {
             self.commit_text(&text, cx);
         }
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum NoteSaveOutcome {
+    Unchanged {
+        path: String,
+    },
+    Saved {
+        path: String,
+        text: String,
+    },
+    Conflict {
+        original: String,
+        conflict: String,
+        text: String,
+        name: String,
+    },
+    Failed {
+        path: String,
+        error: String,
+    },
+}
+
+/// 把一篇笔记写到磁盘。调用方负责串行化，避免自动保存和退出落盘交错。
+pub(super) fn save_note_to_disk(path: &str, text: &str, saved_text: &str) -> NoteSaveOutcome {
+    if text == saved_text {
+        return NoteSaveOutcome::Unchanged {
+            path: path.to_string(),
+        };
+    }
+    if let Ok(on_disk) = read_text(std::path::Path::new(path))
+        && on_disk != saved_text
+        && on_disk != text
+    {
+        let conflict = conflict_path(std::path::Path::new(path));
+        if let Err(e) = write_text(&conflict, text) {
+            return NoteSaveOutcome::Failed {
+                path: path.to_string(),
+                error: e.to_string(),
+            };
+        }
+        let name = conflict
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "冲突副本".into());
+        return NoteSaveOutcome::Conflict {
+            original: path.to_string(),
+            conflict: conflict.to_string_lossy().into_owned(),
+            text: text.to_string(),
+            name,
+        };
+    }
+    match write_text(std::path::Path::new(path), text) {
+        Ok(()) => NoteSaveOutcome::Saved {
+            path: path.to_string(),
+            text: text.to_string(),
+        },
+        Err(e) => NoteSaveOutcome::Failed {
+            path: path.to_string(),
+            error: e.to_string(),
+        },
     }
 }

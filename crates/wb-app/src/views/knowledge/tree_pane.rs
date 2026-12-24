@@ -2,40 +2,85 @@
 
 use super::*;
 
-pub(super) fn ensure_file_tree(
-    pane: &mut KnowledgePane,
+pub(super) fn filtered_tree_entries(
+    files: &[(String, String)],
+    filter_hits: &[(String, String, Option<String>)],
+    filter_query: &str,
     filter_raw: &str,
     filter: &str,
     filtering: bool,
-) {
-    let sig = format!("{}\n{}", pane.listing_rev, filter_raw.trim());
-    if pane.tree_sig == sig {
-        return;
-    }
-    let entries: Vec<(String, String, Option<String>)> = if !filtering {
-        pane.files
+) -> Vec<(String, String, Option<String>)> {
+    if !filtering {
+        files
             .iter()
             .map(|(path, relative)| (path.clone(), relative.clone(), None))
             .collect()
-    } else if filter.chars().count() >= 2 && pane.filter_query == filter_raw.trim() {
-        if pane.filter_hits.is_empty() {
-            pane.files
+    } else if filter.chars().count() >= 2 && filter_query == filter_raw {
+        if filter_hits.is_empty() {
+            files
                 .iter()
                 .filter(|(_, relative)| relative.to_lowercase().contains(filter))
                 .map(|(path, relative)| (path.clone(), relative.clone(), None))
                 .collect()
         } else {
-            pane.filter_hits.clone()
+            filter_hits.to_vec()
         }
     } else {
-        pane.files
+        files
             .iter()
             .filter(|(_, relative)| relative.to_lowercase().contains(filter))
             .map(|(path, relative)| (path.clone(), relative.clone(), None))
             .collect()
-    };
-    pane.tree_nodes = build_kb_tree(&entries);
-    pane.tree_sig = sig;
+    }
+}
+
+pub(super) fn ensure_file_tree(
+    pane: &mut KnowledgePane,
+    filter_raw: &str,
+    filter: &str,
+    filtering: bool,
+    cx: &mut Context<KnowledgePane>,
+) {
+    let sig = format!("{}\n{}", pane.listing_rev, filter_raw.trim());
+    if pane.tree_sig == sig || pane.tree_pending_sig == sig {
+        return;
+    }
+    pane.tree_pending_sig = sig.clone();
+    pane.tree_build_gen = pane.tree_build_gen.wrapping_add(1);
+    let generation = pane.tree_build_gen;
+    let files = pane.files.clone();
+    let filter_hits = pane.filter_hits.clone();
+    let filter_query = pane.filter_query.clone();
+    let filter_raw = filter_raw.trim().to_string();
+    let filter = filter.to_string();
+    cx.spawn(async move |this, cx| {
+        let nodes = cx
+            .background_executor()
+            .spawn(async move {
+                let entries = filtered_tree_entries(
+                    &files,
+                    &filter_hits,
+                    &filter_query,
+                    &filter_raw,
+                    &filter,
+                    filtering,
+                );
+                build_kb_tree(&entries)
+            })
+            .await;
+        this.update(cx, |this, cx| {
+            if this.tree_build_gen != generation {
+                return;
+            }
+            this.tree_nodes = nodes;
+            this.tree_sig = sig;
+            this.tree_pending_sig.clear();
+            this.tree_flat_sig.clear();
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
 }
 
 impl KnowledgePane {

@@ -83,7 +83,7 @@ impl WorkbenchApp {
         }
         match action {
             crate::app::nav::WorkbenchNavAction::NewSession => {
-                self.new_session_in_active_workspace(window, cx);
+                self.new_session_in_active_workspace(cx);
             }
             crate::app::nav::WorkbenchNavAction::NewSessionIn(index) => {
                 if index >= self.workspaces.len() {
@@ -94,9 +94,11 @@ impl WorkbenchApp {
                     return;
                 }
                 if index != self.active_workspace {
+                    self.pending_new_session_after_activate = true;
                     self.activate_workspace(index, None, window, cx);
+                    return;
                 }
-                self.new_session_in_active_workspace(window, cx);
+                self.new_session_in_active_workspace(cx);
             }
             crate::app::nav::WorkbenchNavAction::RenameSession {
                 workspace,
@@ -124,10 +126,7 @@ impl WorkbenchApp {
                     return;
                 }
                 self.close_session_if_open(workspace, &session_id, cx);
-                if let Some(entry) = self.workspaces.get_mut(workspace) {
-                    entry.delete_session(&session_id);
-                }
-                cx.notify();
+                self.delete_session_in_background(workspace, session_id, cx);
             }
             crate::app::nav::WorkbenchNavAction::CloseSession {
                 workspace,
@@ -139,6 +138,7 @@ impl WorkbenchApp {
                 self.close_session_if_open(workspace, &session_id, cx);
             }
             crate::app::nav::WorkbenchNavAction::Workspace(index) => {
+                self.pending_new_session_after_activate = false;
                 self.activate_workspace(index, None, window, cx);
             }
             crate::app::nav::WorkbenchNavAction::Session {
@@ -147,11 +147,12 @@ impl WorkbenchApp {
             } => {
                 if workspace != self.active_workspace {
                     // 跨工作区：先切工作区，再在新工作区里打开目标会话。
+                    self.pending_new_session_after_activate = false;
                     self.activate_workspace(workspace, Some(session_id), window, cx);
                     return;
                 }
-                // 同一工作区：已打开就前置，没打开就并行新开一个。
-                self.open_session(workspace, &session_id, true, window, cx);
+                // 同一工作区：已打开就前置，没打开就在后台投影后再入池。
+                self.open_session_in_background(workspace, &session_id, true, cx);
             }
             _ => {}
         }
@@ -170,13 +171,91 @@ impl WorkbenchApp {
         if archived {
             self.close_session_if_open(workspace, &session_id, cx);
         }
-        if let Some(entry) = self.workspaces.get_mut(workspace) {
-            // 先刷新列表：`archived_snapshot` 的旧态回退靠当前会话目录集合。
-            entry.reload_sessions();
-            if let Err(err) = entry.set_session_archived(&session_id, archived) {
-                log::warn!("更新会话归档失败 {session_id}: {err}");
-            }
-        }
+        let Some(entry) = self.workspaces.get_mut(workspace) else {
+            return;
+        };
+        let ids = entry.archived_ids_after(&session_id, archived);
+        entry.archived_ids = Some(ids.clone());
+        entry.bump_sessions_list_gen();
+        let expected_gen = entry.sessions_list_gen;
+        let root = entry.root.clone();
+        let writer = entry.clone();
+        let sessions_dir = entry.sessions_dir();
+        let archived_ids_path = entry.archived_ids_path();
+        let field_path = entry.field_path();
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let snapshot = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Err(err) = writer.save_archived_ids(&ids) {
+                        log::warn!("更新会话归档失败 {session_id}: {err}");
+                    }
+                    super::super::workspace::load_workspace_session_snapshot(
+                        &sessions_dir,
+                        &archived_ids_path,
+                        &field_path,
+                    )
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.apply_workspace_session_snapshot(root, expected_gen, snapshot, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn delete_session_in_background(
+        &mut self,
+        workspace: usize,
+        session_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self.workspaces.get_mut(workspace) else {
+            return;
+        };
+        if !crate::app::workspace::WorkspaceEntry::deletable_session_id(&session_id) {
+            return;
+        }
+        entry.sessions.retain(|session| session.id != session_id);
+        if let Some(ids) = entry.archived_ids.as_mut() {
+            ids.retain(|id| id != &session_id);
+        }
+        entry.bump_sessions_list_gen();
+        let expected_gen = entry.sessions_list_gen;
+        let root = entry.root.clone();
+        let writer = entry.clone();
+        let sessions_dir = entry.sessions_dir();
+        let archived_ids_path = entry.archived_ids_path();
+        let field_path = entry.field_path();
+        let archived_ids = entry.archived_ids.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let snapshot = cx
+                .background_executor()
+                .spawn(async move {
+                    let dir = sessions_dir.join(&session_id);
+                    if let Err(err) = std::fs::remove_dir_all(&dir) {
+                        log::warn!("删除会话目录失败 {}: {err}", dir.display());
+                    }
+                    if let Some(ids) = archived_ids
+                        && let Err(err) = writer.save_archived_ids(&ids)
+                    {
+                        log::warn!("更新归档标记失败: {err}");
+                    }
+                    super::super::workspace::load_workspace_session_snapshot(
+                        &sessions_dir,
+                        &archived_ids_path,
+                        &field_path,
+                    )
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.apply_workspace_session_snapshot(root, expected_gen, snapshot, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 }

@@ -80,6 +80,14 @@ pub struct SettingsPane {
     data_msg: String,
     sync_msg: String,
     skills_msg: String,
+    /// 工作台技能目录的最近一次扫描结果。渲染只读这份缓存。
+    skill_entries: Vec<wb_host::SkillEntry>,
+    skills_started: bool,
+    skills_list_gen: u64,
+    /// 数据目录状态。渲染只读这份缓存，避免每帧读重定向文件。
+    data_dir_status: Option<wb_store::DataDirStatus>,
+    data_dir_started: bool,
+    data_dir_gen: u64,
 }
 
 /// 工作台设置页签（顺序必须与 `SettingsPane::pages()` 返回的 `SettingPage` 一致）。
@@ -117,11 +125,16 @@ pub(super) fn in_section(page: SettingPage, section: &'static str) -> SettingPag
 impl Render for SettingsPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.bootstrap_tools(cx);
+        self.bootstrap_skills(cx);
         // Device list and file checks must not run on every frame, so they are
         // loaded once when the pane first paints.
         if !self.speech_started {
             self.speech_started = true;
             self.refresh_speech(cx);
+        }
+        if !self.data_dir_started {
+            self.data_dir_started = true;
+            self.refresh_data_dir_status(cx);
         }
         if !self.fonts_ready {
             self.fonts_ready = true;

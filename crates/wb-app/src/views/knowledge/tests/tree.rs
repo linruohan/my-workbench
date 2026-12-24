@@ -1,4 +1,4 @@
-use super::super::{build_kb_tree, flatten_kb_tree};
+use super::super::{build_kb_tree, filtered_tree_entries, flatten_kb_tree};
 
 #[test]
 fn flatten_tree_follows_expanded_dirs() {
@@ -70,4 +70,22 @@ fn nests_files_under_directories() {
         tree[0].children[0].children[0].snippet.as_deref(),
         Some("L2 · hello")
     );
+}
+
+#[test]
+fn filtered_tree_entries_prefers_content_hits() {
+    let files = vec![
+        ("C:/kb/a.md".into(), "a.md".into()),
+        ("C:/kb/notes/b.md".into(), "notes/b.md".into()),
+    ];
+    let hits = vec![(
+        "C:/kb/notes/b.md".into(),
+        "notes/b.md".into(),
+        Some("L2 · hello".into()),
+    )];
+    let named = filtered_tree_entries(&files, &[], "", "a", "a", true);
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].1, "a.md");
+    let content = filtered_tree_entries(&files, &hits, "hello", "hello", "hello", true);
+    assert_eq!(content, hits);
 }

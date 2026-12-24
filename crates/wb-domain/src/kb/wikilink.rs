@@ -130,7 +130,7 @@ pub fn resolve_wikilink<'a>(target: &str, files: &'a [(String, String)]) -> Opti
 ///
 /// 胜负规则与 `resolve_wikilink` 完全一致：完整相对路径命中优先于裸文件名／
 /// 目录后缀，同级命中取文件列表里第一个。
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct WikilinkIndex {
     /// 规范化后的完整相对路径 → 绝对路径。
     exact: HashMap<String, String>,

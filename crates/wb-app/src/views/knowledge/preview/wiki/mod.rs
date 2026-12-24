@@ -5,10 +5,9 @@ use super::*;
 pub(in crate::views::knowledge) fn scan_backlinks(
     current_abs: &str,
     files: &[(String, String)],
+    index: &WikilinkIndex,
 ) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    // 索引建一次：否则每篇笔记的 `body_links_to` 都要重新扫全文并生成键。
-    let index = WikilinkIndex::build(files);
     for (abs, rel) in files {
         if abs == current_abs {
             continue;
@@ -29,7 +28,7 @@ pub(in crate::views::knowledge) fn scan_backlinks(
         let Ok(text) = read_text(Path::new(abs)) else {
             continue;
         };
-        if body_links_to_indexed(&text, current_abs, &index) {
+        if body_links_to_indexed(&text, current_abs, index) {
             out.push((abs.clone(), rel.clone()));
         }
     }

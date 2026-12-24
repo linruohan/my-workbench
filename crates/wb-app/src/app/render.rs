@@ -6,6 +6,7 @@ use super::*;
 impl Render for WorkbenchApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_trace::frame_tick("app");
+        self.apply_pending_session(window, cx);
         // 目录选择器选完新工作区后，把激活动作延后到本帧之后执行。
         if let Some(root) = self.pending_workspace_root.take() {
             cx.defer_in(window, move |this, window, cx| {

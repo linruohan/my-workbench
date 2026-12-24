@@ -9,12 +9,13 @@ use gpui_kit::component::setting::{SettingGroup, SettingItem, SettingPage};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wb_host::{list_skills, paths_equal};
+use wb_host::{SkillEntry, paths_equal};
 
 pub(in crate::views::settings) fn skills_page(
     state: AppState,
     entity: WeakEntity<SettingsPane>,
     skills_msg: String,
+    skills: Vec<SkillEntry>,
 ) -> SettingPage {
     SettingPage::new("工作台技能")
         .icon(Icon::new(IconName::Star))
@@ -34,7 +35,7 @@ pub(in crate::views::settings) fn skills_page(
                             s.prefs.agent.disabled_skills.clone(),
                         )
                     });
-                    let skills = list_skills(&dirs);
+                    let skills = skills.clone();
                     let enabled_dirs = dirs
                         .iter()
                         .filter(|dir| !disabled_dirs.iter().any(|off| paths_equal(off, dir)))

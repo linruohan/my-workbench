@@ -1,10 +1,12 @@
 use super::super::{
     KbMode, apply_preview_task_toggle, file_uri_to_path, highlights_for_preview, kb_heading_accent,
     kb_heading_accents, kb_heading_size, markdown_heading_range, markdown_scroll_outline,
-    parse_wiki_href, preview_markdown_in, resolve_preview_image_path, wikilinks_for_preview_in,
+    parse_wiki_href, preview_markdown_in, resolve_preview_image_path, scan_backlinks,
+    wikilinks_for_preview_in,
 };
 use gpui_kit::px;
 use std::path::PathBuf;
+use wb_domain::WikilinkIndex;
 
 #[test]
 fn kb_mode_round_trips_and_cycles() {
@@ -169,6 +171,39 @@ fn relative_image_falls_back_to_library_root() {
 }
 
 #[test]
+fn listed_image_prefers_note_dir_without_disk_probe() {
+    let note_dir = PathBuf::from(r"D:\kb\notes");
+    let root = PathBuf::from(r"D:\kb");
+    let note_image = note_dir.join("a.png");
+    let root_image = root.join("a.png");
+    let files = [
+        (
+            note_image.to_string_lossy().into_owned(),
+            "notes/a.png".into(),
+        ),
+        (root_image.to_string_lossy().into_owned(), "a.png".into()),
+    ];
+    let path = resolve_preview_image_path("a.png", Some(&note_dir), Some(&root), &files).unwrap();
+    assert_eq!(path, note_image);
+}
+
+#[test]
+fn listed_library_skips_disk_fallback_for_missing_image() {
+    let tmp = std::env::temp_dir().join(format!("wb-kb-img-listed-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(tmp.join("missing.png"), b"disk").unwrap();
+    let files = [(
+        tmp.join("other.png").to_string_lossy().into_owned(),
+        "other.png".into(),
+    )];
+    assert!(
+        resolve_preview_image_path("missing.png", Some(&tmp), Some(&tmp), &files).is_none(),
+        "列表就绪后即使磁盘上有同名文件也不再探盘"
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
 fn file_uri_decodes_windows_path() {
     let path = file_uri_to_path("file:///C:/kb/a%20b.png").unwrap();
     assert_eq!(path, PathBuf::from(r"C:/kb/a b.png"));
@@ -233,4 +268,43 @@ fn toggling_a_task_maps_through_wikilinks() {
     let marker = preview.find("[ ]").map(|i| i..i + 3).unwrap();
     let next = apply_preview_task_toggle(source, &preview, marker, true).unwrap();
     assert_eq!(next, "见 [[note]]\n- [x] 待办\n");
+}
+
+#[test]
+fn scan_backlinks_reuses_the_built_index() {
+    let dir = std::env::temp_dir().join(format!(
+        "wb-backlink-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("target.md");
+    let linker = dir.join("linker.md");
+    let other = dir.join("other.md");
+    std::fs::write(&target, "目标笔记\n").unwrap();
+    std::fs::write(&linker, "见 [[target]]\n").unwrap();
+    std::fs::write(&other, "没有双链\n").unwrap();
+    let files = vec![
+        (
+            target.to_string_lossy().to_string(),
+            "target.md".to_string(),
+        ),
+        (
+            linker.to_string_lossy().to_string(),
+            "linker.md".to_string(),
+        ),
+        (other.to_string_lossy().to_string(), "other.md".to_string()),
+    ];
+    let index = WikilinkIndex::build(&files);
+    let hits = scan_backlinks(&target.to_string_lossy(), &files, &index);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        hits,
+        vec![(
+            linker.to_string_lossy().to_string(),
+            "linker.md".to_string()
+        )]
+    );
 }
