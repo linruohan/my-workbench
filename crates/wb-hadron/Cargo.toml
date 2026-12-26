@@ -15,7 +15,7 @@ hadron-gluon = { workspace = true }
 
 # 界面层：工作台统一使用 gpui-kit（内含 GPUI 与 gpui-component）。
 gpui-kit = { workspace = true }
-rust-embed = "8.12"
+rust-embed = "8.14"
 
 anyhow = "1"
 chrono.workspace = true
